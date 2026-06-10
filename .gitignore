@@ -1,0 +1,21 @@
+# jupyter
+.ipynb_checkpoints
+*/.ipynb_checkpoints/*
+.jupyter
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# user-defined
+data/
+neural_network.ipynb
+
+# secrets
+.env
+
+# VSCode
+.vscode/# pixi environments
+.pixi/*
+!.pixi/config.toml
