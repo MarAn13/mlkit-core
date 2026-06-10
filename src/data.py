@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 def fetch_data(
-    dataset: str = "titanic", data_dir: str = "data"
+    dataset: str = "titanic", data_dir: str = "../data"
 ) -> tuple[pd.DataFrame, pd.DataFrame] | pd.DataFrame | None:
     """
     Fetches one of the provided datasets. Downloads if it doesn't exist.
