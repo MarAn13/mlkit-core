@@ -1905,8 +1905,9 @@ class GDA(BaseClassifier):
         """
         p_xy = self._gaussian(x)
         likelihood = (p_xy * self.prior_[:, np.newaxis]).T
+
         p_x = likelihood.sum(axis=1)[:, np.newaxis]
-        proba = likelihood / p_x
+        proba = zero_divide(likelihood, p_x, fill_val=1.0 / self.prior_.shape[0])
         return proba
 
     def _predict_log_proba(self, x: Features) -> Probs2D:
@@ -1914,27 +1915,48 @@ class GDA(BaseClassifier):
         Returns probabilities of shape (n_samples, n_classes)
         """
         proba = self._predict_proba(x)
+        # to avoid log(0)
+        proba = np.clip(proba, 1e-15, None)
         log_proba = np.log(proba)
         return log_proba
 
-    def fit(self, x: Features, y: Target) -> Self:
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Setting prior statistics.")
-            self._set_stats(x, y)
+            self._set_stats(x, y, sample_weight)
             self.is_fitted_ = True
             scope_logger.info("Model training completed successfully.")
         return self
 
-    def _set_stats(self, x: Features, y: Target) -> None:
+    def _set_stats(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> None:
+        if sample_weight is None:
+            sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
         classes = np.unique(y)
-        self.mean_ = np.array([x[y == c].mean(axis=0) for c in classes])
+        self.mean_ = np.array(
+            [
+                np.average(x[y == c], axis=0, weights=sample_weight[y == c])
+                for c in classes
+            ]
+        )
         cov_ = None
         if self.is_cov_shared:
-            cov = np.cov(x.T)
+            cov = np.cov(x.T, aweights=sample_weight, ddof=0)
             cov_ = np.array([cov] * len(classes))
         else:
-            cov_ = np.array([np.cov(x[y == c].T) for c in classes])
-        self.prior_ = np.array([(y == c).mean() for c in classes])
+            cov_ = np.array(
+                [
+                    np.cov(x[y == c].T, aweights=sample_weight[y == c], ddof=0)
+                    for c in classes
+                ]
+            )
+        self.prior_ = np.array(
+            [sample_weight[y == c].sum() / sample_weight.sum() for c in classes]
+        )
 
         # Using to avoid np.linalg.det error (when singular matrix is encountered)
         # Returns determinants of shape (n_classes,)
@@ -2571,7 +2593,11 @@ class SVC(BaseClassifier):
                         probability=False,
                         verbose=self.verbose,
                     )
-                    model.fit(x_c, y_c, sample_weight)
+                    weights = None
+                    if sample_weight is not None:
+                        pair_mask = (y == c1) | (y == c2)
+                        weights = sample_weight[pair_mask]
+                    model.fit(x_c, y_c, weights)
                     self.models_[i] = model
                     self.class_pairs_[i] = (c1, c2)
                     self.dual_coef_.append(model.dual_coef_)
