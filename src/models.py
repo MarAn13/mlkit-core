@@ -25,6 +25,8 @@ from typing_utils import (
     PositiveInt,
     NonNegativeInt,
 )
+from utils import weighted_median
+
 from collections.abc import Callable
 
 import copy
@@ -893,7 +895,9 @@ class DecisionTreeRegressor(BaseRegressor):
         preds = np.array(list(map(lambda node_id: self.value[node_id], x_node_id)))
         return preds
 
-    def fit(self, x: Features, y: TargetValues) -> Self:
+    def fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
             if self.random_state is not None:
@@ -918,11 +922,13 @@ class DecisionTreeRegressor(BaseRegressor):
                 case "poisson":
                     self._impurity_fn = self._impurity_mpd_half
 
-            self._fit_cart(x, y)
+            self._fit_cart(x, y, sample_weight)
             self.is_fitted_ = True
         return self
 
-    def _fit_cart(self, x: Features, y: TargetValues) -> None:
+    def _fit_cart(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None
+    ) -> None:
         """
         Fit using CART algorithm.
         """
@@ -936,7 +942,10 @@ class DecisionTreeRegressor(BaseRegressor):
         self.threshold = []
         self._reset_node_id()
 
-        self._split(x, y, None, 0)
+        if sample_weight is None:
+            sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
+        self._split(x, y, sample_weight, None, 0)
         # per node statistics
         self.n_node_samples = np.array(self.n_node_samples)
         self.value = np.array(self.value)
@@ -949,7 +958,8 @@ class DecisionTreeRegressor(BaseRegressor):
     def _split(
         self,
         x: Features,
-        y: TargetLabels,
+        y: TargetValues,
+        sample_weight: Samples1D,
         parent_id: NonNegativeInt | None,
         depth: NonNegativeInt,
     ) -> None:
@@ -959,15 +969,15 @@ class DecisionTreeRegressor(BaseRegressor):
             self.children_left[parent_id] = node_id
         elif parent_id is not None:
             self.children_right[parent_id] = node_id
-        samples = y.size
+        samples = sample_weight.sum()
         value = None
         if self.criterion == "squared_error" or self.criterion == "poisson":
-            value = y.mean()
+            value = np.average(y, weights=sample_weight)
         if self.criterion == "absolute_error":
-            value = np.median(y)
+            value = weighted_median(y, sample_weight)
         self.n_node_samples.append(samples)
         self.value.append(value)
-        self.impurity.append(self._impurity_fn(y, value))
+        self.impurity.append(self._impurity_fn(y, value, sample_weight))
 
         # split stopping criteria
         if samples < self.min_samples_split or (
@@ -1001,28 +1011,33 @@ class DecisionTreeRegressor(BaseRegressor):
                 mask_child_r = ~mask_child_l
                 # check if each split has at least self.min_samples_leaf samples
                 if (
-                    mask_child_l.sum() < self.min_samples_leaf
-                    or mask_child_r.sum() < self.min_samples_leaf
+                    sample_weight[mask_child_l].sum() < self.min_samples_leaf
+                    or sample_weight[mask_child_r].sum() < self.min_samples_leaf
                 ):
                     continue
-                samples = np.zeros((2), dtype=int)
-                value = np.zeros((2), dtype=float)
+                samples = np.zeros((2), dtype=np.float64)
+                value = np.zeros((2), dtype=np.float64)
                 y_children = []
+                w_children = []
                 for i, mask_child in enumerate([mask_child_l, mask_child_r]):
                     y_child = y[mask_child]
-                    samples_child = y_child.size
-                    samples[i] = samples_child
+                    w_child = sample_weight[mask_child]
+
+                    samples[i] = np.sum(w_child)
                     if self.criterion == "squared_error" or self.criterion == "poisson":
-                        value[i] = y_child.mean()
+                        value[i] = np.average(y_child, weights=w_child)
                     if self.criterion == "absolute_error":
-                        value[i] = np.median(y_child)
+                        value[i] = weighted_median(y_child, w_child)
                     y_children.append(y_child)
-                split_impurity = self._get_impurity(samples, y_children, value)
+                    w_children.append(w_child)
+                split_impurity = self._get_impurity(
+                    samples, y_children, w_children, value
+                )
                 # check if split produces at least self.min_impurity_decrease decrease in impurity
                 # weighting is done to adhere to sklearn implementation
                 weighted_impurity_decrease = (
                     self.impurity[node_id] - split_impurity
-                ) * (self.n_node_samples[node_id] / self.n_node_samples[0])
+                ) * (samples / self.n_node_samples[0])
                 if weighted_impurity_decrease < self.min_impurity_decrease:
                     continue
                 if split_impurity < best_split.impurity:
@@ -1048,8 +1063,20 @@ class DecisionTreeRegressor(BaseRegressor):
         self.children_left.append(None)
         self.children_right.append(None)
 
-        self._split(x[mask_child_l], y[mask_child_l], node_id, depth + 1)
-        self._split(x[mask_child_r], y[mask_child_r], node_id, depth + 1)
+        self._split(
+            x[mask_child_l],
+            y[mask_child_l],
+            sample_weight[mask_child_l],
+            node_id,
+            depth + 1,
+        )
+        self._split(
+            x[mask_child_r],
+            y[mask_child_r],
+            sample_weight[mask_child_r],
+            node_id,
+            depth + 1,
+        )
 
     def _traverse(
         self, x: Features, record_path: bool = False
@@ -1089,26 +1116,46 @@ class DecisionTreeRegressor(BaseRegressor):
 
         return x_node_id, x_node_path
 
-    def _impurity_mse(self, y: TargetValues, y_mean: np.floating) -> np.floating:
+    def _impurity_mse(
+        self, y: TargetValues, y_mean: np.floating, sample_weight: Samples1D
+    ) -> np.floating:
         """
         Computes MSE.
         """
-        return ((y - y_mean) ** 2 / y.size).sum()
+        sq_error = (y - y_mean) ** 2
+        impurity = (sample_weight * sq_error).sum() / sample_weight.sum()
+        return impurity
 
-    def _impurity_mae(self, y: TargetValues, y_median: np.floating) -> np.floating:
+    def _impurity_mae(
+        self, y: TargetValues, y_median: np.floating, sample_weight: Samples1D
+    ) -> np.floating:
         """
         Computes MAE.
         """
-        return (np.abs(y - y_median) / y.size).sum()
+        abs_error = np.abs(y - y_median)
+        impurity = (sample_weight * abs_error).sum() / sample_weight.sum()
+        return impurity
 
-    def _impurity_mpd_half(self, y: TargetValues, y_mean: np.floating) -> np.floating:
+    def _impurity_mpd_half(
+        self, y: TargetValues, y_mean: np.floating, sample_weight: Samples1D
+    ) -> np.floating:
         """
         Computes mean Poisson deviance (half of it, i.e. / 2).
         """
-        return ((y * np.log(y / y_mean) + y_mean - y) / y.size).sum()
+        error_scale = np.divide(
+            y, y_mean, out=np.full_like(y, 1e-15), where=(y_mean != 0)
+        )
+        # to avoid log(0)
+        error_scale = np.clip(error_scale, min=1e-15, max=None)
+        mpd_error = y * np.log(error_scale) + y_mean - y
+        return (sample_weight * mpd_error).sum() / sample_weight.sum()
 
     def _get_impurity(
-        self, samples: Int1D, y: TargetValues, value: Float1D
+        self,
+        samples: Float1D,
+        y: TargetValues,
+        sample_weights: Samples1D,
+        value: Float1D,
     ) -> np.floating:
         """
         Computes weighted (by cardinality) impurity of children.
@@ -1116,13 +1163,14 @@ class DecisionTreeRegressor(BaseRegressor):
         Args:
             samples: samples in children nodes; shape (2)
             y: target
+            sample_weights: children samples weights
             value: predictive marker of the metric (mean, median); shape (2)
         """
         samples_per_child = samples
         impurity_per_child = np.array(
             [
-                self._impurity_fn(y_child, value_child)
-                for y_child, value_child in zip(y, value)
+                self._impurity_fn(y_child, value_child, weights_child)
+                for y_child, value_child, weights_child in zip(y, value, sample_weights)
             ]
         )
         impurity = (
@@ -1152,7 +1200,7 @@ class DecisionTreeRegressor(BaseRegressor):
         # node coloring
         value_unique = np.unique(self.value)
         class_color_cmap = plt.get_cmap("Oranges")
-        class_color_index = np.linspace(0, 255, value_unique.size, dtype=int)
+        class_color_index = np.linspace(0, 255, value_unique.size, dtype=np.int64)
         map_id_color = np.array(
             [np.where(np.array(value_unique) == value)[0][0] for value in self.value],
             dtype=int,
