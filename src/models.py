@@ -2691,7 +2691,7 @@ class MultinomialNB(BaseClassifier):
         Warning: NB is known to be a bad estimator,
           so the probability outputs should not to be taken too seriously.
         """
-        log_joint = self.predict_joint_log_proba(x)
+        log_joint = self._predict_joint_log_proba(x)
         # numerical stability
         z = log_joint - log_joint.max(axis=1, keepdims=True)
         joint = np.exp(z)
@@ -2711,7 +2711,9 @@ class MultinomialNB(BaseClassifier):
         Warning: NB is known to be a bad estimator,
           so the probability outputs should not to be taken too seriously.
         """
-        proba = self.predict_proba(x)
+        proba = self._predict_proba(x)
+        # to avoid log(0)
+        proba = np.clip(proba, 1e-15, None)
         log_proba = np.log(proba)
         return log_proba
 
@@ -2732,19 +2734,26 @@ class MultinomialNB(BaseClassifier):
         log_joint = log_likelihood + self.class_log_prior_[np.newaxis, :]
         return log_joint
 
-    def fit(self, x: Features, y: TargetLabels) -> Self:
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Setting prior statistics.")
             self.classes_ = np.unique(y)
             self.n_classes_ = self.classes_.size
             if not self.force_alpha:
                 self.alpha = np.clip(self.alpha, 1e-10, None)
-            self._fit(x, y)
+            self._fit(x, y, sample_weight)
             self.is_fitted_ = True
             scope_logger.info("Model training completed successfully.")
         return self
 
-    def _fit(self, x: Features, y: TargetLabels) -> None:
+    def _fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> None:
+        if sample_weight is None:
+            sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
         n_features = x.shape[1]
 
         prior = None
@@ -2752,20 +2761,20 @@ class MultinomialNB(BaseClassifier):
             prior = np.zeros((self.n_classes_))
             for i, c in enumerate(self.classes_):
                 mask_c = y == c
-                prior[i] = mask_c.sum()
+                prior[i] = sample_weight[mask_c].sum()
             prior /= prior.sum()
         elif self.class_prior is not None:
             prior = self.class_prior
         else:
             prior = np.full((self.n_classes_), 1 / self.n_classes_)
 
-        self.class_count_ = np.zeros((self.n_classes_), dtype=np.int64)
+        self.class_count_ = np.zeros((self.n_classes_), dtype=np.float64)
         self.feature_count_ = np.zeros((self.n_classes_, n_features), dtype=np.float64)
         theta = np.zeros((self.n_classes_, n_features))
         for i, c in enumerate(self.classes_):
             mask_c = y == c
-            self.class_count_[i] = mask_c.sum()
-            N_c = x[mask_c].sum(axis=0)
+            self.class_count_[i] = sample_weight[mask_c].sum()
+            N_c = (x[mask_c] * sample_weight[mask_c][:, np.newaxis]).sum(axis=0)
             self.feature_count_[i] = N_c
             theta[i] = (N_c + self.alpha) / (N_c.sum() + self.alpha * n_features)
 
