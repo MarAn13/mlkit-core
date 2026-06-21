@@ -25,7 +25,7 @@ from typing_utils import (
     PositiveInt,
     NonNegativeInt,
 )
-from utils import weighted_median
+from utils import weighted_median, zero_divide
 
 from collections.abc import Callable
 
@@ -1142,9 +1142,7 @@ class DecisionTreeRegressor(BaseRegressor):
         """
         Computes mean Poisson deviance (half of it, i.e. / 2).
         """
-        error_scale = np.divide(
-            y, y_mean, out=np.full_like(y, 1e-15), where=(y_mean != 0)
-        )
+        error_scale = zero_divide(y, y_mean, fill_val=1e-15)
         # to avoid log(0)
         error_scale = np.clip(error_scale, min=1e-15, max=None)
         mpd_error = y * np.log(error_scale) + y_mean - y
@@ -2849,7 +2847,9 @@ class DecisionTreeClassifier(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
-    def fit(self, x: Features, y: TargetLabels) -> Self:
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
             if self.random_state is not None:
@@ -2874,12 +2874,14 @@ class DecisionTreeClassifier(BaseClassifier):
                 case "entropy":
                     self._impurity_fn = self._impurity_entropy
 
-            self._fit_cart(x, y)
+            self._fit_cart(x, y, sample_weight)
             self.is_fitted_ = True
             scope_logger.info("Model training completed successfully.")
         return self
 
-    def _fit_cart(self, x: Features, y: TargetLabels) -> None:
+    def _fit_cart(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> None:
         """
         Fit using CART algorithm.
         """
@@ -2893,7 +2895,10 @@ class DecisionTreeClassifier(BaseClassifier):
         self.threshold = []
         self._reset_node_id()
 
-        self._split(x, y, None, 0)
+        if sample_weight is None:
+            sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
+        self._split(x, y, sample_weight, None, 0)
         # per node statistics
         self.n_node_samples = np.array(self.n_node_samples)
         self.value = np.array(self.value)
@@ -2907,6 +2912,7 @@ class DecisionTreeClassifier(BaseClassifier):
         self,
         x: Features,
         y: TargetLabels,
+        sample_weight: Samples1D,
         parent_id: NonNegativeInt | None,
         depth: NonNegativeInt,
     ) -> None:
@@ -2916,11 +2922,11 @@ class DecisionTreeClassifier(BaseClassifier):
             self.children_left[parent_id] = node_id
         elif parent_id is not None:
             self.children_right[parent_id] = node_id
-        samples = np.zeros(self.n_classes_, dtype=np.int64)
-        value = np.zeros(self.n_classes_, dtype=np.float64)
-        node_classes, node_samples = np.unique(y, return_counts=True)
-        node_classes = node_classes.astype(np.int64)
-        samples[node_classes] = node_samples
+
+        samples = np.bincount(
+            y, weights=sample_weight, minlength=self.n_classes_
+        ).astype(np.float64)
+        current_node_weight = samples.sum()
         value = samples / samples.sum()
         self.n_node_samples.append(samples)
         self.value.append(value)
@@ -2928,8 +2934,8 @@ class DecisionTreeClassifier(BaseClassifier):
 
         # split stopping criteria
         if (
-            node_classes.size <= 1
-            or node_samples.sum() < self.min_samples_split
+            np.count_nonzero(samples > 1e-10) <= 1
+            or samples.sum() < self.min_samples_split
             or (self.max_depth is not None and depth == self.max_depth)
         ):
             self.feature.append(-2)
@@ -2960,26 +2966,26 @@ class DecisionTreeClassifier(BaseClassifier):
                 mask_child_r = ~mask_child_l
                 # check if each split has at least self.min_samples_leaf samples
                 if (
-                    mask_child_l.sum() < self.min_samples_leaf
-                    or mask_child_r.sum() < self.min_samples_leaf
+                    sample_weight[mask_child_l].sum() < self.min_samples_leaf
+                    or sample_weight[mask_child_r].sum() < self.min_samples_leaf
                 ):
                     continue
-                samples = np.zeros((2, self.n_classes_), dtype=np.int64)
+                samples = np.zeros((2, self.n_classes_), dtype=np.float64)
                 value = np.zeros((2, self.n_classes_), dtype=np.float64)
                 for i, mask_child in enumerate([mask_child_l, mask_child_r]):
                     y_child = y[mask_child]
-                    classes_child, samples_child = np.unique(
-                        y_child, return_counts=True
-                    )
-                    classes_child = classes_child.astype(np.int64)
-                    samples[i, classes_child] = samples_child
-                value = samples / samples.sum(axis=1)[:, np.newaxis]
+                    w_child = sample_weight[mask_child]
+                    if y_child.size > 0:
+                        samples[i] = np.bincount(
+                            y_child, weights=w_child, minlength=self.n_classes_
+                        )
+                value = zero_divide(samples, samples.sum(axis=1)[:, np.newaxis])
                 split_impurity = self._get_impurity(samples, value)
                 # check if split produces at least self.min_impurity_decrease decrease in impurity
                 # weighting is done to adhere to sklearn implementation
                 weighted_impurity_decrease = (
                     self.impurity[node_id] - split_impurity
-                ) * (self.n_node_samples[node_id].sum() / self.n_node_samples[0].sum())
+                ) * (current_node_weight / self.n_node_samples[0].sum())
                 if weighted_impurity_decrease < self.min_impurity_decrease:
                     continue
                 if split_impurity < best_split.impurity:
@@ -3005,8 +3011,20 @@ class DecisionTreeClassifier(BaseClassifier):
         self.children_left.append(None)
         self.children_right.append(None)
 
-        self._split(x[mask_child_l], y[mask_child_l], node_id, depth + 1)
-        self._split(x[mask_child_r], y[mask_child_r], node_id, depth + 1)
+        self._split(
+            x[mask_child_l],
+            y[mask_child_l],
+            sample_weight[mask_child_l],
+            node_id,
+            depth + 1,
+        )
+        self._split(
+            x[mask_child_r],
+            y[mask_child_r],
+            sample_weight[mask_child_r],
+            node_id,
+            depth + 1,
+        )
 
     def _traverse(
         self, x: Features, record_path: bool = False
@@ -3066,7 +3084,7 @@ class DecisionTreeClassifier(BaseClassifier):
         props = np.clip(props, a_min=1e-10, a_max=None)
         return -(props * np.log2(props)).sum()
 
-    def _get_impurity(self, samples: Int2D, values: Float2D) -> np.floating:
+    def _get_impurity(self, samples: Float2D, values: Float2D) -> np.floating:
         """
         Computes weighted (by cardinality) impurity of children.
 
