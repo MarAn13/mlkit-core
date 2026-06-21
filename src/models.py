@@ -496,7 +496,9 @@ class SVR(BaseRegressor):
         )
         return preds
 
-    def fit(self, x: Features, y: TargetValues) -> Self:
+    def fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Setting prior statistics...")
             if callable(self.kernel):
@@ -512,7 +514,7 @@ class SVR(BaseRegressor):
                 self._gamma = float(self.gamma)
 
             try:
-                alphas, intercept = self._fit_smo(x, y)
+                alphas, intercept = self._fit_smo(x, y, sample_weight)
             except Exception as e:
                 msg = "SMO fitting has not finished successfully."
                 scope_logger.critical(msg)
@@ -525,11 +527,18 @@ class SVR(BaseRegressor):
         self.is_fitted_ = True
         return self
 
-    def _fit_smo(self, x: Features, y: TargetLabels) -> tuple[Samples1D, float]:
+    def _fit_smo(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None
+    ) -> tuple[Samples1D, float]:
         # init params
         n_samples = x.shape[0]
         alphas = np.zeros(n_samples)
         intercept = 0.0
+        if sample_weight is not None:
+            weights = sample_weight / sample_weight.mean()
+            C = weights * self.C
+        else:
+            C = np.full((n_samples), self.C)
 
         cached_kernel = self._kernel_fn(x, x)
         E = self._get_error(cached_kernel, y, alphas, intercept)
@@ -544,7 +553,7 @@ class SVR(BaseRegressor):
             iter_steps = 0
             for i in range(n_samples):
                 status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
-                    i, cached_kernel, y, alphas, intercept, E
+                    i, cached_kernel, alphas, intercept, C, E
                 )
                 if status:
                     E += (
@@ -557,11 +566,11 @@ class SVR(BaseRegressor):
                     iter_steps += 1
             # iterate over non-bound one time (avoiding endless loop)
             non_bound_steps = 0
-            mask_non_bound = (alphas != 0) & (alphas < self.C) & (alphas > -self.C)
+            mask_non_bound = (alphas != 0) & (alphas < C) & (alphas > -C)
             non_bound_indices = np.arange(n_samples)[mask_non_bound]
             for i in non_bound_indices:
                 status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
-                    i, cached_kernel, y, alphas, intercept, E
+                    i, cached_kernel, alphas, intercept, C, E
                 )
                 if status:
                     E += (
@@ -632,7 +641,7 @@ class SVR(BaseRegressor):
         scores = alphas @ cached_kernel + intercept
         return scores - y
 
-    def _check_kkt(self, alpha: float, error: float) -> bool:
+    def _check_kkt(self, alpha: float, error: float, C_i: float) -> bool:
         """
         Checks whether a Lagrange multiplier satisfies KKT conditions.
         When KKT are satisfied returns True.
@@ -641,10 +650,10 @@ class SVR(BaseRegressor):
         # error = logits[i] - y[i]
         cond1 = alpha == 0 and abs(error) < self.epsilon + self.tol
         cond2 = (
-            -self.C < alpha < self.C
+            -C_i < alpha < C_i
             and self.epsilon - self.tol <= abs(error) <= self.epsilon + self.tol
         )
-        cond3 = abs(alpha) == self.C and abs(error) > self.epsilon - self.tol
+        cond3 = abs(alpha) == C_i and abs(error) > self.epsilon - self.tol
         return cond1 or cond2 or cond3
 
     def _select_indices_j(
@@ -652,6 +661,7 @@ class SVR(BaseRegressor):
         i: NonNegativeInt,
         alphas: Samples1D,
         E: Samples1D,
+        C: Samples1D,
         method: Literal["random", "hierarchy"] = "hierarchy",
     ) -> list[NonNegativeInt]:
         n_samples = alphas.shape[0]
@@ -666,7 +676,7 @@ class SVR(BaseRegressor):
             # avoid choosing j == i
             E_delta[i] = -np.inf
             # get non-bound indices
-            mask_non_bound = (alphas != 0) & (alphas != self.C) & (alphas != -self.C)
+            mask_non_bound = (alphas != 0) & (alphas != C) & (alphas != -C)
             if mask_non_bound.any():
                 candidates = all_indices[mask_non_bound]
                 # append non-bound index with max error difference
@@ -690,10 +700,10 @@ class SVR(BaseRegressor):
     def _optimize_step(
         self,
         cached_kernel: Samples2D,
-        y: TargetLabels,
-        alphas: Samples1D,
+        alphas: tuple[float, float],
         intercept: float,
-        E: Samples1D,
+        E: tuple[float, float],
+        C: tuple[float, float],
         indices: tuple[NonNegativeInt, NonNegativeInt],
     ) -> list:
         status = False
@@ -705,9 +715,10 @@ class SVR(BaseRegressor):
         alpha_i_new, alpha_j_new = None, None
         alpha_i, alpha_j = alphas
         E_i, E_j = E
+        C_i, C_j = C
         s = alpha_i + alpha_j
-        L = max(s - self.C, -self.C)
-        H = min(self.C, s + self.C)
+        L = max(s - C_j, -C_i)
+        H = min(C_i, s + C_j)
         if L == H:
             return bad_condition
         K_ii = cached_kernel[i][i]
@@ -750,9 +761,9 @@ class SVR(BaseRegressor):
         )
         b_2 -= np.sign(alpha_j_new) * self.epsilon
         b_2 = b_2.item()
-        if -self.C < alpha_i_new < self.C and alpha_i_new != 0:
+        if -C_i < alpha_i_new < C_i and alpha_i_new != 0:
             intercept = b_1
-        elif -self.C < alpha_j_new < self.C and alpha_j_new != 0:
+        elif -C_j < alpha_j_new < C_j and alpha_j_new != 0:
             intercept = b_2
         else:
             intercept = (b_1 + b_2) / 2
@@ -763,23 +774,28 @@ class SVR(BaseRegressor):
         self,
         i: NonNegativeInt,
         cached_kernel: Samples2D,
-        y: TargetLabels,
         alphas: Samples1D,
         intercept: float,
+        C: Samples1D,
         E: Samples1D,
     ) -> list:
         status = False
         alpha_i, alpha_j, intercept_ = None, None, None
         bad_condition = [status, [None, [None, None], None]]
         # i needs to violate KKT to be eligible for optimization
-        if self._check_kkt(alphas[i], E[i]):
+        if self._check_kkt(alphas[i], E[i], C[i]):
             return bad_condition
-        indices_j = self._select_indices_j(i, alphas, E, method="hierarchy")
+        indices_j = self._select_indices_j(i, alphas, E, C, method="hierarchy")
         if len(indices_j) == 0:
             return bad_condition
         for j in indices_j:
             step_status, [alpha_i, alpha_j, intercept_] = self._optimize_step(
-                cached_kernel, y[[i, j]], alphas[[i, j]], intercept, E[[i, j]], (i, j)
+                cached_kernel,
+                (alphas[i], alphas[j]),
+                intercept,
+                (E[i], E[j]),
+                (C[i], C[j]),
+                (i, j),
             )
             if step_status:
                 status = True
