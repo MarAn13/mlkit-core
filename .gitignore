@@ -16,6 +16,10 @@ neural_network.ipynb
 .env
 
 # VSCode
-.vscode/# pixi environments
+.vscode/
+
+# pixi
 .pixi/*
 !.pixi/config.toml
+pixi.toml.user
+conda_pypi_map.json

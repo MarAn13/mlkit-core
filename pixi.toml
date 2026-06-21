@@ -1,0 +1,25 @@
+[workspace]
+name = "ml-algorithms"
+version = "0.1.0"
+authors = ["maran13 <maremianin@gmail.com>"]
+channels = ["conda-forge"]
+platforms = ["win-64"]
+
+[dependencies]
+python = "3.13.*"
+pandas = "*"
+numpy = "2.*"
+scikit-learn = "*"
+matplotlib = "*"
+python-dotenv = "*"
+ipykernel = "<7"
+kaggle = ">=2.2.0,<3"
+wordcloud = ">=1.9.6,<2"
+transformers = ">=5.9.0,<6"
+nltk = ">=3.9.4,<4"
+ipywidgets = ">=8.1.8,<9"
+graphviz = ">=14.1.2,<15"
+python-graphviz = ">=0.21,<0.22"
+
+[pypi-dependencies]
+ml-algorithms = { path = ".", editable = true }

@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ml-algorithms"
+version = "0.1.0"
+description = "ML algorithms and some datasets"
+readme = "README.md"
+requires-python = "==3.13"
+dependencies = []
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+exclude = [
+    ".git",
+    ".env",
+    ".pixi",
+    "__pycache__",
+    "data"
+]
+
+[tool.pyright]
+include = ["src"]
+exclude = [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.pixi",
+    "**/.env",
+    "**/data",
+    "**/*.ipynb"
+]
+ignore = ["**/*.ipynb"] 
+typeCheckingMode = "standard"
+reportMissingImports = true
+venvPath = "."
+venv = ".pixi/envs/default"
