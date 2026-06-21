@@ -2085,7 +2085,7 @@ class SVCBinary(BaseClassifier):
                     delta = (
                         (alpha_i - alphas[i]) * y[i] * cached_kernel[:, i]
                         + (alpha_j - alphas[j]) * y[j] * cached_kernel[:, j]
-                        - (intercept_ - intercept)
+                        + (intercept_ - intercept)
                     )
                     E += delta
                     E_y += delta * y
@@ -2104,7 +2104,7 @@ class SVCBinary(BaseClassifier):
                     delta = (
                         (alpha_i - alphas[i]) * y[i] * cached_kernel[:, i]
                         + (alpha_j - alphas[j]) * y[j] * cached_kernel[:, j]
-                        - (intercept_ - intercept)
+                        + (intercept_ - intercept)
                     )
                     E += delta
                     E_y += delta * y
