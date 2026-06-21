@@ -3464,17 +3464,20 @@ class CalibratedClassifier(BaseClassifier):
         self.logistic_ = None
         self.models_ = None
 
-    def fit(self, x: Features, y: TargetLabels) -> Self:
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
         self.models_ = []
         kfold = KFold(n_splits=self.cv, shuffle=True)
         scores = np.zeros_like(y, dtype=np.float64)
         for train_index, test_index in kfold.split(x):
             model = copy.deepcopy(self.model)
-            model.fit(x[train_index], y[train_index])
+            weights = sample_weight[train_index] if sample_weight is not None else None
+            model.fit(x[train_index], y[train_index], weights)
             scores[test_index] = model.decision_function(x[test_index])
             self.models_.append(model)
         self.logistic_ = LogisticRegressionBinary(verbose=VerboseLevel.SILENT)
-        self.logistic_.fit(scores[:, np.newaxis], y)
+        self.logistic_.fit(scores[:, np.newaxis], y, sample_weight)
         self.is_fitted_ = True
         return self
 
