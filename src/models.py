@@ -561,7 +561,7 @@ class SVR(BaseRegressor):
                         + (alpha_j - alphas[j]) * cached_kernel[:, j]
                         + (intercept_ - intercept)
                     )
-                    alphas[[i, j]] = alpha_i, alpha_j
+                    alphas[i], alphas[j] = alpha_i, alpha_j
                     intercept = intercept_
                     iter_steps += 1
             # iterate over non-bound one time (avoiding endless loop)
@@ -578,7 +578,7 @@ class SVR(BaseRegressor):
                         + (alpha_j - alphas[j]) * cached_kernel[:, j]
                         + (intercept_ - intercept)
                     )
-                    alphas[[i, j]] = alpha_i, alpha_j
+                    alphas[i], alphas[j] = alpha_i, alpha_j
                     intercept = intercept_
                     non_bound_steps += 1
             iter_steps += non_bound_steps
@@ -1997,12 +1997,14 @@ class SVCBinary(BaseClassifier):
     def _predict_log_proba(self, x: Features) -> Probs2D:
         raise NotImplementedError()
 
-    def fit(self, x: Features, y: TargetLabels) -> Self:
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
         if self.probability:
             model = copy.deepcopy(self)
             model.probability = False
             self.model_ = CalibratedClassifier(model, "sigmoid")
-            self.model_.fit(x, y)
+            self.model_.fit(x, y, sample_weight)
 
             # aggregate statistics
             cv_models = self.model_.models_
@@ -2036,7 +2038,7 @@ class SVCBinary(BaseClassifier):
                     self._gamma = float(self.gamma)
 
                 try:
-                    alphas, intercept = self._fit_smo(x, y)
+                    alphas, intercept = self._fit_smo(x, y, sample_weight)
                 except Exception as e:
                     msg = "SMO fitting has not finished successfully."
                     scope_logger.critical(msg)
@@ -2050,17 +2052,24 @@ class SVCBinary(BaseClassifier):
         self.is_fitted_ = True
         return self
 
-    def _fit_smo(self, x: Features, y: TargetLabels) -> tuple[Samples1D, float]:
+    def _fit_smo(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> tuple[Samples1D, float]:
         # init params
         n_samples = x.shape[0]
         alphas = np.zeros(n_samples)
         intercept = 0.0
+        if sample_weight is not None:
+            weights = sample_weight / sample_weight.mean()
+            C = weights * self.C
+        else:
+            C = np.full((n_samples), self.C)
 
         cached_kernel = self._kernel_fn(x, x)
         E = self._get_error(cached_kernel, y, alphas, intercept)
         E_y = E * y
         pbar = tqdm(
-            desc="Running SMO..",
+            desc="Running SMO...",
             total=self.max_iter,
             disable=self.verbose == VerboseLevel.SILENT,
         )
@@ -2070,42 +2079,43 @@ class SVCBinary(BaseClassifier):
             iter_steps = 0
             for i in range(n_samples):
                 status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
-                    i, cached_kernel, y, alphas, intercept, E, E_y
+                    i, cached_kernel, y, alphas, intercept, C, E, E_y
                 )
                 if status:
                     delta = (
                         (alpha_i - alphas[i]) * y[i] * cached_kernel[:, i]
                         + (alpha_j - alphas[j]) * y[j] * cached_kernel[:, j]
-                        + (intercept_ - intercept)
+                        - (intercept_ - intercept)
                     )
                     E += delta
                     E_y += delta * y
-                    alphas[[i, j]] = alpha_i, alpha_j
+                    alphas[i], alphas[j] = alpha_i, alpha_j
                     intercept = intercept_
                     iter_steps += 1
             # iterate over non-bound one time (avoiding endless loop)
             non_bound_steps = 0
-            mask_non_bound = (alphas > 0) & (alphas < self.C)
+            mask_non_bound = (alphas > 0) & (alphas < C)
             non_bound_indices = np.arange(n_samples)[mask_non_bound]
             for i in non_bound_indices:
                 status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
-                    i, cached_kernel, y, alphas, intercept, E, E_y
+                    i, cached_kernel, y, alphas, intercept, C, E, E_y
                 )
                 if status:
                     delta = (
                         (alpha_i - alphas[i]) * y[i] * cached_kernel[:, i]
                         + (alpha_j - alphas[j]) * y[j] * cached_kernel[:, j]
-                        + (intercept_ - intercept)
+                        - (intercept_ - intercept)
                     )
                     E += delta
                     E_y += delta * y
-                    alphas[[i, j]] = alpha_i, alpha_j
+                    alphas[i], alphas[j] = alpha_i, alpha_j
                     intercept = intercept_
                     non_bound_steps += 1
             iter_steps += non_bound_steps
             iter += 1
             pbar.update(1)
         pbar.close()
+
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             if iter_steps != 0:
                 scope_logger.warning(
@@ -2162,7 +2172,7 @@ class SVCBinary(BaseClassifier):
         scores = (alphas * y) @ cached_kernel + intercept
         return scores - y
 
-    def _check_kkt(self, alpha: float, error_y: float) -> bool:
+    def _check_kkt(self, alpha: float, error_y: float, C_i: float) -> bool:
         """
         Checks whether a Lagrange multiplier satisfies KKT conditions.
         When KKT are satisfied returns True.
@@ -2170,9 +2180,7 @@ class SVCBinary(BaseClassifier):
         """
         # tol or eps? (in Platt paper it's eps, but in code it's tol). Would go with tol.
         # error_y = (logits[i] - y[i]) * y[i] = logits[i] * y[i] - 1
-        if (error_y < -self.tol and alpha < self.C) or (
-            error_y > self.tol and alpha > 0
-        ):
+        if (error_y < -self.tol and alpha < C_i) or (error_y > self.tol and alpha > 0):
             return False
         return True
 
@@ -2181,6 +2189,7 @@ class SVCBinary(BaseClassifier):
         i: NonNegativeInt,
         alphas: Samples1D,
         E: Samples1D,
+        C: Samples1D,
         method: Literal["random", "hierarchy"] = "hierarchy",
     ) -> list[NonNegativeInt]:
         n_samples = alphas.shape[0]
@@ -2195,7 +2204,7 @@ class SVCBinary(BaseClassifier):
             # avoid choosing j == i
             E_delta[i] = -np.inf
             # get non-bound indices
-            mask_non_bound = (alphas != 0) & (alphas != self.C) & (alphas != -self.C)
+            mask_non_bound = (alphas > 0) & (alphas < C)
             if mask_non_bound.any():
                 candidates = all_indices[mask_non_bound]
                 # append non-bound index with max error difference
@@ -2219,10 +2228,11 @@ class SVCBinary(BaseClassifier):
     def _optimize_step(
         self,
         cached_kernel: Samples2D,
-        y: TargetLabels,
-        alphas: Samples1D,
+        y: tuple[int, int],
+        alphas: tuple[float, float],
         intercept: float,
-        E: Samples1D,
+        E: tuple[float, float],
+        C: tuple[float, float],
         indices: tuple[NonNegativeInt, NonNegativeInt],
     ) -> list:
         status = False
@@ -2235,12 +2245,13 @@ class SVCBinary(BaseClassifier):
         alpha_i, alpha_j = alphas
         y_i, y_j = y
         E_i, E_j = E
+        C_i, C_j = C
         if y_i != y_j:
             L = max(0, alpha_j - alpha_i)
-            H = min(self.C, self.C + alpha_j - alpha_i)
+            H = min(C_j, C_i + alpha_j - alpha_i)
         else:
-            L = max(0, alpha_i + alpha_j - self.C)
-            H = min(self.C, alpha_i + alpha_j)
+            L = max(0, alpha_i + alpha_j - C_i)
+            H = min(C_j, alpha_i + alpha_j)
         if L == H:
             return bad_condition
         K_ii = cached_kernel[i][i]
@@ -2284,7 +2295,7 @@ class SVCBinary(BaseClassifier):
             return bad_condition
         alpha_i_new = alpha_i + y_i * y_j * (alpha_j - alpha_j_new)
         b_1, b_2 = None, None
-        if 0 < alpha_i_new < self.C:
+        if 0 < alpha_i_new < C_i:
             b_1 = (
                 intercept
                 - E_i
@@ -2292,7 +2303,7 @@ class SVCBinary(BaseClassifier):
                 - y_j * (alpha_j_new - alpha_j) * K_ij
             )
             b_1 = b_1.item()
-        if 0 < alpha_j_new < self.C:
+        if 0 < alpha_j_new < C_j:
             b_2 = (
                 intercept
                 - E_j
@@ -2316,6 +2327,7 @@ class SVCBinary(BaseClassifier):
         y: TargetLabels,
         alphas: Samples1D,
         intercept: float,
+        C: Samples1D,
         E: Samples1D,
         E_y: Samples1D,
     ) -> list:
@@ -2323,14 +2335,20 @@ class SVCBinary(BaseClassifier):
         alpha_i, alpha_j, intercept_ = None, None, None
         bad_condition = [status, [None, [None, None], None]]
         # i needs to violate KKT to be eligible for optimization
-        if self._check_kkt(alphas[i], E_y[i]):
+        if self._check_kkt(alphas[i], E_y[i], C[i]):
             return bad_condition
-        indices_j = self._select_indices_j(i, alphas, E, method="hierarchy")
+        indices_j = self._select_indices_j(i, alphas, E, C, method="hierarchy")
         if len(indices_j) == 0:
             return bad_condition
         for j in indices_j:
             step_status, [alpha_i, alpha_j, intercept_] = self._optimize_step(
-                cached_kernel, y[[i, j]], alphas[[i, j]], intercept, E[[i, j]], (i, j)
+                cached_kernel,
+                (y[i], y[j]),
+                (alphas[i], alphas[j]),
+                intercept,
+                (E[i], E[j]),
+                (C[i], C[j]),
+                (i, j),
             )
             if step_status:
                 status = True
