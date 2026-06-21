@@ -1,0 +1,3461 @@
+from __future__ import annotations  # lazy import
+from typing import Self
+from typing_utils import (
+    Int1D,
+    Int2D,
+    Float1D,
+    Float2D,
+    Samples1D,
+    Samples2D,
+    Features1D,
+    Features2D,
+    Features,
+    TargetLabels,
+    TargetValues,
+    Target,
+    Logits1D,
+    Logits2D,
+    Probs1D,
+    Probs2D,
+    Gradient1D,
+    Gradient2D,
+    VerboseLevel,
+    PositiveFloat,
+    NonNegativeFloat,
+    PositiveInt,
+    NonNegativeInt,
+)
+from collections.abc import Callable
+
+import copy
+
+import numpy as np
+import scipy
+import random
+from tqdm.auto import tqdm
+import logging
+from abc import ABC, abstractmethod
+from typing import Generator, Literal
+from contextlib import contextmanager
+import joblib
+
+from sklearn.model_selection import KFold
+
+from dataclasses import dataclass
+import graphviz
+
+from metrics import accuracy, coefficient_of_determination
+
+
+class PrefixFilter(logging.Filter):
+    def filter(self, record):
+        # fallback prefix when it's not provided
+        if not hasattr(record, "prefix"):
+            record.prefix = ""
+        return True
+
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(prefix)s %(message)s",
+    force=True,
+)
+root_logger = logging.getLogger()
+root_logger.addFilter(PrefixFilter())
+logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def scope_logger_level(
+    prefix: str, verbose: VerboseLevel
+) -> Generator[logging.LoggerAdapter, None, None]:
+    level = logger.level
+    match verbose:
+        case VerboseLevel.SILENT:
+            scope_level = logging.ERROR
+        case VerboseLevel.INFO:
+            scope_level = logging.INFO
+        case VerboseLevel.DEBUG:
+            scope_level = logging.DEBUG
+    try:
+        logger.setLevel(scope_level)
+        adapter = logging.LoggerAdapter(logger, extra={"prefix": f"[{prefix}]"})
+        yield adapter
+    finally:
+        logger.setLevel(level)
+
+
+class BaseModel(ABC):
+    """
+    The abstract class of ML models.
+    """
+
+    def __init__(self, verbose: VerboseLevel) -> None:
+        self.verbose = verbose
+        self.is_fitted_ = False
+
+    def fit_predict(self, x: Features, y: Target) -> Target:
+        self.fit(x, y)
+        return self._predict(x)
+
+    def predict(self, x: Features) -> Target:
+        self._check_is_fitted()
+        return self._predict(x)
+
+    @abstractmethod
+    def _predict(self, x: Features) -> Target:
+        pass
+
+    def score(self, x: Features, y: Target) -> float:
+        self._check_is_fitted()
+        return self._score(x, y)
+
+    @abstractmethod
+    def _score(self, x: Features, y: Target) -> tuple[float, float]:
+        pass
+
+    def _check_is_fitted(self) -> None:
+        if not self.is_fitted_:
+            msg = "Operation was not successfull. The model is not fitted yet."
+            with scope_logger_level(
+                self.__class__.__name__, self.verbose
+            ) as scope_logger:
+                scope_logger.error(msg)
+            raise RuntimeError(msg)
+
+    def save(self, filepath: str) -> None:
+        """
+        Save the model state.
+
+        Args:
+            filepath: absolute/relative path to the created file with '.joblib' file extension
+        """
+        self._check_is_fitted()
+        # exclude runtime objects (starts with '_')
+        state_dict = {k: v for k, v in self.__dict__.items() if not k.startswith("_")}
+        if not state_dict:
+            msg = "State dictionary was not initialized successfully."
+            logger.error(msg)
+            raise RuntimeError(msg)
+        joblib.dump(state_dict, filepath, compress=3)
+
+    def load(self, filepath: str) -> None:
+        """
+        Load the model state.
+
+        Args:
+            filepath: absolute/relative path to the existing file with '.joblib' file extension
+        """
+        state_dict = joblib.load(filepath)
+        for attr, val in state_dict.items():
+            setattr(self, attr, val)
+
+
+class BaseClassifier(BaseModel, ABC):
+    """
+    The abstract class of ML classifiers.
+    """
+
+    def __init__(self, verbose: VerboseLevel) -> None:
+        super().__init__(verbose)
+
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
+        self._fit(x, y, sample_weight)
+        return self
+
+    def predict_proba(self, x: Features) -> Probs2D:
+        self._check_is_fitted()
+        return self._predict_proba(x)
+
+    @abstractmethod
+    def _predict_proba(self, x: Features) -> Probs2D:
+        pass
+
+    def predict_log_proba(self, x: Features) -> Probs2D:
+        self._check_is_fitted()
+        return self._predict_log_proba(x)
+
+    @abstractmethod
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        pass
+
+    def _score(self, x: Features, y: TargetLabels) -> float:
+        """
+        Compute a set of metrics.
+
+        Returns:
+            accuracy
+        """
+        y_pred = self._predict(x)
+        return accuracy(y, y_pred)
+
+
+class BaseRegressor(BaseModel, ABC):
+    """
+    The abstract class of ML regressors.
+    """
+
+    def __init__(self, verbose: VerboseLevel) -> None:
+        super().__init__(verbose)
+
+    def fit(self, x: Features, y: TargetValues) -> Self:
+        self._fit(x, y)
+        return self
+
+    def _score(self, x: Features, y: TargetValues) -> float:
+        """
+        Compute a set of metrics.
+
+        Returns:
+            R2
+        """
+        y_pred = self._predict(x)
+        return coefficient_of_determination(y, y_pred)
+
+
+class BaseClusterer(BaseModel, ABC):
+    """
+    The abstract class of ML clusterers.
+    """
+
+    def __init__(self, verbose: VerboseLevel) -> None:
+        super().__init__(verbose)
+
+    def fit_transform(self, x: Features, y: Target) -> Target:
+        self.fit(x, y)
+        return self._transform(x)
+
+    def transform(self, x: Features) -> Target:
+        self._check_is_fitted()
+        return self._transform(x)
+
+    @abstractmethod
+    def _transform(self, x: Features) -> Target:
+        pass
+
+    def _score(self, x: Features, y: Target) -> tuple[float, float]:
+        """
+        Compute a set of metrics.
+
+        Returns:
+            scree plot, rand index
+        """
+        y_pred = self.transform(x)
+        raise NotImplementedError()
+
+
+# ================================================================
+# REGRESSION
+# ================================================================
+
+
+class LinearRegression(BaseRegressor):
+    """
+    Classic Least Squares implementation.
+
+    Args:
+        alpha: learning rate
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self, alpha: PositiveFloat = 0.1, verbose: VerboseLevel = VerboseLevel.INFO
+    ):
+        super().__init__(verbose)
+        self.intercept_ = None
+        self.theta_ = None
+        self.batch_size = 32
+        self.alpha = alpha  # lr
+
+    def _predict(self, x: Features) -> TargetValues:
+        return self.intercept_ + self.theta_ @ x.T
+
+    def fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Fitting using the normal equations.")
+            try:
+                self._fit_normal_equations(x, y, sample_weight)
+            except Exception:
+                scope_logger.warning(
+                    "Normal equations failed. Fitting using gradient method"
+                )
+                self._fit_gradient(x, y, sample_weight)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit_gradient(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None
+    ) -> None:
+        # params init
+        self.intercept_ = 0
+        self.theta_ = np.zeros((x.shape[1],))
+
+        batches = [
+            (
+                x[i * self.batch_size : (i + 1) * self.batch_size],
+                y[i * self.batch_size : (i + 1) * self.batch_size],
+            )
+            for i in range(len(x) // self.batch_size + 1)
+        ]
+        best_cost = float("inf")
+        stop_iter = 0
+        max_stop_iter = 1000
+        epoch = 0
+        max_epoch = 10000
+        logging_iter = 250
+        pbar = tqdm(
+            desc="Running gradient descent...",
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        while stop_iter < max_stop_iter and epoch < max_epoch:
+            random.shuffle(batches)
+            cost = 0
+            for b_x, b_y in batches:
+                b_y_pred = self.predict(b_x)
+                # prior cost division to avoid overflow
+                cost += self._cost_fn(b_y_pred, b_y, sample_weight) / len(batches)
+                # add dummy for intercept
+                b_x_i = np.concat([b_x, np.ones((b_x.shape[0], 1))], axis=1)
+                delta = self.alpha * self._cost_d(b_y_pred, b_y, b_x_i, sample_weight)
+                self.theta_ -= delta[:-1]
+                self.intercept_ -= delta[-1]
+            # stopping creterion
+            if cost < best_cost:
+                best_cost = cost
+                stop_iter = 0
+            else:
+                stop_iter += 1
+            epoch += 1
+
+            if epoch % logging_iter == 0:
+                with scope_logger_level(
+                    self.__class__.__name__, self.verbose
+                ) as scope_logger:
+                    scope_logger.debug(
+                        f"Epoch: {epoch} | Best cost: {best_cost:.4f} | Cost: {cost:.4f}"
+                    )
+            pbar.update(1)
+        pbar.close()
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info(f"Epochs: {epoch} | Best cost: {best_cost:.4f}")
+
+    def _fit_normal_equations(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> None:
+        # add intercept term
+        X = np.concat([np.ones((x.shape[0], 1)), x], axis=1)
+        if sample_weight is not None:
+            Theta = (
+                np.linalg.pinv(X.T @ (sample_weight[:, np.newaxis] * X))
+                @ X.T
+                @ (sample_weight * y)
+            )
+        else:
+            Theta = np.linalg.pinv(X.T @ X) @ X.T @ y
+        self.intercept_ = Theta[0]
+        self.theta_ = Theta[1:]
+
+    def _cost_fn(
+        self, y_pred: TargetValues, y: TargetValues, sample_weight: Samples1D | None
+    ) -> float:
+        """
+        Compute MSE.
+        """
+        sq_errors = (y_pred - y) ** 2
+        if sample_weight is not None:
+            weighted_errors = sample_weight * sq_errors
+            cost = weighted_errors.sum() / (2 * sample_weight.sum())
+        else:
+            cost = sq_errors.sum() / (2 * len(y))
+        return cost
+
+    def _cost_d(
+        self,
+        y_pred: TargetValues,
+        y: TargetValues,
+        x: Features,
+        sample_weight: Samples1D | None,
+    ) -> Gradient1D:
+        errors = y_pred - y
+        if sample_weight is not None:
+            grad = (errors * sample_weight) @ x / sample_weight.sum()
+        else:
+            grad = (errors @ x) / len(y)
+        return grad
+
+
+class LWLR(BaseRegressor):
+    """
+    Locally Weighted Linear Regression implementation.
+
+    Args:
+        tau: bandwidth used to compute the weights
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self, tau: NonNegativeFloat = 0.5, verbose: VerboseLevel = VerboseLevel.INFO
+    ) -> None:
+        super().__init__(verbose)
+        self.x_ = None
+        self.y_ = None
+        self.intercept_ = None
+        self.theta_ = None
+        self.verbose = verbose
+        self.tau = tau
+
+    def _predict(self, x: Features) -> TargetLabels:
+        y_pred = np.zeros((x.shape[0],))
+        for i, sample in tqdm(
+            enumerate(x),
+            total=len(x),
+            desc="Predicting weighted...",
+            disable=self.verbose == VerboseLevel.SILENT,
+        ):
+            distance = ((self.x_ - sample) ** 2).sum(axis=-1)
+            weights = np.exp(-distance / (2 * self.tau**2))
+            self._fit_normal_equations(weights)
+            y_pred[i] = (self.intercept_ + self.theta_ @ sample.T).item()
+        return y_pred
+
+    def fit(self, x: Features, y: TargetLabels) -> Self:
+        self.x_ = x
+        self.y_ = y
+        self.is_fitted_ = True
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit_normal_equations(self, weights: Samples1D) -> None:
+        # add intercept term
+        X = np.concat([np.ones((self.x_.shape[0], 1)), self.x_], axis=1)
+        X_w = X.T * weights
+        Theta = np.linalg.pinv(X_w @ X) @ X_w @ self.y_
+        self.intercept_ = Theta[0]
+        self.theta_ = Theta[1:]
+
+
+class SVR(BaseRegressor):
+    """
+    SVR (solving QP using SMO) generalized from Platt's classification to regression
+    implementation according to Flake's and Lawrence's paper
+    https://link.springer.com/content/pdf/10.1023/A:1012474916001.pdf
+
+    Args:
+        kernel: kernel type
+        C: regularization term (iversely proportional)
+        max_iter: SMO maximum iterations
+        tol: KKT tolerance
+        epsilon: specifies epsilon-tube
+        degree: 'poly' kernel parameter
+        coef0: 'poly', 'sigmoid' kernels parameter
+        gamma: 'poly', 'rbf', 'sigmoid' kernels parameter
+        probability: whether to estimate probability (via calibration) or not
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self,
+        kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable = "linear",
+        C: NonNegativeFloat = 1.0,
+        max_iter: PositiveInt = 1000,
+        tol: PositiveFloat = 1e-3,
+        epsilon=0.1,
+        degree: PositiveInt = 3,
+        coef0: float = 0.0,
+        gamma: Literal["scale", "auto"] | int | float = "scale",
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        self.max_iter = max_iter
+        self.dual_coef_ = None  # dual coefficients (non-zero Lagrange)
+        self.intercept_ = None
+        self.support_ = None  # indices of support vectors
+        self.support_vectors_ = None
+        self.C = C
+        self.tol = tol
+        self.epsilon = epsilon
+        self.eps = 1e-5  # Lagrange improvement tolerance
+        self.verbose = verbose
+        # Kernel
+        self.kernel = kernel
+        self._kernel_fn = None
+        self.degree = degree
+        self.coef0 = coef0
+        self.gamma = gamma
+
+    def _predict(self, x: Features) -> TargetValues:
+        preds = (
+            self.dual_coef_ @ self._kernel_fn(self.support_vectors_, x)
+            + self.intercept_
+        )
+        return preds
+
+    def fit(self, x: Features, y: TargetValues) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Setting prior statistics...")
+            if callable(self.kernel):
+                self._kernel_fn = self.kernel
+            else:
+                self._kernel_fn = self._get_kernel_fn(self.kernel)
+
+            if self.gamma == "scale":
+                self._gamma = 1 / (x.shape[1] * x.var())
+            elif self.gamma == "auto":
+                self._gamma = 1 / x.shape[1]
+            elif isinstance(self.gamma, (int, float)):
+                self._gamma = float(self.gamma)
+
+            try:
+                alphas, intercept = self._fit_smo(x, y)
+            except Exception as e:
+                msg = "SMO fitting has not finished successfully."
+                scope_logger.critical(msg)
+                raise RuntimeError(msg) from e
+
+            self.support_ = np.arange(x.shape[0])[alphas != 0]
+            self.support_vectors_ = x[self.support_]
+            self.dual_coef_ = alphas[self.support_]
+            self.intercept_ = intercept
+        self.is_fitted_ = True
+        return self
+
+    def _fit_smo(self, x: Features, y: TargetLabels) -> tuple[Samples1D, float]:
+        # init params
+        n_samples = x.shape[0]
+        alphas = np.zeros(n_samples)
+        intercept = 0.0
+
+        cached_kernel = self._kernel_fn(x, x)
+        E = self._get_error(cached_kernel, y, alphas, intercept)
+        pbar = tqdm(
+            desc="Running SMO..",
+            total=self.max_iter,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        iter = 0
+        iter_steps = np.inf  # optimization steps performed at iteration
+        while iter < self.max_iter and iter_steps > 0:
+            iter_steps = 0
+            for i in range(n_samples):
+                status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
+                    i, cached_kernel, y, alphas, intercept, E
+                )
+                if status:
+                    E += (
+                        (alpha_i - alphas[i]) * cached_kernel[:, i]
+                        + (alpha_j - alphas[j]) * cached_kernel[:, j]
+                        + (intercept_ - intercept)
+                    )
+                    alphas[[i, j]] = alpha_i, alpha_j
+                    intercept = intercept_
+                    iter_steps += 1
+            # iterate over non-bound one time (avoiding endless loop)
+            non_bound_steps = 0
+            mask_non_bound = (alphas != 0) & (alphas < self.C) & (alphas > -self.C)
+            non_bound_indices = np.arange(n_samples)[mask_non_bound]
+            for i in non_bound_indices:
+                status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
+                    i, cached_kernel, y, alphas, intercept, E
+                )
+                if status:
+                    E += (
+                        (alpha_i - alphas[i]) * cached_kernel[:, i]
+                        + (alpha_j - alphas[j]) * cached_kernel[:, j]
+                        + (intercept_ - intercept)
+                    )
+                    alphas[[i, j]] = alpha_i, alpha_j
+                    intercept = intercept_
+                    non_bound_steps += 1
+            iter_steps += non_bound_steps
+            iter += 1
+            pbar.update(1)
+        pbar.close()
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            if iter_steps != 0:
+                scope_logger.warning(
+                    "SMO failed to converge within the iteration limit."
+                )
+        return alphas, intercept
+
+    def _get_kernel_fn(
+        self, kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable
+    ) -> Callable:
+        """
+        Computes similarity scores of shape (x1_samples, x2_samples).
+        """
+        match kernel:
+            case "linear":
+                return self._kernel_linear
+            case "rbf":
+                return self._kernel_rbf
+            case "poly":
+                return self._kernel_poly
+            case "sigmoid":
+                return self._kernel_sigmoid
+            case _:
+                with scope_logger_level(
+                    self.__class__.__name__, self.verbose
+                ) as scope_logger:
+                    msg = f"Unsupported kernel: {kernel}"
+                    scope_logger.error(msg)
+                    raise ValueError(msg)
+
+    def _kernel_linear(self, x1: Features, x2: Features) -> Samples2D:
+        return x1 @ x2.T
+
+    def _kernel_poly(self, x1: Features, x2: Features) -> Samples2D:
+        return (self._gamma * x1 @ x2.T + self.coef0) ** self.degree
+
+    def _kernel_rbf(self, x1: Features, x2: Features) -> Samples2D:
+        rbf = np.exp(
+            -self._gamma
+            * np.linalg.norm(x1[:, np.newaxis, :] - x2[np.newaxis, :, :], axis=2) ** 2
+        )
+        return rbf
+
+    def _kernel_sigmoid(self, x1: Features, x2: Features) -> Samples2D:
+        return np.tanh(self._gamma * x1 @ x2.T + self.coef0)
+
+    def _get_error(
+        self,
+        cached_kernel: Samples2D,
+        y: TargetLabels,
+        alphas: Samples1D,
+        intercept: float,
+    ) -> Samples1D:
+        scores = alphas @ cached_kernel + intercept
+        return scores - y
+
+    def _check_kkt(self, alpha: float, error: float) -> bool:
+        """
+        Checks whether a Lagrange multiplier satisfies KKT conditions.
+        When KKT are satisfied returns True.
+        When KKT are violated returns False.
+        """
+        # error = logits[i] - y[i]
+        cond1 = alpha == 0 and abs(error) < self.epsilon + self.tol
+        cond2 = (
+            -self.C < alpha < self.C
+            and self.epsilon - self.tol <= abs(error) <= self.epsilon + self.tol
+        )
+        cond3 = abs(alpha) == self.C and abs(error) > self.epsilon - self.tol
+        return cond1 or cond2 or cond3
+
+    def _select_indices_j(
+        self,
+        i: NonNegativeInt,
+        alphas: Samples1D,
+        E: Samples1D,
+        method: Literal["random", "hierarchy"] = "hierarchy",
+    ) -> list[NonNegativeInt]:
+        n_samples = alphas.shape[0]
+        all_indices = np.arange(n_samples)
+        indices_j = []
+        if method == "random":
+            choices = np.delete(all_indices, i)
+            indices_j = [np.random.choice(choices)]
+        elif method == "hierarchy":
+            E_i = E[i]
+            E_delta = np.abs(E_i - E)
+            # avoid choosing j == i
+            E_delta[i] = -np.inf
+            # get non-bound indices
+            mask_non_bound = (alphas != 0) & (alphas != self.C) & (alphas != -self.C)
+            if mask_non_bound.any():
+                candidates = all_indices[mask_non_bound]
+                # append non-bound index with max error difference
+                max_delta_index = candidates[np.argmax(E_delta[mask_non_bound])]
+                indices_j.append(max_delta_index)
+                # remove max_delta_index
+                candidates = candidates[candidates != max_delta_index]
+                if candidates.size > 0:
+                    # append non-bound indices in random order
+                    candidates = np.random.permutation(candidates)
+                    indices_j.extend(candidates.tolist())
+            # append all other indices as a fallback
+            mask_used = np.zeros(n_samples, dtype=bool)
+            mask_used[indices_j] = True
+            candidates = all_indices[~mask_used]
+            if candidates.size > 0:
+                candidates = np.random.permutation(candidates)
+                indices_j.extend(candidates.tolist())
+        return indices_j
+
+    def _optimize_step(
+        self,
+        cached_kernel: Samples2D,
+        y: TargetLabels,
+        alphas: Samples1D,
+        intercept: float,
+        E: Samples1D,
+        indices: tuple[NonNegativeInt, NonNegativeInt],
+    ) -> list:
+        status = False
+        # no progress return
+        bad_condition = [status, [None, None, None]]
+        i, j = indices
+        if i == j:
+            return bad_condition
+        alpha_i_new, alpha_j_new = None, None
+        alpha_i, alpha_j = alphas
+        E_i, E_j = E
+        s = alpha_i + alpha_j
+        L = max(s - self.C, -self.C)
+        H = min(self.C, s + self.C)
+        if L == H:
+            return bad_condition
+        K_ii = cached_kernel[i][i]
+        K_ij = cached_kernel[i][j]
+        K_jj = cached_kernel[j][j]
+        eta = K_ii + K_jj - 2 * K_ij
+        eta = eta.item()
+        if eta <= 0:
+            # same input x or kernel does not obey Mercer's condition
+            # can't make progress
+            return bad_condition
+        delta = 2 * self.epsilon / eta
+        alpha_j_new = alpha_j + (E_i - E_j) / eta
+        alpha_i_new = s - alpha_j_new
+        if alpha_i_new * alpha_j_new < 0:
+            if abs(alpha_i_new) >= delta and abs(alpha_j_new) >= delta:
+                alpha_j_new = alpha_j_new - np.sign(alpha_j_new) * delta
+            else:
+                alpha_j_new = np.heaviside(abs(alpha_j_new) - abs(alpha_i_new), 1) * s
+        alpha_j_new = np.clip(alpha_j_new, L, H)
+        # if abs(alpha_j_new - alpha_j) < self.eps:
+        if abs(alpha_j_new - alpha_j) < self.eps * (alpha_j_new + alpha_j + self.eps):
+            # step is too small
+            return bad_condition
+        alpha_i_new = alpha_i + alpha_j - alpha_j_new
+        b_1 = (
+            intercept
+            - E_i
+            - (alpha_i_new - alpha_i) * K_ii
+            - (alpha_j_new - alpha_j) * K_ij
+        )
+        # shift by epsilon depending on which bound alpha sits on
+        b_1 -= np.sign(alpha_i_new) * self.epsilon
+        b_1 = b_1.item()
+        b_2 = (
+            intercept
+            - E_j
+            - (alpha_i_new - alpha_i) * K_ij
+            - (alpha_j_new - alpha_j) * K_jj
+        )
+        b_2 -= np.sign(alpha_j_new) * self.epsilon
+        b_2 = b_2.item()
+        if -self.C < alpha_i_new < self.C and alpha_i_new != 0:
+            intercept = b_1
+        elif -self.C < alpha_j_new < self.C and alpha_j_new != 0:
+            intercept = b_2
+        else:
+            intercept = (b_1 + b_2) / 2
+        status = True
+        return [status, [alpha_i_new, alpha_j_new, intercept]]
+
+    def _optimize_loop(
+        self,
+        i: NonNegativeInt,
+        cached_kernel: Samples2D,
+        y: TargetLabels,
+        alphas: Samples1D,
+        intercept: float,
+        E: Samples1D,
+    ) -> list:
+        status = False
+        alpha_i, alpha_j, intercept_ = None, None, None
+        bad_condition = [status, [None, [None, None], None]]
+        # i needs to violate KKT to be eligible for optimization
+        if self._check_kkt(alphas[i], E[i]):
+            return bad_condition
+        indices_j = self._select_indices_j(i, alphas, E, method="hierarchy")
+        if len(indices_j) == 0:
+            return bad_condition
+        for j in indices_j:
+            step_status, [alpha_i, alpha_j, intercept_] = self._optimize_step(
+                cached_kernel, y[[i, j]], alphas[[i, j]], intercept, E[[i, j]], (i, j)
+            )
+            if step_status:
+                status = True
+                return [status, [j, [alpha_i, alpha_j], intercept_]]
+        return bad_condition
+
+
+class DecisionTreeRegressor(BaseRegressor):
+    """
+    Decision Tree implementation according to CART tree growing algorithm.
+    Interface is similar to sklearn's DecisionTreeRegressor implementation.
+
+    Args:
+        criterion: function that measures the quality of a split
+        splitter: the strategy used to choose the split at each node
+        max_depth: maximum depth of the tree
+        max_features: number of features to consider when looking for the best split
+        min_samples_split: minimum number of samples required to split a node
+        min_samples_leaf: minimum number of samples required to be at a leaf node
+        min_impurity_decrease: impurity decrease criterion for node splitting
+        random_state: controls the randomness of the estimator
+        verbose: verbosity level
+    """
+
+    @dataclass(slots=True, frozen=True)
+    class Split:
+        impurity: float = np.inf
+        feature: int | None = None
+        threshold: float | None = None
+        mask_child_left: np.ndarray | None = None
+        mask_child_right: np.ndarray | None = None
+
+    def __init__(
+        self,
+        criterion: Literal[
+            "squared_error", "absolute_error", "poisson"
+        ] = "squared_error",
+        splitter: Literal["best", "random"] = "best",
+        max_depth: PositiveInt | None = None,
+        max_features: Literal["sqrt", "log2"] | Features1D | None = None,
+        min_samples_split: PositiveInt = 2,
+        min_samples_leaf: PositiveInt = 1,
+        min_impurity_decrease: NonNegativeFloat = 0.0,
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.SILENT,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self._impurity_fn = None
+        # internally created and provided to the user
+        self.n_node_samples = None  # samples per class (per node)
+        self.value = None  # class proportions (per node)
+        self.children_left = None
+        self.children_right = None
+        self.impurity = None
+        self.feature = None
+        self.threshold = None
+        # ui
+        self.criterion = criterion
+        self.splitter = splitter
+        self.max_depth = max_depth
+        self.max_features = max_features
+        self.min_samples_split = min_samples_split
+        self.min_samples_leaf = min_samples_leaf
+        self.min_impurity_decrease = min_impurity_decrease
+        self.random_state = random_state
+
+    def apply(self, x: Features) -> Int1D:
+        """
+        Return the index of the leaf that each sample is predicted as.
+        """
+        self._check_is_fitted()
+        x_node_id, _ = self._traverse(x)
+        return x_node_id
+
+    def decision_path(self, x: Features) -> scipy.sparse.csr_matrix:
+        """
+        Return the decision path in the tree.
+        """
+        self._check_is_fitted()
+        _, x_node_path = self._traverse(x, record_path=True)
+        n_samples, n_nodes = x.shape[0], self._node_id_last + 1
+        csr_row, csr_col = [], []
+        for i, node_path in enumerate(x_node_path):
+            csr_row += [i] * len(node_path)
+            csr_col += node_path
+        csr_data = np.full((len(csr_row)), 1, dtype=int)
+        csr_path = scipy.sparse.csr_matrix(
+            (csr_data, (csr_row, csr_col)), shape=(n_samples, n_nodes)
+        )
+        return csr_path
+
+    def _predict(self, x: Features) -> TargetValues:
+        x_node_id, _ = self._traverse(x)
+        preds = np.array(list(map(lambda node_id: self.value[node_id], x_node_id)))
+        return preds
+
+    def fit(self, x: Features, y: TargetValues) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+
+            n_features = x.shape[1]
+            match self.max_features:
+                case None:
+                    self._max_features = n_features
+                case "sqrt":
+                    self._max_features = np.sqrt(n_features)
+                case "log2":
+                    self._max_features = np.log2(n_features)
+                case _:
+                    self._max_features = self.max_features
+
+            match self.criterion:
+                case "squared_error":
+                    self._impurity_fn = self._impurity_mse
+                case "absolute_error":
+                    self._impurity_fn = self._impurity_mae
+                case "poisson":
+                    self._impurity_fn = self._impurity_mpd_half
+
+            self._fit_cart(x, y)
+            self.is_fitted_ = True
+        return self
+
+    def _fit_cart(self, x: Features, y: TargetValues) -> None:
+        """
+        Fit using CART algorithm.
+        """
+        # reset params
+        self.n_node_samples = []
+        self.value = []
+        self.children_left = []
+        self.children_right = []
+        self.impurity = []
+        self.feature = []
+        self.threshold = []
+        self._reset_node_id()
+
+        self._split(x, y, None, 0)
+        # per node statistics
+        self.n_node_samples = np.array(self.n_node_samples)
+        self.value = np.array(self.value)
+        self.children_left = np.array(self.children_left)
+        self.children_right = np.array(self.children_right)
+        self.impurity = np.array(self.impurity)
+        self.feature = np.array(self.feature)
+        self.threshold = np.array(self.threshold)
+
+    def _split(
+        self,
+        x: Features,
+        y: TargetLabels,
+        parent_id: NonNegativeInt | None,
+        depth: NonNegativeInt,
+    ) -> None:
+        # identify node
+        node_id = self._get_node_id()
+        if parent_id is not None and self.children_left[parent_id] is None:
+            self.children_left[parent_id] = node_id
+        elif parent_id is not None:
+            self.children_right[parent_id] = node_id
+        samples = y.size
+        value = None
+        if self.criterion == "squared_error" or self.criterion == "poisson":
+            value = y.mean()
+        if self.criterion == "absolute_error":
+            value = np.median(y)
+        self.n_node_samples.append(samples)
+        self.value.append(value)
+        self.impurity.append(self._impurity_fn(y, value))
+
+        # split stopping criteria
+        if samples < self.min_samples_split or (
+            self.max_depth is not None and depth == self.max_depth
+        ):
+            self.feature.append(-2)
+            self.threshold.append(-2)
+            self.children_left.append(-1)
+            self.children_right.append(-1)
+            return
+
+        # select split
+        features_all = np.arange(x.shape[1])
+        features_chosen = np.random.choice(
+            features_all, replace=False, size=self._max_features
+        )
+        best_split = self.Split()
+        for feature in features_chosen:
+            thresholds = None
+            match self.splitter:
+                case "best":
+                    unique_vals = np.unique(x[:, feature])
+                    thresholds = (unique_vals[1:] + unique_vals[:-1]) / 2
+                case "random":
+                    min_val = x[:, feature].min()
+                    max_val = x[:, feature].max()
+                    thresholds = np.random.uniform(min_val, max_val, size=1)
+            # evaluate potential thresholds and select the best one
+            for threshold in thresholds:
+                mask_child_l = x[:, feature] <= threshold
+                mask_child_r = ~mask_child_l
+                # check if each split has at least self.min_samples_leaf samples
+                if (
+                    mask_child_l.sum() < self.min_samples_leaf
+                    or mask_child_r.sum() < self.min_samples_leaf
+                ):
+                    continue
+                samples = np.zeros((2), dtype=int)
+                value = np.zeros((2), dtype=float)
+                y_children = []
+                for i, mask_child in enumerate([mask_child_l, mask_child_r]):
+                    y_child = y[mask_child]
+                    samples_child = y_child.size
+                    samples[i] = samples_child
+                    if self.criterion == "squared_error" or self.criterion == "poisson":
+                        value[i] = y_child.mean()
+                    if self.criterion == "absolute_error":
+                        value[i] = np.median(y_child)
+                    y_children.append(y_child)
+                split_impurity = self._get_impurity(samples, y_children, value)
+                # check if split produces at least self.min_impurity_decrease decrease in impurity
+                # weighting is done to adhere to sklearn implementation
+                weighted_impurity_decrease = (
+                    self.impurity[node_id] - split_impurity
+                ) * (self.n_node_samples[node_id] / self.n_node_samples[0])
+                if weighted_impurity_decrease < self.min_impurity_decrease:
+                    continue
+                if split_impurity < best_split.impurity:
+                    best_split = self.Split(
+                        split_impurity, feature, threshold, mask_child_l, mask_child_r
+                    )
+
+        # check if any split was produced
+        if best_split.impurity == np.inf:
+            self.feature.append(-2)
+            self.threshold.append(-2)
+            self.children_left.append(-1)
+            self.children_right.append(-1)
+            return
+
+        self.feature.append(best_split.feature)
+        self.threshold.append(best_split.threshold)
+        mask_child_l, mask_child_r = (
+            best_split.mask_child_left,
+            best_split.mask_child_right,
+        )
+        # artificially expand arrays (will be populated later)
+        self.children_left.append(None)
+        self.children_right.append(None)
+
+        self._split(x[mask_child_l], y[mask_child_l], node_id, depth + 1)
+        self._split(x[mask_child_r], y[mask_child_r], node_id, depth + 1)
+
+    def _traverse(
+        self, x: Features, record_path: bool = False
+    ) -> tuple[Int1D, list[list[int]]]:
+        """
+        Returns resulting node_id for each sample by traversing the tree.
+        Iterative approach is used to avoid recursion depth limit on big trees.
+
+        Args:
+            x: features
+            record_path: whether to record node path
+        """
+        n_samples = x.shape[0]
+        x_node_id = np.full((n_samples), -1, dtype=int)
+        x_node_path = [[] for _ in range(n_samples)]
+
+        stack = [(0, np.arange(n_samples, dtype=int))]  # node_id mask_indices
+        while len(stack) > 0:
+            node_id, indices = stack.pop()
+            if record_path:
+                for index in indices:
+                    x_node_path[index].append(node_id)
+            feature = self.feature[node_id]
+            threshold = self.threshold[node_id]
+            child_left = self.children_left[node_id]
+            child_right = self.children_right[node_id]
+            # leaf node
+            if child_left == child_right:
+                x_node_id[indices] = node_id
+                continue
+
+            mask_child_l = x[indices, feature] <= threshold
+            mask_child_r = ~mask_child_l
+            # reverse order because of stack
+            stack.append((child_right, indices[mask_child_r]))
+            stack.append((child_left, indices[mask_child_l]))
+
+        return x_node_id, x_node_path
+
+    def _impurity_mse(self, y: TargetValues, y_mean: np.floating) -> np.floating:
+        """
+        Computes MSE.
+        """
+        return ((y - y_mean) ** 2 / y.size).sum()
+
+    def _impurity_mae(self, y: TargetValues, y_median: np.floating) -> np.floating:
+        """
+        Computes MAE.
+        """
+        return (np.abs(y - y_median) / y.size).sum()
+
+    def _impurity_mpd_half(self, y: TargetValues, y_mean: np.floating) -> np.floating:
+        """
+        Computes mean Poisson deviance (half of it, i.e. / 2).
+        """
+        return ((y * np.log(y / y_mean) + y_mean - y) / y.size).sum()
+
+    def _get_impurity(
+        self, samples: Int1D, y: TargetValues, value: Float1D
+    ) -> np.floating:
+        """
+        Computes weighted (by cardinality) impurity of children.
+
+        Args:
+            samples: samples in children nodes; shape (2)
+            y: target
+            value: predictive marker of the metric (mean, median); shape (2)
+        """
+        samples_per_child = samples
+        impurity_per_child = np.array(
+            [
+                self._impurity_fn(y_child, value_child)
+                for y_child, value_child in zip(y, value)
+            ]
+        )
+        impurity = (
+            samples_per_child * impurity_per_child
+        ).sum() / samples_per_child.sum()
+        return impurity
+
+    def _get_node_id(self) -> NonNegativeInt:
+        """
+        Returns a unique node id.
+        """
+        self._node_id_last += 1
+        return self._node_id_last
+
+    def _reset_node_id(self) -> None:
+        """
+        Resets the node id counter.
+        """
+        self._node_id_last = -1
+
+    def get_tree_view(self, precision: PositiveInt = 3) -> graphviz.Digraph:
+        """
+        Plots the tree structure onto a graph using graphviz.
+        """
+        graph = graphviz.Digraph()
+        graph.attr(size="8,6", margin="0.5")
+        # node coloring
+        value_unique = np.unique(self.value)
+        class_color_cmap = plt.get_cmap("Oranges")
+        class_color_index = np.linspace(0, 255, value_unique.size, dtype=int)
+        map_id_color = np.array(
+            [np.where(np.array(value_unique) == value)[0][0] for value in self.value],
+            dtype=int,
+        )
+        class_color = [
+            class_color_cmap(class_color_index[i])[:3]
+            for i in range(class_color_index.size)
+        ]
+        class_color = (np.array(class_color) * 255).astype(int)
+        impurity_fn_name = self.criterion
+
+        stack = [(0, None)]  # node_id parent_id
+        while len(stack) > 0:
+            node_id, parent_id = stack.pop()
+            feature = self.feature[node_id]
+            threshold = np.round(self.threshold[node_id], decimals=precision)
+            impurity = np.round(self.impurity[node_id], decimals=precision)
+            samples = self.n_node_samples[node_id]
+            value = np.round(self.value[node_id], decimals=precision)
+            child_l = self.children_left[node_id]
+            child_r = self.children_right[node_id]
+            node_desc = f"node #{node_id}"
+            # not leaf node
+            if child_l != child_r:
+                node_desc += f"\nx[{feature}] <= {threshold}"
+            node_desc += f"\n{impurity_fn_name} = {impurity}\nsamples = {samples}\nvalue = {value}"
+            # set node coloring according to the prevailing class
+            main_class_index = map_id_color[node_id]
+            node_color_rgba = np.append(class_color[main_class_index], 255)
+            node_fillcolor = f"#{node_color_rgba[0]:02x}{node_color_rgba[1]:02x}{node_color_rgba[2]:02x}{node_color_rgba[3]:02x}"
+            graph.node(
+                str(node_id),
+                node_desc,
+                shape="rectangle",
+                style="filled",
+                fillcolor=node_fillcolor,
+            )
+            if parent_id is not None:
+                if parent_id == 0:
+                    label = "True" if node_id == 1 else "False"
+                    graph.edge(str(parent_id), str(node_id), label=label)
+                else:
+                    graph.edge(str(parent_id), str(node_id))
+            if child_l != child_r:
+                # reverse order because it's a stack
+                stack.append((child_r, node_id))
+                stack.append((child_l, node_id))
+
+        return graph
+
+
+class BaggingRegressor(BaseRegressor):
+    """
+    Bagging wrapper around regressors.
+
+    Args:
+        estimator: base estimator to fit on random subsets of the data
+        n_estimators: the number of base estimators in the ensemble
+        max_samples: the number of samples to draw from x to train each base estimator
+        max_features: the number of features to draw from x to train each base estimator
+        bootstrap: whether to use bootstrap on samples or not
+        bootstrap_features: whether to use bootstrap on features or not
+        oob_score: whether to use OOB samples to estimate generalization error or not
+        random_state: controls the randomness of the estimator
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self,
+        estimator: BaseRegressor | None = None,
+        n_estimators: NonNegativeInt = 10,
+        max_samples: NonNegativeInt | NonNegativeFloat | None = None,
+        max_features: NonNegativeInt | NonNegativeFloat = 1.0,
+        bootstrap: bool = True,
+        bootstrap_features: bool = False,
+        oob_score: bool = False,
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.estimator_ = None
+        self.estimators_ = None
+        self.estimators_samples_ = None
+        self.estimators_features_ = None
+        self.oob_score_ = None
+        # ui
+        self.estimator = estimator
+        self.n_estimators = n_estimators
+        self.max_samples = max_samples
+        self.max_features = max_features
+        self.bootstrap = bootstrap
+        self.bootstrap_features = bootstrap_features
+        self.oob_score = oob_score
+        self.random_state = random_state
+
+    def _predict(self, x: Features) -> TargetLabels:
+        preds = self._estimator_predict(x)
+        preds = preds.T
+        preds = preds.mean(axis=1)
+        return preds
+
+    def _estimator_predict(
+        self, x: Features, estimator_indices: list[NonNegativeInt] | None = None
+    ) -> np.ndarray:
+        """
+        Wrapper method for general estimator prediction.
+        Applicable for both oob_score and typical estimation.
+        """
+        n_samples = x.shape[0]
+        if estimator_indices is None:
+            estimator_indices = np.arange(len(self.estimators_))
+        estimators = [self.estimators_[index] for index in estimator_indices]
+        features = [self.estimators_features_[index] for index in estimator_indices]
+
+        n_estimators = len(estimators)
+        result = np.zeros((n_estimators, n_samples))
+        for i, [estimator, feature_indices] in enumerate(zip(estimators, features)):
+            result[i] = estimator.predict(x[:, feature_indices])
+        return result
+
+    def fit(self, x: Features, y: TargetLabels) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+
+            if self.estimator is None:
+                self.estimator_ = DecisionTreeRegressor(verbose=self.verbose)
+            else:
+                self.estimator_ = self.estimator
+
+            self._fit(x, y)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit(self, x: Features, y: TargetLabels) -> None:
+        n_samples, n_features = x.shape
+
+        match self.max_samples:
+            case None:
+                max_samples = n_samples
+            case int():
+                max_samples = self.max_samples
+            case float():
+                max_samples = max(1, int(n_samples * self.max_samples))
+
+        match self.max_features:
+            case int():
+                max_features = self.max_features
+            case float():
+                max_features = max(1, int(n_features * self.max_features))
+
+        self.estimators_ = []
+        self.estimators_samples_, self.estimators_features_ = [], []
+        samples_indices = np.arange(n_samples)
+        feature_indices = np.arange(n_features)
+        pbar = tqdm(
+            desc="Training regressors...",
+            total=self.n_estimators,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        for _ in range(self.n_estimators):
+            estimator = copy.deepcopy(self.estimator_)
+            _samples_indices = np.random.choice(
+                samples_indices, replace=self.bootstrap, size=max_samples
+            )
+            _feature_indices = np.random.choice(
+                feature_indices, replace=self.bootstrap_features, size=max_features
+            )
+            _x = x[_samples_indices][:, _feature_indices]
+            _y = y[_samples_indices]
+            estimator.fit(_x, _y)
+            self.estimators_.append(estimator)
+            self.estimators_samples_.append(_samples_indices)
+            self.estimators_features_.append(_feature_indices)
+            pbar.update(1)
+        pbar.close()
+
+        if self.oob_score:
+            self.oob_score_ = self._get_oob_score(x, y)
+
+    def _get_oob_score(self, x: Features, y: TargetLabels) -> float:
+        common_indices = set(self.estimators_samples_[0])
+        for indices in self.estimators_samples_[1:]:
+            common_indices.intersection_update(indices)
+            if not common_indices:
+                return np.nan
+        common_indices = np.sort(list(common_indices))
+
+        n_samples = x.shape[0]
+        indices_oob = np.arange(n_samples)
+        indices_oob = indices_oob[~np.isin(indices_oob, common_indices)]
+        preds = [[] for _ in range(n_samples)]
+        for i, samples in enumerate(self.estimators_samples_):
+            mask_oob = ~np.isin(indices_oob, samples)
+            if mask_oob.any():
+                indices = indices_oob[mask_oob]
+                _preds = self._estimator_predict(x[indices], [i])
+                _preds = _preds.squeeze()
+                for j in range(indices.size):
+                    index = indices[j]
+                    preds[index].append(_preds[j])
+
+        preds_oob = np.zeros((indices_oob.size), dtype=int)
+        index = 0
+        for pred in preds:
+            if len(pred) != 0:
+                preds_oob[index] = np.mean(pred)
+                index += 1
+
+        oob_score = coefficient_of_determination(y[indices_oob], preds_oob)
+        return oob_score
+
+
+# ===============================================================
+# CLASSIFICATION
+# ===============================================================
+
+
+class LogisticRegressionBinary(BaseClassifier):
+    """
+    Classic Logistic Regression binary implementation.
+
+    Args:
+        alpha: learning rate
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self, alpha: PositiveFloat = 0.1, verbose: VerboseLevel = VerboseLevel.INFO
+    ):
+        super().__init__(verbose)
+        self.intercept_ = None
+        self.theta_ = None
+        self.batch_size = 32
+        self.alpha = alpha
+
+    def _predict(self, x: Features) -> TargetLabels:
+        proba = self._predict_proba(x)
+        labels = proba.argmax(axis=1)
+        return labels
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        z = self.intercept_ + self.theta_ @ x.T
+        proba = self._sigmoid(z)
+        proba = np.stack([1 - proba, proba], axis=1, dtype=np.float64)
+        return proba
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        """
+        Returns log-probabilities of shape (n_samples, n_classes)
+        """
+        proba = self._predict_proba(x)
+        log_proba = np.log(proba)
+        return log_proba
+
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Fitting using the Newton's method.")
+            try:
+                self._fit_newton_method(x, y, sample_weight)
+            except Exception:
+                scope_logger.warning(
+                    "Newton's method failed. Fitting using gradient method"
+                )
+                self._fit_gradient(x, y, sample_weight)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit_gradient(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> None:
+        # params init
+        self.intercept_ = 0
+        self.theta_ = np.zeros((x.shape[1],))
+
+        batches = [
+            (
+                x[i * self.batch_size : (i + 1) * self.batch_size],
+                y[i * self.batch_size : (i + 1) * self.batch_size],
+            )
+            for i in range(len(x) // self.batch_size + 1)
+        ]
+        best_cost = float("inf")
+        stop_iter = 0
+        max_stop_iter = 1000
+        epoch = 0
+        max_epoch = 10000
+        logging_iter = 250
+        pbar = tqdm(
+            desc="Running gradient descent...",
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        while stop_iter < max_stop_iter and epoch < max_epoch:
+            random.shuffle(batches)
+            cost = 0
+            for b_x, b_y in batches:
+                # get probability of the positive class
+                b_y_proba = self._predict_proba(b_x)[:, 1]
+                # prior cost division to avoid overflow
+                cost += self._cost_fn(b_y_proba, b_y, sample_weight) / len(batches)
+                # add dummy for intercept
+                b_x_i = np.concat([b_x, np.ones((b_x.shape[0], 1))], axis=1)
+                delta = self.alpha * self._cost_d(b_y_proba, b_y, b_x_i, sample_weight)
+                self.theta_ -= delta[:-1]
+                self.intercept_ -= delta[-1]
+            # stopping creterion
+            if cost < best_cost:
+                best_cost = cost
+                stop_iter = 0
+            else:
+                stop_iter += 1
+            epoch += 1
+
+            if epoch % logging_iter == 0:
+                with scope_logger_level(
+                    self.__class__.__name__, self.verbose
+                ) as scope_logger:
+                    scope_logger.debug(
+                        f"Epoch: {epoch} | Best cost: {best_cost:.4f} | Cost: {cost:.4f}"
+                    )
+            pbar.update(1)
+        pbar.close()
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info(f"Epochs: {epoch} | Best cost: {best_cost:.4f}")
+
+    def _fit_newton_method(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> None:
+        # params init
+        self.intercept_ = 0
+        self.theta_ = np.zeros((x.shape[1],))
+
+        x_i = np.concat([x, np.ones((x.shape[0], 1))], axis=1)
+
+        best_cost = float("inf")
+        prev_cost = float("inf")
+        cost = float("inf")
+        stop_cost = 1e-7
+        epoch = 0
+        max_epoch = 50
+        logging_iter = 1
+        pbar = tqdm(
+            desc="Running Newton's method...",
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        while epoch < max_epoch:
+            # get probability of the positive class
+            y_proba = self._predict_proba(x)[:, 1]
+            # cost
+            prev_cost = cost
+            cost = self._cost_fn(y_proba, y, sample_weight)
+            best_cost = min(best_cost, cost)
+            if epoch % logging_iter == 0:
+                with scope_logger_level(
+                    self.__class__.__name__, self.verbose
+                ) as scope_logger:
+                    scope_logger.debug(
+                        f"Epoch: {epoch} | Best cost: {best_cost:.6f} | Cost: {cost:.6f} | Delta: {prev_cost - cost:.6f}"
+                    )
+            if epoch > 0 and abs(prev_cost - cost) < stop_cost:
+                break
+            # update
+            H_inv = np.linalg.pinv(self._hessian(y_proba, x_i))
+            delta = self._cost_d(y_proba, y, x_i, sample_weight)
+            newton_step = H_inv @ delta
+            self.theta_ -= newton_step[:-1]
+            self.intercept_ -= newton_step[-1]
+
+            epoch += 1
+            pbar.update(1)
+        if epoch == max_epoch:
+            with scope_logger_level(
+                self.__class__.__name__, self.verbose
+            ) as scope_logger:
+                scope_logger.warning(
+                    "Newton's method failed to converge within the epoch limit."
+                )
+        pbar.close()
+
+    def _sigmoid(self, z: Logits1D) -> Probs1D:
+        """
+        Numerically stable sigmoid function to prevent overflow.
+        """
+        return np.where(z >= 0, 1 / (1 + np.exp(-z)), np.exp(z) / (1 + np.exp(z)))
+
+    def _cost_fn(
+        self, y_proba: Probs1D, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> float:
+        """
+        NLL loss.
+        """
+        # clip to avoid log(0)
+        y_proba = np.clip(y_proba, a_min=1e-15, a_max=1 - 1e-15)
+        nll = -(y * np.log(y_proba) + (1 - y) * np.log(1 - y_proba))
+        if sample_weight is not None:
+            cost = (sample_weight * nll).sum() / sample_weight.sum()
+        else:
+            cost = nll.mean()
+        return cost
+
+    def _cost_d(
+        self,
+        y_proba: Probs1D,
+        y: TargetLabels,
+        x: Features,
+        sample_weight: Samples1D | None = None,
+    ) -> Gradient1D:
+        errors = y_proba - y
+        if sample_weight is not None:
+            grad = (sample_weight * errors) @ x / sample_weight.sum()
+        else:
+            grad = errors @ x / x.shape[0]
+        return grad
+
+    def _hessian(self, y_proba: Probs1D, x: Features) -> Features2D:
+        """
+        Calculate Hessian and return shape (n_features + 1, n_features + 1) that includes the intercept.
+        """
+        # instead of x.T @ np.diag(D) @ x, use the following for
+        # less memory footprint
+        D = y_proba * (1 - y_proba)
+        return (x.T * D) @ x / x.shape[0]
+
+
+class LogisticRegression(BaseClassifier):
+    """
+    Classic Logistic Regression multi-class implementation.
+
+    Args:
+        alpha: learning rate
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self, alpha: PositiveFloat = 0.1, verbose: VerboseLevel = VerboseLevel.INFO
+    ):
+        super().__init__(verbose)
+        self.classes_ = None
+        self.intercept_ = None
+        self.theta_ = None
+        self.batch_size = 32
+        self.alpha = alpha
+
+    def _predict(self, x: Features) -> TargetLabels:
+        proba = self._predict_proba(x)
+        labels = proba.argmax(axis=1)
+        return labels
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
+        proba = self._softmax(z)
+        return proba
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        """
+        Returns log-probabilities of shape (n_samples, n_classes)
+        """
+        proba = self._predict_proba(x)
+        log_proba = np.log(proba)
+        return log_proba
+
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Fitting using the Newton's method.")
+            try:
+                self._fit_newton_method(x, y, sample_weight)
+            except Exception:
+                scope_logger.warning(
+                    "Newton's method failed. Fitting using gradient method"
+                )
+                self._fit_gradient(x, y, sample_weight)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit_gradient(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> None:
+        self.classes_ = np.unique(y)
+        n_classes = len(self.classes_)
+        # params init
+        self.intercept_ = np.zeros((n_classes,))
+        self.theta_ = np.zeros((n_classes, x.shape[1]))
+
+        batches = [
+            (
+                x[i * self.batch_size : (i + 1) * self.batch_size],
+                y[i * self.batch_size : (i + 1) * self.batch_size],
+            )
+            for i in range(len(x) // self.batch_size + 1)
+        ]
+        best_cost = float("inf")
+        stop_iter = 0
+        max_stop_iter = 1000
+        epoch = 0
+        max_epoch = 10000
+        logging_iter = 250
+        pbar = tqdm(
+            desc="Running gradient descent...",
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        while stop_iter < max_stop_iter and epoch < max_epoch:
+            random.shuffle(batches)
+            cost = 0
+            for b_x, b_y in batches:
+                b_y_proba = self._predict_proba(b_x)
+                # prior cost division to avoid overflow
+                cost += self._cost_fn(b_y_proba, b_y, sample_weight) / len(batches)
+                # add dummy for intercept
+                b_x_i = np.concat([b_x, np.ones((b_x.shape[0], 1))], axis=1)
+                delta = self.alpha * self._cost_d(b_y_proba, b_y, b_x_i, sample_weight)
+                self.theta_ -= delta[:, :-1]
+                self.intercept_ -= delta[:, -1]
+            # stopping creterion
+            if cost < best_cost:
+                best_cost = cost
+                stop_iter = 0
+            else:
+                stop_iter += 1
+            epoch += 1
+
+            if epoch % logging_iter == 0:
+                with scope_logger_level(
+                    self.__class__.__name__, self.verbose
+                ) as scope_logger:
+                    scope_logger.debug(
+                        f"Epoch: {epoch} | Best cost: {best_cost:.4f} | Cost: {cost:.4f}"
+                    )
+            pbar.update(1)
+        pbar.close()
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info(f"Epochs: {epoch} | Best cost: {best_cost:.4f}")
+
+    def _fit_newton_method(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> None:
+        self.classes_ = np.unique(y)
+        n_classes = len(self.classes_)
+        # params init
+        self.intercept_ = np.zeros((n_classes,))
+        self.theta_ = np.zeros((n_classes, x.shape[1]))
+
+        x_i = np.concat([x, np.ones((x.shape[0], 1))], axis=1)
+
+        best_cost = float("inf")
+        prev_cost = float("inf")
+        cost = float("inf")
+        stop_cost = 1e-7
+        epoch = 0
+        max_epoch = 50
+        logging_iter = 1
+        pbar = tqdm(
+            desc="Running Newton's method...",
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        while epoch < max_epoch:
+            y_proba = self._predict_proba(x)
+            # cost
+            prev_cost = cost
+            cost = self._cost_fn(y_proba, y, sample_weight)
+            best_cost = min(best_cost, cost)
+            if epoch % logging_iter == 0:
+                with scope_logger_level(
+                    self.__class__.__name__, self.verbose
+                ) as scope_logger:
+                    scope_logger.debug(
+                        f"Epoch: {epoch} | Best cost: {best_cost:.6f} | Cost: {cost:.6f} | Delta: {prev_cost - cost:.6f}"
+                    )
+            if epoch > 0 and abs(prev_cost - cost) < stop_cost:
+                break
+            # update
+            H_inv = np.linalg.pinv(self._hessian(y_proba, x_i))
+            delta = self._cost_d(y_proba, y, x_i, sample_weight).flatten()
+            newton_step = (H_inv @ delta).reshape(n_classes, x_i.shape[1])
+            self.theta_ -= newton_step[:, :-1]
+            self.intercept_ -= newton_step[:, -1]
+
+            epoch += 1
+            pbar.update(1)
+        if epoch == max_epoch:
+            with scope_logger_level(
+                self.__class__.__name__, self.verbose
+            ) as scope_logger:
+                scope_logger.warning(
+                    "Newton's method failed to converge within the epoch limit."
+                )
+        pbar.close()
+
+    def _softmax(self, z: Logits1D) -> Probs2D:
+        """
+        Numerically stable softmax function to prevent overflow.
+        """
+        exp_z = np.exp(z - np.max(z, axis=1, keepdims=True))
+        proba = exp_z / exp_z.sum(axis=1, keepdims=True)
+        return proba
+
+    def _cost_fn(
+        self, y_proba: Probs2D, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> float:
+        """
+        Cross-entropy NLL (multi-class) loss.
+        """
+        # clip to avoid log(0)
+        y_proba = np.clip(y_proba, a_min=1e-15, a_max=1 - 1e-15)
+        y_proba_true = y_proba[np.arange(len(y)), y]
+        per_sample_loss = -np.log(y_proba_true)
+        if sample_weight is not None:
+            cost = (sample_weight * per_sample_loss).sum() / sample_weight.sum()
+        else:
+            cost = per_sample_loss.mean()
+        return cost
+
+    def _cost_d(
+        self,
+        y_proba: Probs2D,
+        y: TargetLabels,
+        x: Features,
+        sample_weight: Samples1D | None,
+    ) -> Gradient2D:
+        """
+        Gradient in the shape of (n_classes, n_features + 1)
+        """
+        error = y_proba.copy()
+        error[np.arange(len(y)), y] -= 1.0
+        if sample_weight is not None:
+            weighted_error = sample_weight[:, np.newaxis] * error
+            grad = weighted_error.T @ x / sample_weight.sum()
+        else:
+            grad = error.T @ x / x.shape[0]
+        return grad
+
+    def _hessian(self, y_proba: Probs2D, x: Features) -> Features2D:
+        """
+        Calculate Hessian of shape (n_classes * (n_features + 1), n_classes * (n_features + 1)) that includes the intercept.
+        """
+        n_classes = y_proba.shape[1]
+        n_features = x.shape[1]
+        H = np.zeros((n_classes * n_features, n_classes * n_features))
+
+        for i in range(n_classes):
+            for j in range(n_classes):
+                if i == j:
+                    W = y_proba[:, i] * (1 - y_proba[:, i])
+                else:
+                    W = -y_proba[:, i] * y_proba[:, j]
+
+                H_ij = (x.T * W) @ x / x.shape[0]
+                H[
+                    i * n_features : (i + 1) * n_features,
+                    j * n_features : (j + 1) * n_features,
+                ] = H_ij
+        return H
+
+
+class GDA(BaseClassifier):
+    """
+    GDA implementation.
+
+    Args:
+        is_cov_shared: set True for LDA and False for QDA
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self, is_cov_shared: bool = True, verbose: VerboseLevel = VerboseLevel.INFO
+    ):
+        super().__init__(verbose)
+        self.prior_ = None
+        self.mean_ = None
+        self.det_ = None
+        self.cov_inv_ = None
+        self.is_cov_shared = is_cov_shared
+
+    def _predict(self, x: Features) -> TargetLabels:
+        proba = self._predict_proba(x)
+        labels = proba.argmax(axis=1)
+        return labels
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        p_xy = self._gaussian(x)
+        likelihood = (p_xy * self.prior_[:, np.newaxis]).T
+        p_x = likelihood.sum(axis=1)[:, np.newaxis]
+        proba = likelihood / p_x
+        return proba
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        proba = self._predict_proba(x)
+        log_proba = np.log(proba)
+        return log_proba
+
+    def fit(self, x: Features, y: Target) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Setting prior statistics.")
+            self._set_stats(x, y)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _set_stats(self, x: Features, y: Target) -> None:
+        classes = np.unique(y)
+        self.mean_ = np.array([x[y == c].mean(axis=0) for c in classes])
+        cov_ = None
+        if self.is_cov_shared:
+            cov = np.cov(x.T)
+            cov_ = np.array([cov] * len(classes))
+        else:
+            cov_ = np.array([np.cov(x[y == c].T) for c in classes])
+        self.prior_ = np.array([(y == c).mean() for c in classes])
+
+        # Using to avoid np.linalg.det error (when singular matrix is encountered)
+        # Returns determinants of shape (n_classes,)
+        pdet = np.zeros(cov_.shape[0])
+        epsilon = 1e-10
+        for i in range(pdet.shape[0]):
+            # cov is a full symmetric matrix
+            s = np.linalg.svd(
+                cov_[i], full_matrices=True, compute_uv=False, hermitian=True
+            )
+            pdet[i] = np.prod(s[s > epsilon])
+        self.det_ = pdet
+        self.cov_inv_ = np.linalg.pinv(cov_)
+
+    def _gaussian(self, x: Features):
+        """
+        Returns probabilities of shape (n_classes, n_samples)
+        """
+        coeff = 1 / ((2 * np.pi) ** (x.shape[1] / 2) * self.det_**0.5)
+        x_centered = x[np.newaxis, :, :] - self.mean_[:, np.newaxis, :]
+        exp_coeff = (
+            -0.5 * x_centered @ self.cov_inv_ @ np.transpose(x_centered, (0, 2, 1))
+        )
+        exp = np.exp(np.array([np.diag(sample) for sample in exp_coeff]))
+        gaussian = coeff[:, np.newaxis] * exp
+        return gaussian
+
+
+class SVCBinary(BaseClassifier):
+    """
+    SVC (solving QP using SMO) implementation according to Platt's paper
+    https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/tr-98-14.pdf
+
+    Args:
+        kernel: kernel type
+        C: regularization term (iversely proportional)
+        max_iter: SMO maximum iterations
+        tol: KKT tolerance
+        degree: 'poly' kernel parameter
+        coef0: 'poly', 'sigmoid' kernels parameter
+        gamma: 'poly', 'rbf', 'sigmoid' kernels parameter
+        probability: whether to estimate probability (via calibration) or not
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self,
+        kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable = "linear",
+        C: NonNegativeFloat = 1.0,
+        max_iter: PositiveInt = 1000,
+        tol: PositiveFloat = 1e-3,
+        degree: PositiveInt = 3,
+        coef0: float = 0.0,
+        gamma: Literal["scale", "auto"] | int | float = "scale",
+        probability: bool = False,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.model_ = None  # use model or Calibrated class
+        # ui
+        self.max_iter = max_iter
+        self.dual_coef_ = None  # dual coefficients (positive Lagrange * y)
+        self.intercept_ = None
+        self.support_ = None  # indices of support vectors
+        self.support_vectors_ = None
+        self.C = C
+        self.tol = tol
+        self.eps = 1e-5  # Lagrange improvement tolerance
+        self.probability = probability
+        self.verbose = verbose
+        # kernel-related
+        self.kernel = kernel
+        self._kernel_fn = None
+        self.degree = degree
+        self.coef0 = coef0
+        self.gamma = gamma
+
+    def decision_function(self, x: Features) -> Samples1D:
+        self._check_is_fitted()
+        return self.model_._decision_function(x)
+
+    def _decision_function(self, x: Features) -> Samples1D:
+        return (
+            self.dual_coef_ @ self._kernel_fn(self.support_vectors_, x)
+            + self.intercept_
+        )
+
+    def predict(self, x: Features) -> TargetLabels:
+        self._check_is_fitted()
+        return self.model_.predict(x)
+
+    def _predict(self, x: Features) -> TargetLabels:
+        """
+        Returns predicted target {0, 1} with 1d shape
+        """
+        logits = self._decision_function(x)
+        labels = np.sign(logits)
+        labels = self._convert_target(labels, reverse=True)
+        return labels
+
+    def predict_proba(self, x: Features) -> Probs2D:
+        self._check_is_fitted()
+        return self.model_._predict_proba(x)
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        raise NotImplementedError()
+
+    def predict_log_proba(self, x: Features) -> Probs2D:
+        self._check_is_fitted()
+        return self.model_._predict_log_proba(x)
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        raise NotImplementedError()
+
+    def fit(self, x: Features, y: TargetLabels) -> Self:
+        if self.probability:
+            model = copy.deepcopy(self)
+            model.probability = False
+            self.model_ = CalibratedClassifier(model, "sigmoid")
+            self.model_.fit(x, y)
+
+            # aggregate statistics
+            cv_models = self.model_.models_
+            all_support = []
+            all_sv = []
+            for model in cv_models:
+                all_support.append(model.support_)
+                all_sv.append(model.support_vectors_)
+
+            self.support_vectors_ = np.unique(np.vstack(all_sv), axis=0)
+            self.support_ = all_support
+            self.intercept_ = np.mean([model.intercept_ for model in cv_models])
+            self.dual_coef_ = [model.dual_coef_ for model in cv_models]
+        else:
+            with scope_logger_level(
+                self.__class__.__name__, self.verbose
+            ) as scope_logger:
+                scope_logger.info("Configuring parameters...")
+                self.model_ = self
+                y = self._convert_target(y)
+                if callable(self.kernel):
+                    self._kernel_fn = self.kernel
+                else:
+                    self._kernel_fn = self._get_kernel_fn(self.kernel)
+
+                if self.gamma == "scale":
+                    self._gamma = 1 / (x.shape[1] * x.var())
+                elif self.gamma == "auto":
+                    self._gamma = 1 / x.shape[1]
+                elif isinstance(self.gamma, (int, float)):
+                    self._gamma = float(self.gamma)
+
+                try:
+                    alphas, intercept = self._fit_smo(x, y)
+                except Exception as e:
+                    msg = "SMO fitting has not finished successfully."
+                    scope_logger.critical(msg)
+                    raise RuntimeError(msg) from e
+
+                self.support_ = np.arange(x.shape[0])[alphas > 0]
+                self.support_vectors_ = x[self.support_]
+                self.dual_coef_ = alphas[self.support_] * y[self.support_]
+                self.intercept_ = intercept
+                scope_logger.info("Model training completed successfully.")
+        self.is_fitted_ = True
+        return self
+
+    def _fit_smo(self, x: Features, y: TargetLabels) -> tuple[Samples1D, float]:
+        # init params
+        n_samples = x.shape[0]
+        alphas = np.zeros(n_samples)
+        intercept = 0.0
+
+        cached_kernel = self._kernel_fn(x, x)
+        E = self._get_error(cached_kernel, y, alphas, intercept)
+        E_y = E * y
+        pbar = tqdm(
+            desc="Running SMO..",
+            total=self.max_iter,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        iter = 0
+        iter_steps = np.inf  # optimization steps performed at iteration
+        while iter < self.max_iter and iter_steps > 0:
+            iter_steps = 0
+            for i in range(n_samples):
+                status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
+                    i, cached_kernel, y, alphas, intercept, E, E_y
+                )
+                if status:
+                    delta = (
+                        (alpha_i - alphas[i]) * y[i] * cached_kernel[:, i]
+                        + (alpha_j - alphas[j]) * y[j] * cached_kernel[:, j]
+                        + (intercept_ - intercept)
+                    )
+                    E += delta
+                    E_y += delta * y
+                    alphas[[i, j]] = alpha_i, alpha_j
+                    intercept = intercept_
+                    iter_steps += 1
+            # iterate over non-bound one time (avoiding endless loop)
+            non_bound_steps = 0
+            mask_non_bound = (alphas > 0) & (alphas < self.C)
+            non_bound_indices = np.arange(n_samples)[mask_non_bound]
+            for i in non_bound_indices:
+                status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
+                    i, cached_kernel, y, alphas, intercept, E, E_y
+                )
+                if status:
+                    delta = (
+                        (alpha_i - alphas[i]) * y[i] * cached_kernel[:, i]
+                        + (alpha_j - alphas[j]) * y[j] * cached_kernel[:, j]
+                        + (intercept_ - intercept)
+                    )
+                    E += delta
+                    E_y += delta * y
+                    alphas[[i, j]] = alpha_i, alpha_j
+                    intercept = intercept_
+                    non_bound_steps += 1
+            iter_steps += non_bound_steps
+            iter += 1
+            pbar.update(1)
+        pbar.close()
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            if iter_steps != 0:
+                scope_logger.warning(
+                    "SMO failed to converge within the iteration limit."
+                )
+        return alphas, intercept
+
+    def _get_kernel_fn(
+        self, kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable
+    ) -> Callable:
+        """
+        Computes similarity scores of shape (x1_samples, x2_samples).
+        """
+        match kernel:
+            case "linear":
+                return self._kernel_linear
+            case "rbf":
+                return self._kernel_rbf
+            case "poly":
+                return self._kernel_poly
+            case "sigmoid":
+                return self._kernel_sigmoid
+            case _:
+                with scope_logger_level(
+                    self.__class__.__name__, self.verbose
+                ) as scope_logger:
+                    msg = f"Unsupported kernel: {kernel}"
+                    scope_logger.error(msg)
+                    raise ValueError(msg)
+
+    def _kernel_linear(self, x1: Features, x2: Features) -> Samples2D:
+        return x1 @ x2.T
+
+    def _kernel_poly(self, x1: Features, x2: Features) -> Samples2D:
+        return (self._gamma * x1 @ x2.T + self.coef0) ** self.degree
+
+    def _kernel_rbf(self, x1: Features, x2: Features) -> Samples2D:
+        rbf = np.exp(
+            -self._gamma
+            * np.linalg.norm(x1[:, np.newaxis, :] - x2[np.newaxis, :, :], axis=2) ** 2
+        )
+        return rbf
+
+    def _kernel_sigmoid(self, x1: Features, x2: Features) -> Samples2D:
+        return np.tanh(self._gamma * x1 @ x2.T + self.coef0)
+
+    def _get_error(
+        self,
+        cached_kernel: Samples2D,
+        y: TargetLabels,
+        alphas: Samples1D,
+        intercept: float,
+    ) -> Samples1D:
+        scores = (alphas * y) @ cached_kernel + intercept
+        return scores - y
+
+    def _check_kkt(self, alpha: float, error_y: float) -> bool:
+        """
+        Checks whether a Lagrange multiplier satisfies KKT conditions.
+        When KKT are satisfied returns True.
+        When KKT are violated returns False.
+        """
+        # tol or eps? (in Platt paper it's eps, but in code it's tol). Would go with tol.
+        # error_y = (logits[i] - y[i]) * y[i] = logits[i] * y[i] - 1
+        if (error_y < -self.tol and alpha < self.C) or (
+            error_y > self.tol and alpha > 0
+        ):
+            return False
+        return True
+
+    def _select_indices_j(
+        self,
+        i: NonNegativeInt,
+        alphas: Samples1D,
+        E: Samples1D,
+        method: Literal["random", "hierarchy"] = "hierarchy",
+    ) -> list[NonNegativeInt]:
+        n_samples = alphas.shape[0]
+        all_indices = np.arange(n_samples)
+        indices_j = []
+        if method == "random":
+            choices = np.delete(all_indices, i)
+            indices_j = [np.random.choice(choices)]
+        elif method == "hierarchy":
+            E_i = E[i]
+            E_delta = np.abs(E_i - E)
+            # avoid choosing j == i
+            E_delta[i] = -np.inf
+            # get non-bound indices
+            mask_non_bound = (alphas != 0) & (alphas != self.C) & (alphas != -self.C)
+            if mask_non_bound.any():
+                candidates = all_indices[mask_non_bound]
+                # append non-bound index with max error difference
+                max_delta_index = candidates[np.argmax(E_delta[mask_non_bound])]
+                indices_j.append(max_delta_index)
+                # remove max_delta_index
+                candidates = candidates[candidates != max_delta_index]
+                if candidates.size > 0:
+                    # append non-bound indices in random order
+                    candidates = np.random.permutation(candidates)
+                    indices_j.extend(candidates.tolist())
+            # append all other indices as a fallback
+            mask_used = np.zeros(n_samples, dtype=bool)
+            mask_used[indices_j] = True
+            candidates = all_indices[~mask_used]
+            if candidates.size > 0:
+                candidates = np.random.permutation(candidates)
+                indices_j.extend(candidates.tolist())
+        return indices_j
+
+    def _optimize_step(
+        self,
+        cached_kernel: Samples2D,
+        y: TargetLabels,
+        alphas: Samples1D,
+        intercept: float,
+        E: Samples1D,
+        indices: tuple[NonNegativeInt, NonNegativeInt],
+    ) -> list:
+        status = False
+        # no progress return
+        bad_condition = [status, [None, None, None]]
+        i, j = indices
+        if i == j:
+            return bad_condition
+        alpha_i_new, alpha_j_new = None, None
+        alpha_i, alpha_j = alphas
+        y_i, y_j = y
+        E_i, E_j = E
+        if y_i != y_j:
+            L = max(0, alpha_j - alpha_i)
+            H = min(self.C, self.C + alpha_j - alpha_i)
+        else:
+            L = max(0, alpha_i + alpha_j - self.C)
+            H = min(self.C, alpha_i + alpha_j)
+        if L == H:
+            return bad_condition
+        K_ii = cached_kernel[i][i]
+        K_ij = cached_kernel[i][j]
+        K_jj = cached_kernel[j][j]
+        eta = K_ii + K_jj - 2 * K_ij
+        eta = eta.item()
+        if eta <= 0:
+            # same input x or kernel does not obey Mercer's condition
+            f_1 = y_i * (E_i + intercept) - alpha_i * K_ii - y_i * y_j * alpha_j * K_ij
+            f_2 = y_j * (E_j + intercept) - y_i * y_j * alpha_i * K_ij - alpha_j * K_jj
+            L_1 = alpha_i + y_i * y_j * (alpha_j - L)
+            H_1 = alpha_i + y_i * y_j * (alpha_j - H)
+            Psi_L = (
+                L_1 * f_1
+                + L * f_2
+                + 0.5 * L_1**2 * K_ii
+                + 0.5 * L**2 * K_jj
+                + y_i * y_j * L * L_1 * K_ij
+            ).item()
+            Psi_H = (
+                H_1 * f_1
+                + H * f_2
+                + 0.5 * H_1**2 * K_ii
+                + 0.5 * H**2 * K_jj
+                + y_i * y_j * H * H_1 * K_ij
+            ).item()
+            if abs(Psi_L - Psi_H) < 1e-8:
+                # can't make progress
+                return bad_condition
+            if Psi_L < Psi_H:
+                alpha_j_new = L
+            else:
+                alpha_j_new = H
+        else:
+            alpha_j_new = alpha_j + (y_j * (E_i - E_j)) / eta
+            alpha_j_new = np.clip(alpha_j_new, L, H)
+        # if abs(alpha_j_new - alpha_j) < self.eps:
+        if abs(alpha_j_new - alpha_j) < self.eps * (alpha_j_new + alpha_j + self.eps):
+            # step is too small
+            return bad_condition
+        alpha_i_new = alpha_i + y_i * y_j * (alpha_j - alpha_j_new)
+        b_1, b_2 = None, None
+        if 0 < alpha_i_new < self.C:
+            b_1 = (
+                intercept
+                - E_i
+                - y_i * (alpha_i_new - alpha_i) * K_ii
+                - y_j * (alpha_j_new - alpha_j) * K_ij
+            )
+            b_1 = b_1.item()
+        if 0 < alpha_j_new < self.C:
+            b_2 = (
+                intercept
+                - E_j
+                - y_i * (alpha_i_new - alpha_i) * K_ij
+                - y_j * (alpha_j_new - alpha_j) * K_jj
+            )
+            b_2 = b_2.item()
+        if b_1 is not None and b_2 is not None:
+            intercept = (b_1 + b_2) / 2
+        elif b_1 is not None:
+            intercept = b_1
+        elif b_2 is not None:
+            intercept = b_2
+        status = True
+        return [status, [alpha_i_new, alpha_j_new, intercept]]
+
+    def _optimize_loop(
+        self,
+        i: NonNegativeInt,
+        cached_kernel: Samples2D,
+        y: TargetLabels,
+        alphas: Samples1D,
+        intercept: float,
+        E: Samples1D,
+        E_y: Samples1D,
+    ) -> list:
+        status = False
+        alpha_i, alpha_j, intercept_ = None, None, None
+        bad_condition = [status, [None, [None, None], None]]
+        # i needs to violate KKT to be eligible for optimization
+        if self._check_kkt(alphas[i], E_y[i]):
+            return bad_condition
+        indices_j = self._select_indices_j(i, alphas, E, method="hierarchy")
+        if len(indices_j) == 0:
+            return bad_condition
+        for j in indices_j:
+            step_status, [alpha_i, alpha_j, intercept_] = self._optimize_step(
+                cached_kernel, y[[i, j]], alphas[[i, j]], intercept, E[[i, j]], (i, j)
+            )
+            if step_status:
+                status = True
+                return [status, [j, [alpha_i, alpha_j], intercept_]]
+        return bad_condition
+
+    def _convert_target(self, y: TargetLabels, reverse: bool = False) -> TargetLabels:
+        if reverse:
+            return np.where(y == -1, 0, 1)
+        return np.where(y == 0, -1, 1)
+
+
+class SVC(BaseClassifier):
+    """
+    SVC multiclass (OvO) implementation.
+    Behaves like hard margin when C=np.inf.
+
+    Args:
+        kernel: kernel type
+        C: regularization term (iversely proportional)
+        max_iter: SMO maximum iterations
+        tol: KKT tolerance
+        degree: 'poly' kernel parameter
+        coef0: 'poly', 'sigmoid' kernels parameter
+        gamma: 'poly', 'rbf', 'sigmoid' kernels parameter
+        probability: whether to estimate probability (via calibration) or not
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self,
+        kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable = "linear",
+        C: NonNegativeFloat = 1.0,
+        max_iter: PositiveInt = 1000,
+        tol: PositiveFloat = 1e-3,
+        degree: PositiveInt = 3,
+        coef0: float = 0.0,
+        gamma: Literal["scale", "auto"] | int | float = "scale",
+        probability: bool = False,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.model_ = None  # use model or Calibrated class
+        self.classes_ = None
+        self.models_ = None
+        # ui
+        self.max_iter = max_iter
+        self.dual_coef_ = None  # dual coefficients (positive Lagrange * y)
+        self.intercept_ = None
+        self.support_ = None  # indices of support vectors
+        self.support_vectors_ = None
+        self.C = C
+        self.tol = tol
+        self.eps = 1e-5  # Lagrange improvement tolerance
+        self.probability = probability
+        self.verbose = verbose
+        # kernel-related
+        self.kernel = kernel
+        self._kernel_fn = None
+        self.degree = degree
+        self.coef0 = coef0
+        self.gamma = gamma
+
+    def decision_function(self, x: Features) -> Samples1D | Samples2D:
+        self._check_is_fitted()
+        return self.model_._decision_function(x)
+
+    def _decision_function(self, x: Features) -> Samples1D | Samples2D:
+        """
+        Returns scores of each model
+          the resulting shape is (n_samples, n_models)
+          in binary case (1 model) the shape is (n_samples)
+        """
+        scores = np.zeros((x.shape[0], len(self.models_)))
+        for i, model in enumerate(self.models_):
+            scores[:, i] = model._decision_function(x)
+        # if binary
+        if scores.shape[1] == 1:
+            scores = scores.flatten()
+        return scores
+
+    def predict(self, x: Features) -> TargetLabels:
+        self._check_is_fitted()
+        return self.model_._predict(x)
+
+    def _predict(self, x: Features) -> TargetLabels:
+        n_samples, n_classes = x.shape[0], self.classes_.shape[0]
+        pos_labels = np.zeros((n_samples, n_classes), dtype=np.int64)
+        for model, [c1, c2] in zip(self.models_, self.class_pairs_):
+            preds = model.predict(x)
+            preds = np.where(preds == 0, c1, c2)
+            mask = np.array(list(map(lambda pred: self.classes_ == pred, preds)))
+            pos_labels[mask] += 1
+
+        labels = self.classes_[pos_labels.argmax(axis=1)]
+        return labels
+
+    def predict_proba(self, x: Features) -> Probs2D:
+        self._check_is_fitted()
+        return self.model_._predict_proba(x)
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        raise NotImplementedError()
+
+    def predict_log_proba(self, x: Features) -> Probs2D:
+        self._check_is_fitted()
+        return self.model_._predict_log_proba(x)
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        raise NotImplementedError()
+
+    def fit(self, x: Features, y: TargetLabels) -> Self:
+        if self.probability:
+            model = copy.deepcopy(self)
+            model.probability = False
+            self.model_ = CalibratedClassifier(model, "sigmoid")
+            self.model_.fit(x, y)
+
+            # aggregate statistics
+            cv_models = self.model_.models_
+            self.classes_ = cv_models[0].classes_
+            self.class_pairs_ = cv_models[0].class_pairs_
+
+            all_support = []
+            all_sv = []
+            for model in cv_models:
+                all_support.append(model.support_)
+                all_sv.append(model.support_vectors_)
+
+            self.support_vectors_ = np.unique(np.vstack(all_sv), axis=0)
+            self.support_ = all_support
+            self.intercept_ = np.mean([model.intercept_ for model in cv_models])
+            self.dual_coef_ = [model.dual_coef_ for model in cv_models]
+        else:
+            with scope_logger_level(
+                self.__class__.__name__, self.verbose
+            ) as scope_logger:
+                scope_logger.info("Configuring parameters...")
+                self.model_ = self
+                self.classes_ = np.unique(y)
+                n_classes = self.classes_.shape[0]
+                self.intercept_ = np.zeros(int(n_classes * (n_classes - 1) / 2))
+                self.dual_coef_ = []
+                self.support_ = []
+                self.support_vectors_ = []
+                pairs = self._get_pairs(x, y)
+                self.models_, self.class_pairs_ = (
+                    np.zeros(len(pairs), dtype=object),
+                    np.zeros(len(pairs), dtype=object),
+                )
+                pbar = tqdm(
+                    desc="Training binary SVCs...",
+                    total=len(pairs),
+                    disable=self.verbose == VerboseLevel.SILENT,
+                )
+                for i, [[c1, c2], [x_c, y_c]] in enumerate(pairs):
+                    model = SVCBinary(
+                        kernel=self.kernel,
+                        C=self.C,
+                        max_iter=self.max_iter,
+                        tol=self.tol,
+                        degree=self.degree,
+                        gamma=self.gamma,
+                        verbose=self.verbose,
+                    )
+                    model.fit(x_c, y_c)
+                    self.models_[i] = model
+                    self.class_pairs_[i] = (c1, c2)
+                    self.dual_coef_.append(model.dual_coef_)
+                    self.intercept_[i] = model.intercept_
+                    self.support_.append(model.support_)
+                    self.support_vectors_.append(model.support_vectors_)
+                    pbar.update(1)
+                pbar.close()
+                self._transform_sklearn()
+        self.is_fitted_ = True
+        return self
+
+    def _transform_sklearn(self) -> None:
+        """
+        Transform parameters to the sklearn representation,
+        where parameters are merged according to the specific scheme (see sklearn user guide):
+          dual_coef_ (n_classes-1, n_sv)
+          support_ (n_sv)
+          support_vectors_ (n_sv, n_features)
+        """
+        multi_support = self.support_[0]
+        multi_sv = self.support_vectors_[0]
+        for support, sv in zip(self.support_[1:], self.support_vectors_[1:]):
+            mask = ~np.isin(support, multi_support)
+            multi_support = np.append(multi_support, support[mask], axis=0)
+            multi_sv = np.append(multi_sv, sv[mask], axis=0)
+        n_sv = multi_support.shape[0]
+        # dual_coef = np.zeros((n_classes - 1, n_sv))
+        self.support_ = multi_support
+        self.support_vectors_ = multi_sv
+        # self.dual_coef_ = dual_coef
+
+    def _get_pairs(self, x: Features, y: TargetLabels) -> list:
+        """
+        Construct class and data pairs for OvO.
+        """
+        pairs = []
+        for i, c1 in enumerate(self.classes_):
+            for c2 in self.classes_[i + 1 :]:
+                mask_c = (y == c1) | (y == c2)
+                x_c, y_c = x[mask_c], y[mask_c]
+                y_c[y_c == c1] = 0
+                y_c[y_c == c2] = 1
+                pairs.append([(c1, c2), (x_c, y_c)])
+        return pairs
+
+
+class MultinomialNB(BaseClassifier):
+    """
+    MultinomialNB implementation adhering to sklearn's interface.
+
+    Args:
+        alpha: smoothing parameter
+        force_alpha: force minimal bound on alpha
+        fit_prior: uniform or data-adjusted
+        class_prior: user-provided prior
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self,
+        alpha: PositiveFloat = 1.0,
+        force_alpha: bool = True,
+        fit_prior: bool = True,
+        class_prior: Probs1D | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.classes_ = None
+        self.n_classes_ = None
+        self.class_count_ = None
+        self.class_log_prior_ = None
+        self.feature_count_ = None
+        self.feature_log_prob_ = None
+        # ui
+        self.alpha = alpha
+        self.force_alpha = force_alpha
+        self.fit_prior = fit_prior
+        self.class_prior = class_prior
+
+    def _predict(self, x: Features) -> TargetLabels:
+        log_joint = self._predict_joint_log_proba(x)
+        class_indices = np.argmax(log_joint, axis=1)
+        preds = self.classes_[class_indices]
+        return preds
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        """
+        Computes class probabilities of shape (n_samples, n_classes).
+        Warning: NB is known to be a bad estimator,
+          so the probability outputs should not to be taken too seriously.
+        """
+        log_joint = self.predict_joint_log_proba(x)
+        # numerical stability
+        z = log_joint - log_joint.max(axis=1, keepdims=True)
+        joint = np.exp(z)
+        joint_sum = joint.sum(axis=1)
+        # assigns uniform probs as fallback
+        # if all joint probs are zero (underflow or data sparsity)
+        mask_zero = joint_sum == 0
+        if mask_zero.any():
+            joint[mask_zero, :] = 1 / self.n_classes_
+            joint_sum[mask_zero] = 1
+        proba = joint / joint_sum[:, np.newaxis]
+        return proba
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        """
+        Computes class log-probabilities of shape (n_samples, n_classes).
+        Warning: NB is known to be a bad estimator,
+          so the probability outputs should not to be taken too seriously.
+        """
+        proba = self.predict_proba(x)
+        log_proba = np.log(proba)
+        return log_proba
+
+    def predict_joint_log_proba(self, x: Features) -> Probs2D:
+        self._check_is_fitted()
+        return self._predict_joint_log_proba(x)
+
+    def _predict_joint_log_proba(self, x: Features) -> Probs2D:
+        """
+        Computes joint probability p(x,y) of shape (n_samples, n_classes).
+        """
+        # original equation for the joint probability is as follows:
+        #   for i in range(self.n_classes_):
+        #     likelihood_c = np.prod(self.thetas[i] ** x, axis=1)
+        #     joint[:, i] = likelihood_c * self.priors[i]
+        # to prevent underflow/overflow the logs were used
+        log_likelihood = x @ self.feature_log_prob_.T
+        log_joint = log_likelihood + self.class_log_prior_[np.newaxis, :]
+        return log_joint
+
+    def fit(self, x: Features, y: TargetLabels) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Setting prior statistics.")
+            self.classes_ = np.unique(y)
+            self.n_classes_ = self.classes_.size
+            if not self.force_alpha:
+                self.alpha = np.clip(self.alpha, 1e-10, None)
+            self._fit(x, y)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit(self, x: Features, y: TargetLabels) -> None:
+        n_features = x.shape[1]
+
+        prior = None
+        if self.fit_prior:
+            prior = np.zeros((self.n_classes_))
+            for i, c in enumerate(self.classes_):
+                mask_c = y == c
+                prior[i] = mask_c.sum()
+            prior /= prior.sum()
+        elif self.class_prior is not None:
+            prior = self.class_prior
+        else:
+            prior = np.full((self.n_classes_), 1 / self.n_classes_)
+
+        self.class_count_ = np.zeros((self.n_classes_), dtype=np.int64)
+        self.feature_count_ = np.zeros((self.n_classes_, n_features), dtype=np.float64)
+        theta = np.zeros((self.n_classes_, n_features))
+        for i, c in enumerate(self.classes_):
+            mask_c = y == c
+            self.class_count_[i] = mask_c.sum()
+            N_c = x[mask_c].sum(axis=0)
+            self.feature_count_[i] = N_c
+            theta[i] = (N_c + self.alpha) / (N_c.sum() + self.alpha * n_features)
+
+        # numerical stability (avoid zeros in log)
+        prior = np.clip(prior, 1e-15, None)
+        self.class_log_prior_, self.feature_log_prob_ = np.log(prior), np.log(theta)
+
+
+class DecisionTreeClassifier(BaseClassifier):
+    """
+    Decision Tree implementation according to CART tree growing algorithm.
+    Interface is similar to sklearn's DecisionTreeClassifier implementation.
+
+    Args:
+        criterion: function that measures the quality of a split
+        splitter: the strategy used to choose the split at each node
+        max_depth: maximum depth of the tree
+        max_features: number of features to consider when looking for the best split
+        min_samples_split: minimum number of samples required to split a node
+        min_samples_leaf: minimum number of samples required to be at a leaf node
+        min_impurity_decrease: impurity decrease criterion for node splitting
+        random_state: controls the randomness of the estimator
+        verbose: verbosity level
+    """
+
+    @dataclass(slots=True, frozen=True)
+    class Split:
+        impurity: float = np.inf
+        feature: int | None = None
+        threshold: float | None = None
+        mask_child_left: np.ndarray | None = None
+        mask_child_right: np.ndarray | None = None
+
+    def __init__(
+        self,
+        criterion: Literal["gini", "entropy"] = "gini",
+        splitter: Literal["best", "random"] = "best",
+        max_depth: PositiveInt | None = None,
+        max_features: Literal["sqrt", "log2"] | Features1D | None = None,
+        min_samples_split: PositiveInt = 2,
+        min_samples_leaf: PositiveInt = 1,
+        min_impurity_decrease: NonNegativeFloat = 0.0,
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.SILENT,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self._impurity_fn = None
+        # internally created and provided to the user
+        self.classes_ = None
+        self.n_classes_ = None
+        self.n_node_samples = None  # samples per class (per node)
+        self.value = None  # class proportions (per node)
+        self.children_left = None
+        self.children_right = None
+        self.impurity = None
+        self.feature = None
+        self.threshold = None
+        # ui
+        self.criterion = criterion
+        self.splitter = splitter
+        self.max_depth = max_depth
+        self.max_features = max_features
+        self.min_samples_split = min_samples_split
+        self.min_samples_leaf = min_samples_leaf
+        self.min_impurity_decrease = min_impurity_decrease
+        self.random_state = random_state
+
+    def apply(self, x: Features) -> Int1D:
+        """
+        Return the index of the leaf that each sample is predicted as.
+        """
+        self._check_is_fitted()
+        x_node_id, _ = self._traverse(x)
+        return x_node_id
+
+    def decision_path(self, x: Features) -> scipy.sparse.csr_matrix:
+        """
+        Return the decision path in the tree.
+        """
+        self._check_is_fitted()
+        _, x_node_path = self._traverse(x, record_path=True)
+        n_samples, n_nodes = x.shape[0], self._node_id_last + 1
+        csr_row, csr_col = [], []
+        for i, node_path in enumerate(x_node_path):
+            csr_row += [i] * len(node_path)
+            csr_col += node_path
+        csr_data = np.full((len(csr_row)), 1, dtype=int)
+        csr_path = scipy.sparse.csr_matrix(
+            (csr_data, (csr_row, csr_col)), shape=(n_samples, n_nodes)
+        )
+        return csr_path
+
+    def _predict(self, x: Features) -> TargetLabels:
+        proba = self.predict_proba(x)
+        preds = np.argmax(proba, axis=1)
+        return preds
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        x_node_id, _ = self._traverse(x)
+        proba = np.array(list(map(lambda node_id: self.value[node_id], x_node_id)))
+        return proba
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        proba = self.predict_proba(x)
+        log_proba = np.log(proba)
+        return log_proba
+
+    def fit(self, x: Features, y: TargetLabels) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+            self.classes_ = np.unique(y)
+            self.n_classes_ = self.classes_.size
+
+            n_features = x.shape[1]
+            match self.max_features:
+                case None:
+                    self._max_features = n_features
+                case "sqrt":
+                    self._max_features = np.sqrt(n_features)
+                case "log2":
+                    self._max_features = np.log2(n_features)
+                case _:
+                    self._max_features = self.max_features
+
+            match self.criterion:
+                case "gini":
+                    self._impurity_fn = self._impurity_gini
+                case "entropy":
+                    self._impurity_fn = self._impurity_entropy
+
+            self._fit_cart(x, y)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit_cart(self, x: Features, y: TargetLabels) -> None:
+        """
+        Fit using CART algorithm.
+        """
+        # reset params
+        self.n_node_samples = []
+        self.value = []
+        self.children_left = []
+        self.children_right = []
+        self.impurity = []
+        self.feature = []
+        self.threshold = []
+        self._reset_node_id()
+
+        self._split(x, y, None, 0)
+        # per node statistics
+        self.n_node_samples = np.array(self.n_node_samples)
+        self.value = np.array(self.value)
+        self.children_left = np.array(self.children_left)
+        self.children_right = np.array(self.children_right)
+        self.impurity = np.array(self.impurity)
+        self.feature = np.array(self.feature)
+        self.threshold = np.array(self.threshold)
+
+    def _split(
+        self,
+        x: Features,
+        y: TargetLabels,
+        parent_id: NonNegativeInt | None,
+        depth: NonNegativeInt,
+    ) -> None:
+        # identify node
+        node_id = self._get_node_id()
+        if parent_id is not None and self.children_left[parent_id] is None:
+            self.children_left[parent_id] = node_id
+        elif parent_id is not None:
+            self.children_right[parent_id] = node_id
+        samples = np.zeros(self.n_classes_, dtype=np.int64)
+        value = np.zeros(self.n_classes_, dtype=np.float64)
+        node_classes, node_samples = np.unique(y, return_counts=True)
+        node_classes = node_classes.astype(np.int64)
+        samples[node_classes] = node_samples
+        value = samples / samples.sum()
+        self.n_node_samples.append(samples)
+        self.value.append(value)
+        self.impurity.append(self._impurity_fn(value))
+
+        # split stopping criteria
+        if (
+            node_classes.size <= 1
+            or node_samples.sum() < self.min_samples_split
+            or (self.max_depth is not None and depth == self.max_depth)
+        ):
+            self.feature.append(-2)
+            self.threshold.append(-2)
+            self.children_left.append(-1)
+            self.children_right.append(-1)
+            return
+
+        # select split
+        features_all = np.arange(x.shape[1])
+        features_chosen = np.random.choice(
+            features_all, replace=False, size=self._max_features
+        )
+        best_split = self.Split()
+        for feature in features_chosen:
+            thresholds = None
+            match self.splitter:
+                case "best":
+                    unique_vals = np.unique(x[:, feature])
+                    thresholds = (unique_vals[1:] + unique_vals[:-1]) / 2
+                case "random":
+                    min_val = x[:, feature].min()
+                    max_val = x[:, feature].max()
+                    thresholds = np.random.uniform(min_val, max_val, size=1)
+            # evaluate potential thresholds and select the best one
+            for threshold in thresholds:
+                mask_child_l = x[:, feature] <= threshold
+                mask_child_r = ~mask_child_l
+                # check if each split has at least self.min_samples_leaf samples
+                if (
+                    mask_child_l.sum() < self.min_samples_leaf
+                    or mask_child_r.sum() < self.min_samples_leaf
+                ):
+                    continue
+                samples = np.zeros((2, self.n_classes_), dtype=np.int64)
+                value = np.zeros((2, self.n_classes_), dtype=np.float64)
+                for i, mask_child in enumerate([mask_child_l, mask_child_r]):
+                    y_child = y[mask_child]
+                    classes_child, samples_child = np.unique(
+                        y_child, return_counts=True
+                    )
+                    classes_child = classes_child.astype(np.int64)
+                    samples[i, classes_child] = samples_child
+                value = samples / samples.sum(axis=1)[:, np.newaxis]
+                split_impurity = self._get_impurity(samples, value)
+                # check if split produces at least self.min_impurity_decrease decrease in impurity
+                # weighting is done to adhere to sklearn implementation
+                weighted_impurity_decrease = (
+                    self.impurity[node_id] - split_impurity
+                ) * (self.n_node_samples[node_id].sum() / self.n_node_samples[0].sum())
+                if weighted_impurity_decrease < self.min_impurity_decrease:
+                    continue
+                if split_impurity < best_split.impurity:
+                    best_split = self.Split(
+                        split_impurity, feature, threshold, mask_child_l, mask_child_r
+                    )
+
+        # check if any split was produced
+        if best_split.impurity == np.inf:
+            self.feature.append(-2)
+            self.threshold.append(-2)
+            self.children_left.append(-1)
+            self.children_right.append(-1)
+            return
+
+        self.feature.append(best_split.feature)
+        self.threshold.append(best_split.threshold)
+        mask_child_l, mask_child_r = (
+            best_split.mask_child_left,
+            best_split.mask_child_right,
+        )
+        # artificially expand arrays (will be populated later)
+        self.children_left.append(None)
+        self.children_right.append(None)
+
+        self._split(x[mask_child_l], y[mask_child_l], node_id, depth + 1)
+        self._split(x[mask_child_r], y[mask_child_r], node_id, depth + 1)
+
+    def _traverse(
+        self, x: Features, record_path: bool = False
+    ) -> tuple[Int1D, list[list[int]]]:
+        """
+        Returns resulting node_id for each sample by traversing the tree.
+        Iterative approach is used to avoid recursion depth limit on big trees.
+
+        Args:
+            x: features
+            record_path: whether to record node path
+        """
+        n_samples = x.shape[0]
+        x_node_id = np.full((n_samples), -1, dtype=np.int64)
+        x_node_path = [[] for _ in range(n_samples)]
+
+        stack = [(0, np.arange(n_samples, dtype=np.int64))]  # node_id mask_indices
+        while len(stack) > 0:
+            node_id, indices = stack.pop()
+            if record_path:
+                for index in indices:
+                    x_node_path[index].append(node_id)
+            feature = self.feature[node_id]
+            threshold = self.threshold[node_id]
+            child_left = self.children_left[node_id]
+            child_right = self.children_right[node_id]
+            # leaf node
+            if child_left == child_right:
+                x_node_id[indices] = node_id
+                continue
+
+            mask_child_l = x[indices, feature] <= threshold
+            mask_child_r = ~mask_child_l
+            # reverse order because of stack
+            stack.append((child_right, indices[mask_child_r]))
+            stack.append((child_left, indices[mask_child_l]))
+
+        return x_node_id, x_node_path
+
+    def _impurity_gini(self, props: Float1D) -> np.floating:
+        """
+        Computes Gini impurity.
+
+        Args:
+            props: array of sample proportions in a node with shape (n_classes)
+        """
+        return 1 - np.sum(props**2)
+
+    def _impurity_entropy(self, props: Float1D) -> np.floating:
+        """
+        Computes Entropy (cross-entropy) impurity.
+
+        Args:
+            props: array of sample proportions in a node with shape (n_classes)
+        """
+        # to avoid log(0)
+        props = np.clip(props, a_min=1e-10, a_max=None)
+        return -(props * np.log2(props)).sum()
+
+    def _get_impurity(self, samples: Int2D, values: Float2D) -> np.floating:
+        """
+        Computes weighted (by cardinality) impurity of children.
+
+        Args:
+            samples - samples in children nodes aggregated by class; shape (2, n_classes)
+            values - value array for each child; shape (2, n_classes)
+        """
+        samples_per_child = samples.sum(axis=1)
+        impurity_per_child = np.array([self._impurity_fn(value) for value in values])
+        impurity = (
+            samples_per_child * impurity_per_child
+        ).sum() / samples_per_child.sum()
+        return impurity
+
+    def _get_node_id(self) -> NonNegativeInt:
+        """
+        Returns a unique node id.
+        """
+        self._node_id_last += 1
+        return self._node_id_last
+
+    def _reset_node_id(self) -> None:
+        """
+        Resets the node id counter.
+        """
+        self._node_id_last = -1
+
+    def get_tree_view(
+        self,
+        cmap: Literal["tab20", "plasma", "viridis"] = "tab20",
+        precision: PositiveInt = 3,
+    ) -> graphviz.Digraph:
+        """
+        Plots the tree structure onto a graph using graphviz.
+        """
+        graph = graphviz.Digraph()
+        graph.attr(size="8,6", margin="0.5")
+        # node coloring
+        class_color_cmap = plt.get_cmap(cmap)
+        class_color_index = np.linspace(0, 255, self.n_classes_, dtype=np.int64)
+        class_color = [
+            class_color_cmap(class_color_index[c])[:3] for c in range(self.n_classes_)
+        ]
+        class_color = (np.array(class_color) * 255).astype(np.int64)
+        impurity_fn_name = self.criterion
+
+        stack = [(0, None)]  # node_id parent_id
+        while len(stack) > 0:
+            node_id, parent_id = stack.pop()
+            feature = self.feature[node_id]
+            threshold = np.round(self.threshold[node_id], decimals=precision)
+            impurity = np.round(self.impurity[node_id], decimals=precision)
+            samples = self.n_node_samples[node_id]
+            samples_repr = np.array2string(samples, precision=precision, separator=", ")
+            value = self.value[node_id]
+            value_repr = np.array2string(value, precision=precision, separator=", ")
+            child_l = self.children_left[node_id]
+            child_r = self.children_right[node_id]
+            node_desc = f"node #{node_id}"
+            # not leaf node
+            if child_l != child_r:
+                node_desc += f"\nx[{feature}] <= {threshold}"
+            node_desc += f"\n{impurity_fn_name} = {impurity}\nsamples = {samples_repr}\nvalue = {value_repr}"
+            # set node coloring according to the prevailing class
+            main_class_index = value.argmax()
+            node_color_rgba = np.append(
+                class_color[main_class_index], int(value[main_class_index] * 255)
+            )
+            node_fillcolor = f"#{node_color_rgba[0]:02x}{node_color_rgba[1]:02x}{node_color_rgba[2]:02x}{node_color_rgba[3]:02x}"
+            graph.node(
+                str(node_id),
+                node_desc,
+                shape="rectangle",
+                style="filled",
+                fillcolor=node_fillcolor,
+            )
+            if parent_id is not None:
+                if parent_id == 0:
+                    label = "True" if node_id == 1 else "False"
+                    graph.edge(str(parent_id), str(node_id), label=label)
+                else:
+                    graph.edge(str(parent_id), str(node_id))
+            if child_l != child_r:
+                # reverse order because it's a stack
+                stack.append((child_r, node_id))
+                stack.append((child_l, node_id))
+
+        return graph
+
+
+class BaggingClassifier(BaseClassifier):
+    """
+    Bagging wrapper around classifiers.
+
+    Args:
+        estimator: base estimator to fit on random subsets of the data
+        n_estimators: the number of base estimators in the ensemble
+        max_samples: the number of samples to draw from x to train each base estimator
+        max_features: the number of features to draw from x to train each base estimator
+        bootstrap: whether to use bootstrap on samples or not
+        bootstrap_features: whether to use bootstrap on features or not
+        oob_score: whether to use OOB samples to estimate generalization error or not
+        random_state: controls the randomness of the estimator
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self,
+        estimator: BaseClassifier | None = None,
+        n_estimators: NonNegativeInt = 10,
+        max_samples: NonNegativeInt | NonNegativeFloat | None = None,
+        max_features: NonNegativeInt | NonNegativeFloat = 1.0,
+        bootstrap: bool = True,
+        bootstrap_features: bool = False,
+        oob_score: bool = False,
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.classes_ = None
+        self.n_classes_ = None
+        self.estimator_ = None
+        self.estimators_ = None
+        self.estimators_samples_ = None
+        self.estimators_features_ = None
+        self.oob_score_ = None
+        # ui
+        self.estimator = estimator
+        self.n_estimators = n_estimators
+        self.max_samples = max_samples
+        self.max_features = max_features
+        self.bootstrap = bootstrap
+        self.bootstrap_features = bootstrap_features
+        self.oob_score = oob_score
+        self.random_state = random_state
+
+    def _predict(self, x: Features) -> TargetLabels:
+        preds = None
+        if callable(getattr(self.estimator_, "predict_proba", None)):
+            probs = self._predict_proba(x)
+            preds = probs.argmax(axis=1)
+        else:
+            votes = self._get_votes(x)
+            preds = votes.argmax(axis=1)
+        return preds
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        probs = None
+        if callable(getattr(self.estimator_, "predict_proba", None)):
+            probs = self._estimator_predict(x, "predict_proba")
+            probs = probs.mean(axis=0)
+        else:
+            votes = self._get_votes(x)
+            probs = votes / self.n_estimators
+        return probs
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        probs = self._predict_proba(x)
+        log_probs = np.log(probs)
+        return log_probs
+
+    def _get_votes(self, x: Features) -> np.ndarray:
+        preds = self._estimator_predict(x, "predict")
+        # aggregate preds by sample
+        preds = preds.T
+        n_samples = x.shape[0]
+        votes = np.zeros((n_samples, self.n_classes_), dtype=np.int64)
+        for i, pred in enumerate(preds):
+            _classes, _counts = np.unique(pred, return_counts=True)
+            votes[i, _classes] = _counts
+        return votes
+
+    def _estimator_predict(
+        self,
+        x: Features,
+        method: Literal["predict", "predict_proba"],
+        estimator_indices: list[NonNegativeInt] | None = None,
+    ) -> np.ndarray:
+        """
+        Wrapper method for general estimator prediction.
+        Applicable for both oob_score and typical estimation.
+        """
+        n_samples = x.shape[0]
+        if estimator_indices is None:
+            estimator_indices = np.arange(len(self.estimators_))
+        estimators = [self.estimators_[index] for index in estimator_indices]
+        features = [self.estimators_features_[index] for index in estimator_indices]
+
+        n_estimators = len(estimators)
+        result = None
+        match method:
+            case "predict_proba":
+                result = np.zeros((n_estimators, n_samples, self.n_classes_))
+                for i, [estimator, feature_indices] in enumerate(
+                    zip(estimators, features)
+                ):
+                    result[i] = estimator.predict_proba(x[:, feature_indices])
+            case "predict":
+                result = np.zeros((n_estimators, n_samples))
+                for i, [estimator, feature_indices] in enumerate(
+                    zip(estimators, features)
+                ):
+                    result[i] = estimator.predict(x[:, feature_indices])
+        return result
+
+    def fit(self, x: Features, y: TargetLabels) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+            self.classes_ = np.unique(y)
+            self.n_classes_ = self.classes_.size
+
+            if self.estimator is None:
+                self.estimator_ = DecisionTreeClassifier(verbose=self.verbose)
+            else:
+                self.estimator_ = self.estimator
+
+            self._fit(x, y)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit(self, x: Features, y: TargetLabels) -> None:
+        n_samples, n_features = x.shape
+
+        match self.max_samples:
+            case None:
+                max_samples = n_samples
+            case int():
+                max_samples = self.max_samples
+            case float():
+                max_samples = max(1, int(n_samples * self.max_samples))
+
+        match self.max_features:
+            case int():
+                max_features = self.max_features
+            case float():
+                max_features = max(1, int(n_features * self.max_features))
+
+        self.estimators_ = []
+        self.estimators_samples_, self.estimators_features_ = [], []
+        samples_indices = np.arange(n_samples)
+        feature_indices = np.arange(n_features)
+        pbar = tqdm(
+            desc="Training classifiers...",
+            total=self.n_estimators,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        for _ in range(self.n_estimators):
+            estimator = copy.deepcopy(self.estimator_)
+            _samples_indices = np.random.choice(
+                samples_indices, replace=self.bootstrap, size=max_samples
+            )
+            _feature_indices = np.random.choice(
+                feature_indices, replace=self.bootstrap_features, size=max_features
+            )
+            _x = x[_samples_indices][:, _feature_indices]
+            _y = y[_samples_indices]
+            estimator.fit(_x, _y)
+            self.estimators_.append(estimator)
+            self.estimators_samples_.append(_samples_indices)
+            self.estimators_features_.append(_feature_indices)
+            pbar.update(1)
+        pbar.close()
+
+        if self.oob_score:
+            self.oob_score_ = self._get_oob_score(x, y)
+
+    def _get_oob_score(self, x: Features, y: TargetLabels) -> float:
+        common_indices = set(self.estimators_samples_[0])
+        for indices in self.estimators_samples_[1:]:
+            common_indices.intersection_update(indices)
+            if not common_indices:
+                return np.nan
+        common_indices = np.sort(list(common_indices))
+
+        n_samples = x.shape[0]
+        indices_oob = np.arange(n_samples)
+        indices_oob = indices_oob[~np.isin(indices_oob, common_indices)]
+        preds = [[] for _ in range(n_samples)]
+        for i, samples in enumerate(self.estimators_samples_):
+            mask_oob = ~np.isin(indices_oob, samples)
+            if mask_oob.any():
+                indices = indices_oob[mask_oob]
+                _preds = self._estimator_predict(x[indices], "predict", [i])
+                _preds = _preds.squeeze()
+                for j in range(indices.size):
+                    index = indices[j]
+                    preds[index].append(_preds[j])
+
+        preds_oob = np.zeros((indices_oob.size), dtype=np.int64)
+        index = 0
+        for pred in preds:
+            if len(pred) != 0:
+                _classes, _counts = np.unique(pred, return_counts=True)
+                preds_oob[index] = _classes[_counts.argmax()]
+                index += 1
+
+        oob_score = accuracy(y[indices_oob], preds_oob)
+        return oob_score
+
+
+class AdaBoostClassifier(BaseClassifier):
+    """
+    Multi-class AdaBoost classifier implementation according to Ji Zhu, Hui Zou, Saharon Rosset and Trevor Hastie paper
+    https://link.intlpress.com/JDetail/1806634576447516674.
+    Interface is similar to sklearn's AdaBoostClassifier implementation.
+    """
+
+    def __init__(
+        self,
+        estimator: BaseClassifier | None = None,
+        n_estimators: NonNegativeInt = 50,
+        learning_rate: NonNegativeFloat = 1.0,
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.classes_ = None
+        self.n_classes_ = None
+        self.estimator_ = None
+        self.estimators_ = None
+        self.estimator_weights_ = None
+        self.estimator_errors_ = None
+        # ui
+        self.estimator = estimator
+        self.n_estimators = n_estimators
+        self.learning_rate = learning_rate
+        self.random_state = random_state
+
+    def _predict(self, x: Features) -> TargetLabels:
+        proba = self._predict_proba(x)
+        preds = proba.argmax(axis=1)
+        return preds
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        n_samples = x.shape[0]
+        votes = np.zeros((n_samples, self.n_classes_))
+        for alpha, estimator in zip(self.estimator_weights_, self.estimators_):
+            preds = estimator._predict(x)
+            for k, cls in enumerate(self.classes_):
+                votes[:, k] += alpha * (preds == cls)
+        # normalize to get pseudo‐proba
+        proba = votes / votes.sum(axis=1, keepdims=True)
+        return proba
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        proba = self._predict_proba(x)
+        log_proba = np.log(proba)
+        return log_proba
+
+    def fit(self, x: Features, y: TargetLabels) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+
+            self.classes_ = np.unique(y)
+            self.n_classes_ = self.classes_.size
+
+            if self.estimator is None:
+                self.estimator_ = DecisionTreeClassifier(
+                    max_depth=1, random_state=self.random_state, verbose=self.verbose
+                )
+            else:
+                self.estimator_ = self.estimator
+
+            self._fit_samme(x, y)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit_samme(self, x: Features, y: TargetLabels) -> None:
+        n_samples = x.shape[0]
+        self.estimators_ = [None] * self.n_estimators
+        self.estimator_weights_ = np.zeros((self.n_estimators))
+        self.estimator_errors_ = np.ones((self.n_estimators))
+
+        sample_weights = np.full((n_samples), 1 / n_samples)
+        pbar = tqdm(
+            desc="Training classifiers...",
+            total=self.n_estimators,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        for i in range(self.n_estimators):
+            estimator = copy.deepcopy(self.estimator_)
+            estimator.fit(x, y, sample_weights)
+            preds = estimator._predict(x)
+            error = (sample_weights * (y != preds)).sum() / sample_weights.sum()
+            error = np.clip(error, 1e-10, 1 - 1e-10)
+            alphas = self.learning_rate * (
+                np.log((1 - error) / error) + np.log(self.n_classes_ - 1)
+            )
+            sample_weights *= np.exp(alphas * (y != preds))
+            # normalize weights
+            sample_weights /= sample_weights.sum()
+
+            self.estimators_[i] = estimator
+            self.estimator_errors_[i] = error
+            self.estimator_weights_[i] = alphas
+            pbar.update(1)
+        pbar.close()
+
+
+class CalibratedClassifier(BaseClassifier):
+    """
+    Model calibration implementation.
+
+    Args:
+        model: BaseClassifier model
+        method: Platt's scaling for binary and temperature for multi-class
+        cv: the number of folds in KFold
+    """
+
+    def __init__(
+        self,
+        model: BaseClassifier,
+        method: Literal["sigmoid", "temperature"],
+        cv: NonNegativeInt = 5,
+    ) -> None:
+        super().__init__(verbose=VerboseLevel.SILENT)
+        # ui
+        self.model = model
+        self.method = method
+        self.cv = cv
+        # internal
+        self.logistic_ = None
+        self.models_ = None
+
+    def fit(self, x: Features, y: TargetLabels) -> Self:
+        self.models_ = []
+        kfold = KFold(n_splits=self.cv, shuffle=True)
+        scores = np.zeros_like(y, dtype=np.float64)
+        for train_index, test_index in kfold.split(x):
+            model = copy.deepcopy(self.model)
+            model.fit(x[train_index], y[train_index])
+            scores[test_index] = model.decision_function(x[test_index])
+            self.models_.append(model)
+        self.logistic_ = LogisticRegressionBinary(verbose=VerboseLevel.SILENT)
+        self.logistic_.fit(scores[:, np.newaxis], y)
+        self.is_fitted_ = True
+        return self
+
+    def _decision_function(self, x: Features) -> Samples1D:
+        scores = np.zeros((x.shape[0]), dtype=np.float64)
+        for model in self.models_:
+            scores += model.decision_function(x)
+        scores /= len(self.models_)
+        return scores
+
+    def _predict(self, x: Features) -> TargetLabels:
+        proba = self._predict_proba(x)
+        return np.argmax(proba, axis=-1)
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        scores = self._decision_function(x)
+        return self.logistic_.predict_proba(scores[:, np.newaxis])
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        proba = self._predict_proba(x)
+        return np.log(proba)
