@@ -1,5 +1,6 @@
 from typing import Literal
 from typing_utils import Features, TargetLabels, TargetValues
+from utils import zero_divide
 import numpy as np
 from numpy import typing as npt
 import pandas as pd
@@ -9,22 +10,6 @@ logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
-
-
-def _zero_divide(
-    numer: npt.ArrayLike, denom: npt.ArrayLike, fill_val: int | float = 0.0
-):
-    """
-    Safely process zero division case (if any)
-    """
-    numer_ = np.asarray(numer, dtype=np.float64)
-    denom_ = np.asarray(denom, dtype=np.float64)
-    return np.divide(
-        numer_,
-        denom_,
-        out=np.full(numer_.shape, float(fill_val), dtype=np.float64),
-        where=denom != 0.0,
-    )
 
 
 # =============================================================
@@ -89,12 +74,12 @@ def _get_classification_metrics(
     TN = cm.sum() - (TP + FP + FN)
     support = cm.sum(axis=1)
 
-    precision = _zero_divide(TP, TP + FP)
-    recall = _zero_divide(TP, TP + FN)
-    f_score = _zero_divide(
+    precision = zero_divide(TP, TP + FP)
+    recall = zero_divide(TP, TP + FN)
+    f_score = zero_divide(
         (1 + beta**2) * precision * recall, beta**2 * precision + recall
     )
-    fpr = _zero_divide(FP, FP + TN)
+    fpr = zero_divide(FP, FP + TN)
     # global accuracy
     acc = accuracy(y_true, y_pred)
     match average:
@@ -114,12 +99,12 @@ def _get_classification_metrics(
             )
         case "micro":
             TP_sum, FP_sum, FN_sum, TN_sum = TP.sum(), FP.sum(), FN.sum(), TN.sum()
-            p_micro = _zero_divide(TP_sum, TP_sum + FP_sum)
-            r_micro = _zero_divide(TP_sum, TP_sum + FN_sum)
-            f_micro = _zero_divide(
+            p_micro = zero_divide(TP_sum, TP_sum + FP_sum)
+            r_micro = zero_divide(TP_sum, TP_sum + FN_sum)
+            f_micro = zero_divide(
                 (1 + beta**2) * p_micro * r_micro, beta**2 * p_micro + r_micro
             )
-            fpr_micro = _zero_divide(FP_sum, FP_sum + TN_sum)
+            fpr_micro = zero_divide(FP_sum, FP_sum + TN_sum)
             return acc, p_micro, r_micro, f_micro, fpr_micro, support.sum()
         case "macro":
             return (
@@ -241,7 +226,7 @@ def mean_absolute_percentage_error(y_true: TargetValues, y_pred: TargetValues) -
     Conventional MAPE definition. Return relative error.
     Multiply by 100 to get the percentage.
     """
-    residuals_no_scale = _zero_divide(y_true - y_pred, y_true)
+    residuals_no_scale = zero_divide(y_true - y_pred, y_true)
     mape = np.abs(residuals_no_scale).mean()
     return mape
 
@@ -252,7 +237,7 @@ def coefficient_of_determination(y_true: TargetValues, y_pred: TargetValues) -> 
     """
     rss = np.sum((y_true - y_pred) ** 2)
     tss = np.sum((y_true - y_true.mean()) ** 2)
-    return float(1 - _zero_divide(rss, tss))
+    return float(1 - zero_divide(rss, tss))
 
 
 def coefficient_of_determination_adjusted(
@@ -263,7 +248,7 @@ def coefficient_of_determination_adjusted(
     """
     coeff = coefficient_of_determination(y_true, y_pred)
     n, p = len(y_true), x.shape[1]
-    penalty = _zero_divide((1 - coeff) * (n - 1), n - p - 1)
+    penalty = zero_divide((1 - coeff) * (n - 1), n - p - 1)
     return float(1 - penalty)
 
 
