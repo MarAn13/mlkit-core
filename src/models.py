@@ -2461,12 +2461,14 @@ class SVC(BaseClassifier):
     def _predict_log_proba(self, x: Features) -> Probs2D:
         raise NotImplementedError()
 
-    def fit(self, x: Features, y: TargetLabels) -> Self:
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
         if self.probability:
             model = copy.deepcopy(self)
             model.probability = False
             self.model_ = CalibratedClassifier(model, "sigmoid")
-            self.model_.fit(x, y)
+            self.model_.fit(x, y, sample_weight)
 
             # aggregate statistics
             cv_models = self.model_.models_
@@ -2513,9 +2515,10 @@ class SVC(BaseClassifier):
                         tol=self.tol,
                         degree=self.degree,
                         gamma=self.gamma,
+                        probability=False,
                         verbose=self.verbose,
                     )
-                    model.fit(x_c, y_c)
+                    model.fit(x_c, y_c, sample_weight)
                     self.models_[i] = model
                     self.class_pairs_[i] = (c1, c2)
                     self.dual_coef_.append(model.dual_coef_)
