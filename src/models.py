@@ -1320,7 +1320,9 @@ class BaggingRegressor(BaseRegressor):
             result[i] = estimator.predict(x[:, feature_indices])
         return result
 
-    def fit(self, x: Features, y: TargetLabels) -> Self:
+    def fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -1332,12 +1334,14 @@ class BaggingRegressor(BaseRegressor):
             else:
                 self.estimator_ = self.estimator
 
-            self._fit(x, y)
+            self._fit(x, y, sample_weight)
             self.is_fitted_ = True
             scope_logger.info("Model training completed successfully.")
         return self
 
-    def _fit(self, x: Features, y: TargetLabels) -> None:
+    def _fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None
+    ) -> None:
         n_samples, n_features = x.shape
 
         match self.max_samples:
@@ -1373,7 +1377,10 @@ class BaggingRegressor(BaseRegressor):
             )
             _x = x[_samples_indices][:, _feature_indices]
             _y = y[_samples_indices]
-            estimator.fit(_x, _y)
+            _weights = None
+            if sample_weight is not None:
+                _weights = sample_weight[_samples_indices]
+            estimator.fit(_x, _y, _weights)
             self.estimators_.append(estimator)
             self.estimators_samples_.append(_samples_indices)
             self.estimators_features_.append(_feature_indices)
@@ -1383,7 +1390,7 @@ class BaggingRegressor(BaseRegressor):
         if self.oob_score:
             self.oob_score_ = self._get_oob_score(x, y)
 
-    def _get_oob_score(self, x: Features, y: TargetLabels) -> float:
+    def _get_oob_score(self, x: Features, y: TargetValues) -> float:
         common_indices = set(self.estimators_samples_[0])
         for indices in self.estimators_samples_[1:]:
             common_indices.intersection_update(indices)
@@ -3297,7 +3304,9 @@ class BaggingClassifier(BaseClassifier):
                     result[i] = estimator.predict(x[:, feature_indices])
         return result
 
-    def fit(self, x: Features, y: TargetLabels) -> Self:
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
             if self.random_state is not None:
@@ -3310,12 +3319,14 @@ class BaggingClassifier(BaseClassifier):
             else:
                 self.estimator_ = self.estimator
 
-            self._fit(x, y)
+            self._fit(x, y, sample_weight)
             self.is_fitted_ = True
             scope_logger.info("Model training completed successfully.")
         return self
 
-    def _fit(self, x: Features, y: TargetLabels) -> None:
+    def _fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> None:
         n_samples, n_features = x.shape
 
         match self.max_samples:
@@ -3351,7 +3362,10 @@ class BaggingClassifier(BaseClassifier):
             )
             _x = x[_samples_indices][:, _feature_indices]
             _y = y[_samples_indices]
-            estimator.fit(_x, _y)
+            _weights = None
+            if sample_weight is not None:
+                _weights = sample_weight[_samples_indices]
+            estimator.fit(_x, _y, _weights)
             self.estimators_.append(estimator)
             self.estimators_samples_.append(_samples_indices)
             self.estimators_features_.append(_feature_indices)
