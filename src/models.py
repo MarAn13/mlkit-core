@@ -25,7 +25,7 @@ from typing_utils import (
     PositiveInt,
     NonNegativeInt,
 )
-from utils import weighted_median, zero_divide
+from helpers import weighted_median, zero_divide
 
 from collections.abc import Callable
 
@@ -979,8 +979,9 @@ class DecisionTreeRegressor(BaseRegressor):
         self.value.append(value)
         self.impurity.append(self._impurity_fn(y, value, sample_weight))
 
+        n_node_samples_count = x.shape[0]
         # split stopping criteria
-        if samples < self.min_samples_split or (
+        if n_node_samples_count < self.min_samples_split or (
             self.max_depth is not None and depth == self.max_depth
         ):
             self.feature.append(-2)
@@ -1011,33 +1012,35 @@ class DecisionTreeRegressor(BaseRegressor):
                 mask_child_r = ~mask_child_l
                 # check if each split has at least self.min_samples_leaf samples
                 if (
-                    sample_weight[mask_child_l].sum() < self.min_samples_leaf
-                    or sample_weight[mask_child_r].sum() < self.min_samples_leaf
+                    mask_child_l.sum() < self.min_samples_leaf
+                    or mask_child_r.sum() < self.min_samples_leaf
                 ):
                     continue
-                samples = np.zeros((2), dtype=np.float64)
-                value = np.zeros((2), dtype=np.float64)
+                samples_children = np.zeros((2), dtype=np.float64)
+                value_children = np.zeros((2), dtype=np.float64)
                 y_children = []
                 w_children = []
                 for i, mask_child in enumerate([mask_child_l, mask_child_r]):
                     y_child = y[mask_child]
                     w_child = sample_weight[mask_child]
 
-                    samples[i] = np.sum(w_child)
+                    samples_children[i] = np.sum(w_child)
                     if self.criterion == "squared_error" or self.criterion == "poisson":
-                        value[i] = np.average(y_child, weights=w_child)
+                        value_children[i] = np.average(y_child, weights=w_child)
                     if self.criterion == "absolute_error":
-                        value[i] = weighted_median(y_child, w_child)
+                        value_children[i] = weighted_median(y_child, w_child)
                     y_children.append(y_child)
                     w_children.append(w_child)
+
                 split_impurity = self._get_impurity(
-                    samples, y_children, w_children, value
+                    samples_children, y_children, w_children, value_children
                 )
                 # check if split produces at least self.min_impurity_decrease decrease in impurity
                 # weighting is done to adhere to sklearn implementation
                 weighted_impurity_decrease = (
                     self.impurity[node_id] - split_impurity
                 ) * (samples / self.n_node_samples[0])
+
                 if weighted_impurity_decrease < self.min_impurity_decrease:
                     continue
                 if split_impurity < best_split.impurity:
@@ -1152,7 +1155,7 @@ class DecisionTreeRegressor(BaseRegressor):
         self,
         samples: Float1D,
         y: TargetValues,
-        sample_weights: Samples1D,
+        sample_weight: Samples1D,
         value: Float1D,
     ) -> np.floating:
         """
@@ -1161,14 +1164,14 @@ class DecisionTreeRegressor(BaseRegressor):
         Args:
             samples: samples in children nodes; shape (2)
             y: target
-            sample_weights: children samples weights
+            sample_weight: children samples weights
             value: predictive marker of the metric (mean, median); shape (2)
         """
         samples_per_child = samples
         impurity_per_child = np.array(
             [
                 self._impurity_fn(y_child, value_child, weights_child)
-                for y_child, value_child, weights_child in zip(y, value, sample_weights)
+                for y_child, value_child, weights_child in zip(y, value, sample_weight)
             ]
         )
         impurity = (
@@ -1421,6 +1424,158 @@ class BaggingRegressor(BaseRegressor):
 
         oob_score = coefficient_of_determination(y[indices_oob], preds_oob)
         return oob_score
+
+
+class AdaBoostRegressor(BaseRegressor):
+    """
+    AdaBoost regressor implementation according to Drucker's paper
+    https://www.researchgate.net/publication/2424244_Improving_Regressors_Using_Boosting_Techniques.
+    Interface is similar to sklearn's AdaBoostRegressor implementation.
+    """
+
+    def __init__(
+        self,
+        estimator: BaseRegressor | None = None,
+        n_estimators: NonNegativeInt = 50,
+        learning_rate: NonNegativeFloat = 1.0,
+        loss: Literal["linear", "square", "exponential"] = "linear",
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.estimator_ = None
+        self.estimators_ = None
+        self.n_estimators_ = None  # fitted n_estimators
+        self.estimator_weights_ = None
+        self.estimator_errors_ = None  # loss
+        self._loss_fn = None
+        # ui
+        self.estimator = estimator
+        self.n_estimators = n_estimators
+        self.learning_rate = learning_rate
+        self.loss = loss
+        self.random_state = random_state
+
+    def _predict(self, x: Features) -> TargetValues:
+        n_samples = x.shape[0]
+
+        # get estimators predictions
+        preds_est = np.zeros((n_samples, self.n_estimators_), dtype=np.float64)
+        for i, estimator in enumerate(self.estimators_):
+            preds_est[:, i] = estimator.predict(x)
+
+        # get predictions based on "weighted median" rule
+        preds = weighted_median(preds_est, self.estimator_weights_, axis=1)
+        return preds
+
+    def _loss_linear(self, y, y_pred):
+        residual_abs = np.abs(y_pred - y)
+        D = residual_abs.max()
+        loss = np.abs(y_pred - y) / D
+        return loss
+
+    def _loss_square(self, y, y_pred):
+        residual_abs = np.abs(y_pred - y)
+        D = residual_abs.max()
+        loss = np.abs(y_pred - y) ** 2 / D**2
+        return loss
+
+    def _loss_exp(self, y, y_pred):
+        residual_abs = np.abs(y_pred - y)
+        D = residual_abs.max()
+        loss = 1 - np.exp(-np.abs(y_pred - y) / D)
+        return loss
+
+    def fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+
+            if self.estimator is None:
+                self.estimator_ = DecisionTreeRegressor(
+                    max_depth=3, random_state=self.random_state, verbose=self.verbose
+                )
+            else:
+                self.estimator_ = self.estimator
+
+            match self.loss:
+                case "linear":
+                    self._loss_fn = self._loss_linear
+                case "square":
+                    self._loss_fn = self._loss_square
+                case "exponential":
+                    self._loss_fn = self._loss_exp
+                case _:
+                    raise ValueError(
+                        f"loss: Expected 'linear', 'square' or 'exponential', got {self.loss} instead."
+                    )
+
+            self._fit_r2(x, y, sample_weight)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit_r2(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None
+    ) -> None:
+        n_samples = x.shape[0]
+        self.estimators_ = []
+        self.estimator_weights_ = np.zeros((self.n_estimators))
+        self.estimator_errors_ = np.ones((self.n_estimators))
+
+        indices = np.arange(n_samples)
+
+        if sample_weight is None:
+            sample_weight = np.full((n_samples), 1.0 / n_samples)
+        else:
+            sample_weight /= sample_weight.sum()
+
+        pbar = tqdm(
+            desc="Training regressors...",
+            total=self.n_estimators,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+        self.n_estimators_ = 0
+        for i in range(self.n_estimators):
+            # samples to train weak learner
+            _indices = np.random.choice(
+                indices, replace=True, p=sample_weight, size=n_samples
+            )
+            _x, _y = x[_indices], y[_indices]
+            _weights = sample_weight[_indices]
+            estimator = copy.deepcopy(self.estimator_)
+            estimator.fit(_x, _y, _weights)
+
+            preds = estimator.predict(x)
+            loss = self._loss_fn(y, preds)
+            loss_mean = (loss * sample_weight).sum()
+            loss_mean = np.clip(loss_mean, 1e-15, 1 - 1e-15)
+            if loss_mean >= 0.5:
+                self.estimator_weights_ = self.estimator_weights_[: self.n_estimators_]
+                self.estimator_errors_ = self.estimator_errors_[: self.n_estimators_]
+                with scope_logger_level(
+                    self.__class__.__name__, self.verbose
+                ) as scope_logger:
+                    msg = f"Boosting is terminated... Weak learner is not better than random (loss): {loss_mean:.2f} >= 0.5"
+                    scope_logger.warning(msg)
+                break
+
+            betas = loss_mean / (1 - loss_mean)
+            weights = self.learning_rate * np.log(1 / betas)
+            sample_weight *= betas ** (1 - loss)
+            sample_weight /= sample_weight.sum()
+
+            self.estimators_.append(estimator)
+            self.estimator_errors_[i] = loss_mean
+            self.estimator_weights_[i] = weights
+            self.n_estimators_ += 1
+            pbar.update(1)
+        pbar.close()
 
 
 # ===============================================================
@@ -2974,10 +3129,11 @@ class DecisionTreeClassifier(BaseClassifier):
         self.value.append(value)
         self.impurity.append(self._impurity_fn(value))
 
+        n_node_samples_count = x.shape[0]
         # split stopping criteria
         if (
-            np.count_nonzero(samples > 1e-10) <= 1
-            or samples.sum() < self.min_samples_split
+            np.count_nonzero(samples > 1e-15) <= 1
+            or n_node_samples_count < self.min_samples_split
             or (self.max_depth is not None and depth == self.max_depth)
         ):
             self.feature.append(-2)
@@ -3008,26 +3164,29 @@ class DecisionTreeClassifier(BaseClassifier):
                 mask_child_r = ~mask_child_l
                 # check if each split has at least self.min_samples_leaf samples
                 if (
-                    sample_weight[mask_child_l].sum() < self.min_samples_leaf
-                    or sample_weight[mask_child_r].sum() < self.min_samples_leaf
+                    mask_child_l.sum() < self.min_samples_leaf
+                    or mask_child_r.sum() < self.min_samples_leaf
                 ):
                     continue
-                samples = np.zeros((2, self.n_classes_), dtype=np.float64)
-                value = np.zeros((2, self.n_classes_), dtype=np.float64)
+                samples_children = np.zeros((2, self.n_classes_), dtype=np.float64)
                 for i, mask_child in enumerate([mask_child_l, mask_child_r]):
                     y_child = y[mask_child]
                     w_child = sample_weight[mask_child]
                     if y_child.size > 0:
-                        samples[i] = np.bincount(
+                        samples_children[i] = np.bincount(
                             y_child, weights=w_child, minlength=self.n_classes_
                         )
-                value = zero_divide(samples, samples.sum(axis=1)[:, np.newaxis])
-                split_impurity = self._get_impurity(samples, value)
+
+                value_children = zero_divide(
+                    samples_children, samples_children.sum(axis=1)[:, np.newaxis]
+                )
+                split_impurity = self._get_impurity(samples_children, value_children)
                 # check if split produces at least self.min_impurity_decrease decrease in impurity
                 # weighting is done to adhere to sklearn implementation
                 weighted_impurity_decrease = (
                     self.impurity[node_id] - split_impurity
                 ) * (current_node_weight / self.n_node_samples[0].sum())
+
                 if weighted_impurity_decrease < self.min_impurity_decrease:
                     continue
                 if split_impurity < best_split.impurity:
@@ -3497,10 +3656,14 @@ class AdaBoostClassifier(BaseClassifier):
         Returns probabilities of shape (n_samples, n_classes)
         """
         proba = self._predict_proba(x)
+        # to avoid log(0)
+        proba = np.clip(proba, 1e-15, None)
         log_proba = np.log(proba)
         return log_proba
 
-    def fit(self, x: Features, y: TargetLabels) -> Self:
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -3517,18 +3680,24 @@ class AdaBoostClassifier(BaseClassifier):
             else:
                 self.estimator_ = self.estimator
 
-            self._fit_samme(x, y)
+            self._fit_samme(x, y, sample_weight)
             self.is_fitted_ = True
             scope_logger.info("Model training completed successfully.")
         return self
 
-    def _fit_samme(self, x: Features, y: TargetLabels) -> None:
+    def _fit_samme(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+    ) -> None:
         n_samples = x.shape[0]
         self.estimators_ = [None] * self.n_estimators
         self.estimator_weights_ = np.zeros((self.n_estimators))
         self.estimator_errors_ = np.ones((self.n_estimators))
 
-        sample_weights = np.full((n_samples), 1 / n_samples)
+        if sample_weight is None:
+            sample_weight = np.full((n_samples), 1.0 / n_samples)
+        else:
+            sample_weight /= sample_weight.sum()
+
         pbar = tqdm(
             desc="Training classifiers...",
             total=self.n_estimators,
@@ -3536,16 +3705,16 @@ class AdaBoostClassifier(BaseClassifier):
         )
         for i in range(self.n_estimators):
             estimator = copy.deepcopy(self.estimator_)
-            estimator.fit(x, y, sample_weights)
+            estimator.fit(x, y, sample_weight)
             preds = estimator._predict(x)
-            error = (sample_weights * (y != preds)).sum() / sample_weights.sum()
-            error = np.clip(error, 1e-10, 1 - 1e-10)
+            error = (sample_weight * (y != preds)).sum() / sample_weight.sum()
+            error = np.clip(error, 1e-15, 1 - 1e-15)
             alphas = self.learning_rate * (
                 np.log((1 - error) / error) + np.log(self.n_classes_ - 1)
             )
-            sample_weights *= np.exp(alphas * (y != preds))
+            sample_weight *= np.exp(alphas * (y != preds))
             # normalize weights
-            sample_weights /= sample_weights.sum()
+            sample_weight /= sample_weight.sum()
 
             self.estimators_[i] = estimator
             self.estimator_errors_[i] = error
