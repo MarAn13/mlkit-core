@@ -1431,6 +1431,14 @@ class AdaBoostRegressor(BaseRegressor):
     AdaBoost regressor implementation according to Drucker's paper
     https://www.researchgate.net/publication/2424244_Improving_Regressors_Using_Boosting_Techniques.
     Interface is similar to sklearn's AdaBoostRegressor implementation.
+
+    Args:
+        estimator: the base estimator from which the boosted ensemble is built. If None, then the base estimator is DecisionTreeRegressor initialized with max_depth=3
+        n_estimators the maximum number of estimators at which boosting is terminated
+        learning_rate: weight applied to each regressor at each boosting iteration
+        loss: the loss function to use when updating the weights after each boosting iteration
+        random_state: controls the randomness of the estimator
+        verbose: verbosity level
     """
 
     def __init__(
@@ -3608,6 +3616,13 @@ class AdaBoostClassifier(BaseClassifier):
     Multi-class AdaBoost classifier implementation according to Ji Zhu, Hui Zou, Saharon Rosset and Trevor Hastie paper
     https://link.intlpress.com/JDetail/1806634576447516674.
     Interface is similar to sklearn's AdaBoostClassifier implementation.
+
+    Args:
+        estimator: the base estimator from which the boosted ensemble is built. If None, then the base estimator is DecisionTreeClassifier initialized with max_depth=1
+        n_estimators the maximum number of estimators at which boosting is terminated
+        learning_rate: weight applied to each regressor at each boosting iteration
+        random_state: controls the randomness of the estimator
+        verbose: verbosity level
     """
 
     def __init__(
