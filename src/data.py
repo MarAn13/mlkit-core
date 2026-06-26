@@ -1,3 +1,6 @@
+from typing import Any, Literal
+from typing_utils import PositiveInt, NonNegativeInt, NonNegativeFloat, Features, Target
+
 import pandas as pd
 import numpy as np
 import logging
@@ -14,6 +17,163 @@ logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+
+def norm_data(data: Features | Target, method="min-max") -> Features | Target:
+    match method:
+        case "min-max":
+            min_val = data.min(axis=0)
+            max_val = data.max(axis=0)
+            data = (data - min_val) / (max_val - min_val)
+        case "z-score":
+            data = (data - data.mean(axis=0)) / data.std(axis=0)
+        case _:
+            msg = "Invalid argument for the method parameter was passed. Allowed arguments: 'min-max', 'z-score'."
+            logger.error(msg)
+            raise ValueError(msg)
+    return data
+
+
+def circle_fn(r: NonNegativeFloat, means: list[float], n_points: NonNegativeInt):
+    # get circle
+    angles = np.linspace(0, 2 * np.pi, n_points)
+    x_1 = means[0] + r * np.cos(angles)
+    x_2 = means[1] + r * np.sin(angles)
+    # add some noise
+    std = 0.01
+    x_1 += np.random.normal(loc=0, scale=std, size=x_1.shape[0])
+    x_2 += np.random.normal(loc=0, scale=std, size=x_2.shape[0])
+    x = np.stack([x_1, x_2], axis=1)
+    return x
+
+
+def gen_data(
+    problem: Literal["regression", "classification", "clustering"],
+    n_samples: PositiveInt = 100,
+    n_classes: PositiveInt = 2,
+    sample_weights: np.ndarray[tuple[int], np.dtype[np.floating[Any]]] | None = None,
+    norm: bool = True,
+    linear: bool = True,
+    random_state: NonNegativeInt | None = None,
+):
+    """
+    Generates a dataset according to the specified problem type.
+    If linear is 'True' then generates linearly/geometrically clean separable dataset.
+    n_classes and sample_weights are ignored if problem='regression'.
+    For 'clustering', n_classes determines the number of clusters.
+    """
+    if random_state is not None:
+        # fix randomness if at all possible
+        np.random.seed(random_state)
+
+    match problem:
+        case "regression":
+            if linear:
+                x = np.linspace(-3, 3, num=n_samples)
+                # linear + add some noise
+                y = x + np.random.normal(loc=0, scale=0.2, size=x.shape[0])
+            else:
+                x = np.linspace(-3, 3, num=n_samples)
+                y = np.sin(x) + np.cos(x) * x
+                # add some noise
+                y += np.random.normal(loc=0, scale=0.2, size=x.shape[0])
+            if norm:
+                x = norm_data(x)
+                y = norm_data(y)
+        case "classification":
+            if sample_weights is None:
+                sample_weights = np.full(n_classes, 1 / n_classes)
+            points = (sample_weights * n_samples).astype(int)
+            x = []
+            y = []
+            if linear:
+                means = []
+                covs = np.array([[[1, 0], [0, 1]], [[1, 0], [0, 1]]])
+                n_cols = 2
+
+                for i in range(n_classes):
+                    means.append([i % n_cols * 5, i // n_cols * 5])
+                    gaussian = np.random.multivariate_normal(
+                        mean=means[i], cov=covs[i % n_cols], size=points[i]
+                    )
+                    x.append(gaussian)
+                    y.append([i] * points[i])
+            else:
+                means = [5.0, 5.0]
+                r = 0.1
+                r_inc = 0.1
+                for i in range(n_classes):
+                    circle = circle_fn(r, means, points[i])
+                    r += r_inc
+                    x.append(circle)
+                    y.append([i] * points[i])
+
+            x = np.concatenate(x, axis=0)
+            y = np.concatenate(y, axis=0)
+            # avoid sequencing classes
+            indices = np.arange(x.shape[0])
+            np.random.shuffle(indices)
+            x = x[indices]
+            y = y[indices]
+            if norm:
+                x = norm_data(x)
+        case "clustering":
+            if sample_weights is None:
+                sample_weights = np.full(n_classes, 1 / n_classes)
+
+            points = (sample_weights * n_samples).astype(int)
+            x = []
+            y = []
+            if linear:
+                means = []
+                covs = np.array([[[1, 0], [0, 1]], [[1, 0], [0, 1]]])
+                n_cols = 2
+
+                for i in range(n_classes):
+                    means.append([i % n_cols * 5, i // n_cols * 5])
+                    gaussian = np.random.multivariate_normal(
+                        mean=means[i], cov=covs[i % n_cols], size=points[i]
+                    )
+                    x.append(gaussian)
+                    y.append([i] * points[i])
+            else:
+                # generate moons
+                for i in range(n_classes):
+                    theta = np.linspace(0, np.pi, points[i])
+                    if i % 2 == 0:
+                        out_x = np.sin(theta)
+                        out_y = np.cos(theta)
+                    else:
+                        # mirroring and shifting (a bit) a second moon
+                        out_x = 1 - np.sin(theta)
+                        out_y = 0.5 - np.cos(theta)
+
+                    # shift each pair of moons
+                    shift_x = (i // 2) * 2.5
+                    out_x += shift_x
+
+                    # add noise
+                    noise = np.random.normal(loc=0.0, scale=0.05, size=(points[i], 2))
+                    moon_data = np.stack([out_x, out_y], axis=1) + noise
+
+                    x.append(moon_data)
+                    y.append([i] * points[i])
+
+            x = np.concatenate(x, axis=0)
+            y = np.concatenate(y, axis=0)
+            # avoid sequencing classes
+            indices = np.arange(x.shape[0])
+            np.random.shuffle(indices)
+            x = x[indices]
+            y = y[indices]
+
+            if norm:
+                x = norm_data(x)
+        case _:
+            msg = "Wrong argument for the problem parameter was passed. Allowed arguments: 'regression', 'classification', 'clustering'."
+            logger.error(msg)
+            raise ValueError(msg)
+    return x, y
 
 
 def fetch_data(

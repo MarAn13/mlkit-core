@@ -1,5 +1,8 @@
 import numpy as np
 import numpy.typing as npt
+import heapq
+from collections.abc import Hashable
+from typing_utils import NonNegativeFloat
 
 
 def weighted_median(
@@ -54,3 +57,35 @@ def zero_divide(
         out=np.full_like(numer_, fill_val, dtype=np.float64),
         where=denom_ != 0,
     )
+
+
+def dijkstra(
+    root: Hashable, adj_list: dict[Hashable, list[tuple[NonNegativeFloat, Hashable]]]
+) -> dict[Hashable, NonNegativeFloat]:
+    """
+    Computes the shortest paths from a single source node using Dijkstra's algorithm.
+
+    Args:
+        root: the starting node for the pathfinding
+        adj_list: an adjacency list representing the graph
+
+    Returns:
+        A dictionary mapping each reachable node to its minimum distance from the root
+    """
+    min_distance = dict()
+    min_heap = [(0.0, root)]
+
+    while min_heap:
+        weight, node = heapq.heappop(min_heap)
+        if node in min_distance:
+            continue
+
+        min_distance[node] = weight
+        if node not in adj_list:
+            continue
+
+        for neighbor_w, neighbor in adj_list[node]:
+            if neighbor not in min_distance:
+                heapq.heappush(min_heap, (weight + neighbor_w, neighbor))
+
+    return min_distance

@@ -9,7 +9,7 @@ from typing_utils import (
     VerboseLevel,
     Probs2D,
 )
-from metrics import regression_report, classification_report
+from metrics import regression_report, classification_report, clustering_report
 from models import BaseModel, BaseClassifier, LogisticRegressionBinary
 
 from sklearn.model_selection import KFold
@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt
 
 
 def get_results(
-    problem: Literal["regression", "classification"],
+    problem: Literal["regression", "classification", "clustering"],
     arr_x: list[Features],
     arr_y: list[Target],
     models: list[BaseModel],
@@ -41,7 +41,7 @@ def get_results(
                     model_.fit(x_, y)
                     y_pred = model_.predict(x_)
                     results[model_name][titles[i]] = {"y_pred": y_pred, "model": model_}
-                case "classification":
+                case "classification" | "clustering":
                     model_.fit(x, y)
                     y_pred = model_.predict(x)
                     res_dict = {"y_pred": y_pred}
@@ -49,11 +49,12 @@ def get_results(
                         res_dict["y_proba"] = model_.predict_proba(x)
                     res_dict["model"] = model_
                     results[model_name][titles[i]] = res_dict
+
     return results
 
 
 def plot_performance(
-    problem: Literal["regression", "classification"],
+    problem: Literal["regression", "classification", "clustering"],
     arr_x: list[Features],
     arr_y: list[Target],
     results: dict | None = None,
@@ -66,14 +67,17 @@ def plot_performance(
     titles = ["Linear", "Non-Linear"]
 
     if results is None or problem == "regression":
-        fig, ax = plt.subplots(1, 2, figsize=(12, 5))
+        fig, ax = plt.subplots(1, 2, figsize=(12, 5), squeeze=False)
     else:
         fig, ax = plt.subplots(
-            max(1, len(model_names)), 2, figsize=(12, 5 * max(1, len(model_names)))
+            max(1, len(model_names)),
+            2,
+            figsize=(12, 5 * max(1, len(model_names))),
+            squeeze=False,
         )
 
     cmap = plt.colormaps.get_cmap("plasma")
-    if problem == "classification":
+    if problem in ("classification", "clustering"):
         classes = np.unique(np.concatenate(arr_y, axis=None))
         if class_names is None:
             class_names = [str(c) for c in classes]
@@ -85,7 +89,7 @@ def plot_performance(
             match problem:
                 case "regression":
                     ax_.scatter(x, y, color="dimgray", alpha=0.7, label="Data")
-                case "classification":
+                case "classification" | "clustering":
                     for c, [cls, class_name] in enumerate(zip(classes, class_names)):
                         ax_.scatter(
                             x[:, 0][y == cls],
@@ -115,7 +119,7 @@ def plot_performance(
                     domain_ = domain[:, np.newaxis] if domain.ndim == 1 else domain
                     y_domain = model_.predict(domain_)
                     ax_.plot(domain, y_domain, linewidth=2.5, label=model_name)
-                case "classification":
+                case "classification" | "clustering":
                     for c, [cls, class_name] in enumerate(zip(classes, class_names)):
                         ax_.scatter(
                             x[:, 0][y == cls],
@@ -142,7 +146,7 @@ def plot_performance(
                         model_, "predict_proba"
                     ):
                         proba = model_.predict_proba(grid)
-                        z = proba[:, 1].reshape(xx_1.shape)
+                        z = np.argmax(proba, axis=1).reshape(xx_1.shape)
                     else:
                         z = model_.predict(grid).reshape(xx_1.shape)
 
@@ -163,10 +167,11 @@ def plot_performance(
 
     plt.tight_layout()
     plt.show()
+    plt.close()
 
 
 def get_performance_report(
-    problem: Literal["regression", "classification"],
+    problem: Literal["regression", "classification", "clustering"],
     arr_x: list[Features],
     arr_y: list[Target],
     results: dict,
@@ -226,6 +231,18 @@ def get_performance_report(
                                     "Value": score,
                                 }
                             )
+                case "clustering":
+                    report_df = clustering_report(y_pred, y, x, return_dataframe=True)
+
+                    for metric_name, score in report_df["Value"].items():
+                        flat_data.append(
+                            {
+                                "Model": model_name,
+                                "Dataset": titles[i],
+                                "Metric": metric_name,
+                                "Value": score,
+                            }
+                        )
 
     df_flat = pd.DataFrame(flat_data)
     # keep the order of passed models
@@ -233,26 +250,33 @@ def get_performance_report(
         df_flat["Model"], categories=model_names, ordered=True
     )
 
-    if problem == "regression":
-        reg_metrics = ["MSE", "RMSE", "MAE", "MAPE", "R2", "R2 adj"]
-        df_flat["Metric"] = pd.Categorical(
-            df_flat["Metric"], categories=reg_metrics, ordered=True
-        )
-        pivot_cols = ["Dataset", "Metric"]
-    else:
-        unique_classes = [c for c in df_flat["Class"].unique() if c != "global"] + [
-            "global"
-        ]
-        df_flat["Class"] = pd.Categorical(
-            df_flat["Class"], categories=unique_classes, ordered=True
-        )
-        full_metric_order = [
-            m for m in non_global_metrics if m in report_df.columns
-        ] + global_metrics
-        df_flat["Metric"] = pd.Categorical(
-            df_flat["Metric"], categories=full_metric_order, ordered=True
-        )
-        pivot_cols = ["Dataset", "Class", "Metric"]
+    match problem:
+        case "regression":
+            reg_metrics = ["MSE", "RMSE", "MAE", "MAPE", "R2", "R2 adj"]
+            df_flat["Metric"] = pd.Categorical(
+                df_flat["Metric"], categories=reg_metrics, ordered=True
+            )
+            pivot_cols = ["Dataset", "Metric"]
+        case "clustering":
+            cluster_metrics = report_df.index.tolist()
+            df_flat["Metric"] = pd.Categorical(
+                df_flat["Metric"], categories=cluster_metrics, ordered=True
+            )
+            pivot_cols = ["Dataset", "Metric"]
+        case "classification":
+            unique_classes = [c for c in df_flat["Class"].unique() if c != "global"] + [
+                "global"
+            ]
+            df_flat["Class"] = pd.Categorical(
+                df_flat["Class"], categories=unique_classes, ordered=True
+            )
+            full_metric_order = [
+                m for m in non_global_metrics if m in report_df.columns
+            ] + global_metrics
+            df_flat["Metric"] = pd.Categorical(
+                df_flat["Metric"], categories=full_metric_order, ordered=True
+            )
+            pivot_cols = ["Dataset", "Class", "Metric"]
 
     perf = df_flat.pivot_table(
         index="Model", columns=pivot_cols, values="Value", aggfunc="first"

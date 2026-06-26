@@ -1,6 +1,9 @@
-from typing import Any, Literal, Annotated
+from typing import Any, Literal, Annotated, TypeVar
 from enum import IntEnum, auto
 import numpy as np
+
+# abstract
+type T = TypeVar("T")
 
 type Int1D = np.ndarray[tuple[int], np.dtype[np.integer[Any]]]
 type Int2D = np.ndarray[tuple[int, int], np.dtype[np.integer[Any]]]
@@ -16,6 +19,8 @@ type Features = np.ndarray[tuple[int, int], np.dtype[np.floating[Any]]]
 type TargetLabels = np.ndarray[tuple[int], np.dtype[np.integer[Any]]]
 type TargetValues = np.ndarray[tuple[int], np.dtype[np.floating[Any]]]
 type Target = TargetLabels | TargetValues
+
+type ClusterLabels = TargetLabels
 
 type Logits1D = np.ndarray[tuple[int], np.dtype[np.floating[Any]]]
 type Logits2D = np.ndarray[tuple[int, int], np.dtype[np.floating[Any]]]
