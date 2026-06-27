@@ -50,6 +50,8 @@ import graphviz
 
 from metrics import accuracy, coefficient_of_determination
 
+import time
+
 
 class PrefixFilter(logging.Filter):
     def filter(self, record):
@@ -240,9 +242,8 @@ class BaseClusterer(BaseModel):
         self._check_is_fitted()
         return self._transform(x)
 
-    @abstractmethod
     def _transform(self, x: Features) -> Float2D:
-        pass
+        raise NotImplementedError()
 
     def _score(self, x: Features, y: TargetLabels | None = None) -> float:
         """
@@ -4078,3 +4079,370 @@ class KMeans(BaseClusterer):
         clusters = x[cluster_indices]
 
         return clusters
+
+
+class GaussianMixture(BaseClusterer):
+    """
+    Mixture of Gaussians implementation via EM algorithm.
+
+    Args:
+        n_components: the number of mixture components
+        covariance_type: the type of covariance parameters to use
+            'full': each component has its own general covariance matrix
+            'tied': all components share the same general covariance matrix
+            'diag': each component has its own diagonal covariance matrix
+            'spherical': each component has its own single variance
+        tol: the convergence threshold for EM
+        reg_covar: regularization added to the diagonal of covariance
+        max_iter: the number of EM iterations to perform
+        n_init: the number of initializations to perform (the best results are kept)
+        init_params: the method used to initialize the weights, the means and the precisions
+            'kmeans': responsibilities are initialized using kmeans
+            'k-means++': use the k-means++ method to initialize
+            'random': responsibilities are initialized randomly
+            'random_from_data': initial means are randomly selected data points
+        weights_init: the user-provided initial weights; if None, weights are initialized using the 'init_params' method
+        means_init: the user-provided initial means; if None, means are initialized using the 'init_params' method
+        precisions_init: the user-provided initial precisions (inverse of the covariance matrices); if None, precisions are initialized using the 'init_params' method. The shape depends on 'covariance_type'
+        random_state: controls the randomness of the estimator
+        verbose: verbosity level
+        verbose_interval: number of iteration done before the next info-logging
+    """
+
+    @dataclass(slots=True, frozen=True)
+    class FitIter:
+        lower_bound_: float = -np.inf
+        lower_bounds_: list[float] | None = None
+        converged: bool | None = None
+        means: Float2D | None = None
+        weights: Float1D | None = None
+        covariances: np.ndarray | None = None
+        precisions: np.ndarray | None = None
+        precisions_cholesky: np.ndarray | None = None
+        n_iter: NonNegativeInt | None = None
+
+    def __init__(
+        self,
+        n_components: NonNegativeInt = 1,
+        covariance_type: Literal["full", "tied", "diag", "spherical"] = "full",
+        tol: NonNegativeFloat = 0.001,
+        reg_covar: NonNegativeFloat = 1e-06,
+        max_iter: NonNegativeInt = 100,
+        n_init: NonNegativeInt = 1,
+        init_params: Literal[
+            "kmeans", "k-means++", "random", "random_from_data"
+        ] = "kmeans",
+        weights_init: Float1D | None = None,
+        means_init: Float2D | None = None,
+        precisions_init: np.ndarray | None = None,
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose_interval: NonNegativeInt = 10,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.weights_ = None
+        self.means_ = None
+        self.covariances_ = None
+        self.precisions_ = None
+        self.precisions_cholesky_ = None
+        self.converged_ = None
+        self.n_iter_ = None
+        self.lower_bound_ = None
+        self.lower_bounds_ = None
+        # ui
+        self.n_components = n_components
+        self.covariance_type = covariance_type
+        self.tol = tol
+        self.reg_covar = reg_covar
+        self.max_iter = max_iter
+        self.n_init = n_init
+        self.init_params = init_params
+        self.weights_init = weights_init
+        self.means_init = means_init
+        self.precisions_init = precisions_init
+        self.random_state = random_state
+        self.verbose_interval = verbose_interval
+
+    def _init_fn(
+        self, x: Features
+    ) -> tuple[Float2D, Float1D, np.ndarray, np.ndarray, np.ndarray]:
+        n_samples, n_features = x.shape
+
+        means = None
+        if self.means_init is not None:
+            means = self.means_init
+        elif self.init_params in ["kmeans", "k-means++"]:
+            kmeans = KMeans(
+                self.n_components, init="k-means++", random_state=self.random_state
+            )
+
+            means = None
+            match self.init_params:
+                case "kmeans":
+                    kmeans.fit(x)
+                    means = kmeans.cluster_centers_
+                case "k-means++":
+                    means = kmeans._init_kmeans_pp(
+                        x, np.ones(n_samples, dtype=np.float64)
+                    )
+
+        elif self.init_params == "random_from_data":
+            indices = np.random.choice(n_samples, replace=False, size=self.n_components)
+            means = x[indices]
+
+        distance = self._get_euclidean_distance(x, means)
+        labels = np.argmin(distance, axis=1)
+
+        weights = None
+        if self.weights_init is not None:
+            weights = self.weights_init
+        else:
+            priors = np.array([(labels == j).sum() for j in range(self.n_components)])
+            weights = priors / priors.sum()
+
+        covariances = np.zeros((self.n_components, n_features, n_features))
+        if self.covariance_type == "tied":
+            # shared covariance
+            if n_samples < 2:
+                cov = np.eye(n_features)
+            else:
+                cov = np.cov(x.T)
+
+            cov += np.eye(n_features) * self.reg_covar
+            covariances = np.tile(cov, (self.n_components, 1, 1))
+        else:
+            for j in range(self.n_components):
+                points = x[labels == j]
+                if points.shape[0] < 2:
+                    cov = np.eye(n_features)
+                else:
+                    cov = np.cov(points.T)
+
+                cov += np.eye(n_features) * self.reg_covar
+                if self.covariance_type == "diag":
+                    cov = np.diag(np.diag(cov))
+                elif self.covariance_type == "spherical":
+                    var = np.trace(cov) / n_features
+                    cov = np.eye(n_features) * var
+                covariances[j] = cov
+
+        precisions = None
+        if self.precisions_init is not None:
+            precisions = self.precisions_init
+        else:
+            precisions = np.zeros_like(covariances)
+
+        precisions_cholesky = np.zeros_like(precisions)
+        for k in range(self.n_components):
+            if self.precisions_init is None:
+                precisions[k] = np.linalg.inv(covariances[k])
+            precisions_cholesky[k] = np.linalg.cholesky(precisions[k])
+
+        return means, weights, covariances, precisions, precisions_cholesky
+
+    def _predict(self, x: Features) -> ClusterLabels:
+        log_joint = self._predict_joint_log_proba(x)
+        preds = log_joint.argmax(axis=1)
+
+        return preds
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        """
+        Returns cluster assignment probabilities (soft labels); shape (n_samples, n_clusters)
+        """
+        log_joint = self._predict_joint_log_proba(x)
+        log_marginal = np.logaddexp.reduce(log_joint, axis=1)
+        log_posterior = log_joint - log_marginal[:, np.newaxis]
+        proba = np.exp(log_posterior)
+
+        return proba
+
+    def _predict_joint_log_proba(self, x: Features) -> Probs2D:
+        log_gaussians = self._get_log_gaussian(
+            x, self.means_, self.precisions_cholesky_
+        )
+        eps = 1e-10  # numerical stability
+        log_weights = np.log(self.weights_ + eps)
+        log_joint = log_gaussians + log_weights[np.newaxis, :]
+
+        return log_joint
+
+    def sample(self, n_samples: NonNegativeInt = 1) -> tuple[Features, ClusterLabels]:
+        """
+        Generate random samples from the fitted Gaussian distribution.
+
+        Returns:
+          x: randomly generated features
+          labels: component labels (hard labels); shape (n_samples,)
+        """
+        n_features = self.means_.shape[1]
+
+        labels = np.random.choice(
+            np.arange(self.n_components), p=self.weights_, size=n_samples
+        )
+        x = np.zeros((n_samples, n_features))
+        for k in range(self.n_components):
+            mask_k = labels == k
+            if mask_k.any():
+                x[mask_k] = np.random.multivariate_normal(
+                    mean=self.means_[k], cov=self.covariances_[k], size=mask_k.sum()
+                )
+
+        return x, labels
+
+    def fit(self, x: Features, y: None = None) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+
+            self._fit(x)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+
+        return self
+
+    def _fit(self, x: Features) -> None:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            n_samples, n_features = x.shape
+
+            best_iter = self.FitIter()
+            for i in range(self.n_init):
+                time_init_start = time.perf_counter()
+
+                means, weights, covariances, precisions, precisions_cholesky = (
+                    self._init_fn(x)
+                )
+
+                scope_logger.debug(f"Initialization {i}")
+
+                # run iteration
+                converged = False
+                lower_bounds = []
+                prev_log_ll = -np.inf
+                cur_iter = self.FitIter()
+                for j in range(self.max_iter):
+                    time_iter_start = time.perf_counter()
+                    # E-step
+                    log_gaussians = self._get_log_gaussian(
+                        x, means, precisions_cholesky
+                    )
+                    ## logs and eps for numerical stability
+                    eps = 1e-10
+                    log_joint = log_gaussians + np.log(weights[np.newaxis, :] + eps)
+                    log_marginal = np.logaddexp.reduce(log_joint, axis=1)
+                    log_posterior = log_joint - log_marginal[:, np.newaxis]
+                    sample_weights = np.exp(log_posterior)
+                    # M-step
+                    weights = sample_weights.sum(axis=0) / n_samples
+                    means = (sample_weights.T @ x) / sample_weights.sum(axis=0)[
+                        :, np.newaxis
+                    ]
+                    for k in range(self.n_components):
+                        x_centered = x - means[k]
+                        covariances[k] = (
+                            sample_weights[:, k][:, np.newaxis] * x_centered
+                        ).T @ x_centered
+                        covariances[k] /= sample_weights[:, k].sum()
+                        # regularization
+                        covariances[k] += (
+                            np.eye(n_features, n_features) * self.reg_covar
+                        )
+
+                        precisions[k] = np.linalg.inv(covariances[k])
+                        precisions_cholesky[k] = np.linalg.cholesky(precisions[k])
+
+                    # convergence check
+                    log_likelihood = log_marginal.sum() / n_samples  # per sample
+                    lower_bounds.append(log_likelihood)
+                    ll_change = log_likelihood - prev_log_ll
+                    if ll_change < self.tol:
+                        converged = True
+                    prev_log_ll = log_likelihood
+
+                    cur_iter = self.FitIter(
+                        log_likelihood,
+                        lower_bounds,
+                        converged,
+                        means,
+                        weights,
+                        covariances,
+                        precisions,
+                        precisions_cholesky,
+                        j + 1,
+                    )
+                    time_iter_end = time.perf_counter()
+
+                    if (j + 1) % self.verbose_interval == 0:
+                        tab_short = "  "
+                        log = f"{tab_short}Iteration: {j + 1} | Duration: {(time_iter_end - time_iter_start):.4f}s | Log-likelihood change {ll_change:.4f}"
+                        scope_logger.debug(log)
+
+                    if converged:
+                        break
+
+                time_init_end = time.perf_counter()
+
+                log = ""
+                if cur_iter.converged:
+                    log += "Initialization converged"
+                else:
+                    log += "Initialization did not converge"
+                log += f" | Duration: {(time_init_end - time_init_start):.4f}s | Lower bound: {cur_iter.lower_bound_:.4f}"
+                scope_logger.info(log)
+
+                if cur_iter.lower_bound_ > best_iter.lower_bound_:
+                    best_iter = copy.deepcopy(cur_iter)
+
+            if not best_iter.converged:
+                scope_logger.warning(
+                    "Best performing initialization did not converge. Try different init parameters, or increase max_iter, tol, or check for degenerate data."
+                )
+
+        self.lower_bound_ = best_iter.lower_bound_
+        self.lower_bounds_ = best_iter.lower_bounds_
+        self.converged_ = best_iter.converged
+        self.means_ = best_iter.means
+        self.weights_ = best_iter.weights
+        self.covariances_ = best_iter.covariances
+        self.precisions_ = best_iter.precisions
+        self.precisions_cholesky_ = best_iter.precisions_cholesky
+        self.n_iter_ = best_iter.n_iter
+
+    def _get_euclidean_distance(self, x1: Float2D, x2: Float2D) -> Float2D:
+        """
+        Args:
+            x1: points of shape (n_samples, n_features)
+            x2: points of shape (n_components, n_features)
+
+        Returns:
+            Euclidean distance; shape (n_samples, n_components)
+        """
+        distance = np.linalg.norm(x1[:, np.newaxis, :] - x2[np.newaxis, :, :], axis=2)
+        return distance
+
+    def _get_log_gaussian(
+        self, x: Features, means: Float2D, precisions_cholesky: np.ndarray
+    ) -> Float2D:
+        """
+        Logarithmic implementation of Gaussian PDF.
+
+        Returns:
+            Per component log-likelihood/densities; shape (n_samples, n_components)
+        """
+        n_samples, n_features = x.shape
+        log_gaussians = np.zeros((self.n_components, n_samples))
+        for k in range(self.n_components):
+            x_centered = x - means[k]
+            # it's inv_L, given, that precisions are inv_cov
+            inv_L = precisions_cholesky[k]
+            # efficient det computation for Cholesky
+            # non-log variant: np.prod(L_ii ** 2)
+            log_det = 2 * np.sum(np.log(np.diag(inv_L)))
+            # Mahalanobis distance for Cholesky (log)
+            mhd = np.sum((x_centered @ inv_L.T) ** 2, axis=1)
+            norm_const = -0.5 * n_features * np.log(2 * np.pi) + 0.5 * log_det
+            log_gaussians[k] = norm_const - 0.5 * mhd
+        return log_gaussians.T
