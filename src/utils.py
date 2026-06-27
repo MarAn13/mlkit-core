@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt
 
 
 def get_results(
-    problem: Literal["regression", "classification", "clustering"],
+    problem: Literal["regression", "classification", "clustering", "projection"],
     arr_x: list[Features],
     arr_y: list[Target],
     models: list[BaseModel],
@@ -49,12 +49,16 @@ def get_results(
                         res_dict["y_proba"] = model_.predict_proba(x)
                     res_dict["model"] = model_
                     results[model_name][titles[i]] = res_dict
+                case "projection":
+                    if hasattr(model_, "fit"):
+                        model_.fit(x)
+                    results[model_name][titles[i]] = {"model": model_}
 
     return results
 
 
 def plot_performance(
-    problem: Literal["regression", "classification", "clustering"],
+    problem: Literal["regression", "classification", "clustering", "projection"],
     arr_x: list[Features],
     arr_y: list[Target],
     results: dict | None = None,
@@ -65,9 +69,16 @@ def plot_performance(
 ) -> None:
     model_names = list(results.keys()) if results is not None else []
     titles = ["Linear", "Non-Linear"]
+    is_fig_3d = problem == "projection" and results is None
 
     if results is None or problem == "regression":
-        fig, ax = plt.subplots(1, 2, figsize=(12, 5), squeeze=False)
+        fig, ax = plt.subplots(
+            1,
+            2,
+            figsize=(12, 5),
+            squeeze=False,
+            subplot_kw={"projection": "3d"} if is_fig_3d else None,
+        )
     else:
         fig, ax = plt.subplots(
             max(1, len(model_names)),
@@ -89,6 +100,7 @@ def plot_performance(
             match problem:
                 case "regression":
                     ax_.scatter(x, y, color="dimgray", alpha=0.7, label="Data")
+                    ax_.legend()
                 case "classification" | "clustering":
                     for c, [cls, class_name] in enumerate(zip(classes, class_names)):
                         ax_.scatter(
@@ -99,8 +111,26 @@ def plot_performance(
                             edgecolors="white",
                             linewidths=0.5,
                         )
+                    ax_.legend()
+                case "projection":
+                    # 3D with gradient
+                    scatter = ax_.scatter(
+                        x[:, 0],
+                        x[:, 1],
+                        x[:, 2],
+                        c=y,
+                        cmap="viridis",
+                        s=45,
+                        edgecolors="none",
+                        linewidths=0.3,
+                        alpha=1.0,
+                    )
+                    fig.colorbar(scatter, ax=ax_, pad=0.1, shrink=0.6)
+                    ax_.xaxis.set_pane_color((1.0, 1.0, 1.0, 0.0))
+                    ax_.yaxis.set_pane_color((1.0, 1.0, 1.0, 0.0))
+                    ax_.zaxis.set_pane_color((1.0, 1.0, 1.0, 0.0))
+
             ax_.set_title(f"{titles[i]}")
-            ax_.legend()
             ax_.grid(True, alpha=0.5)
             continue
 
@@ -119,6 +149,7 @@ def plot_performance(
                     domain_ = domain[:, np.newaxis] if domain.ndim == 1 else domain
                     y_domain = model_.predict(domain_)
                     ax_.plot(domain, y_domain, linewidth=2.5, label=model_name)
+                    ax_.legend()
                 case "classification" | "clustering":
                     for c, [cls, class_name] in enumerate(zip(classes, class_names)):
                         ax_.scatter(
@@ -157,12 +188,30 @@ def plot_performance(
                     elif plot_method == "contour":
                         ax_.contour(xx_1, xx_2, z, **kwargs)
 
+                    ax_.legend()
+                case "projection":
+                    x_transformed = (
+                        model_.transform(x)
+                        if hasattr(model_, "transform")
+                        else model_.fit_transform(x)
+                    )
+
+                    scatter = ax_.scatter(
+                        x_transformed[:, 0],
+                        x_transformed[:, 1],
+                        c=y,
+                        cmap="viridis",
+                        s=35,
+                        edgecolors="none",
+                        alpha=1.0,
+                    )
+                    fig.colorbar(scatter, ax=ax_, pad=0.05, shrink=0.7)
+
             ax_.set_title(
                 f"Regression | {titles[i]}"
                 if problem == "regression"
                 else f"{model_name} | {titles[i]}"
             )
-            ax_.legend()
             ax_.grid(True, alpha=0.5)
 
     plt.tight_layout()

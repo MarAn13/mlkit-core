@@ -48,7 +48,7 @@ def circle_fn(r: NonNegativeFloat, means: list[float], n_points: NonNegativeInt)
 
 
 def gen_data(
-    problem: Literal["regression", "classification", "clustering"],
+    problem: Literal["regression", "classification", "clustering", "projection"],
     n_samples: PositiveInt = 100,
     n_classes: PositiveInt = 2,
     sample_weights: np.ndarray[tuple[int], np.dtype[np.floating[Any]]] | None = None,
@@ -144,8 +144,8 @@ def gen_data(
                         out_x = np.sin(theta)
                         out_y = np.cos(theta)
                     else:
-                        # mirroring and shifting (a bit) a second moon
-                        out_x = 1 - np.sin(theta)
+                        # mirroring and shifting a second moon
+                        out_x = 0.1 - np.sin(theta)
                         out_y = 0.5 - np.cos(theta)
 
                     # shift each pair of moons
@@ -169,8 +169,52 @@ def gen_data(
 
             if norm:
                 x = norm_data(x)
+        case "projection":
+            if linear:
+                # 3D blobs generation
+                n_blobs = n_classes
+                sizes = [n_samples // n_blobs] * n_blobs
+                sizes[-1] += n_samples % n_blobs
+
+                x_parts = []
+                y_parts = []
+                cov = np.eye(3) * 0.15  # inner-blob variance
+                direction = np.array([3.0, 2.0, 4.0])
+
+                for i in range(n_blobs):
+                    center = direction * i
+
+                    gaussian = np.random.multivariate_normal(
+                        mean=center, cov=cov, size=sizes[i]
+                    )
+                    x_parts.append(gaussian)
+
+                    blob_y = np.full(sizes[i], float(i))
+                    y_parts.append(blob_y)
+
+                x = np.concatenate(x_parts, axis=0)
+                y = np.concatenate(y_parts, axis=0)
+            else:
+                # 3D Swiss Roll
+                t = 1.5 * np.pi * (1 + 2 * np.random.rand(n_samples))
+                out_x = t * np.cos(t)
+                out_y = t * np.sin(t)
+                out_z = 5.0 * np.random.rand(n_samples)
+
+                noise = np.random.normal(loc=0.0, scale=0.1, size=(n_samples, 3))
+                x = np.stack([out_x, out_y, out_z], axis=1) + noise
+                y = t
+
+            indices = np.arange(x.shape[0])
+            np.random.shuffle(indices)
+            x = x[indices]
+            y = y[indices]
+
+            if norm:
+                x = norm_data(x)
+                y = norm_data(y)
         case _:
-            msg = "Wrong argument for the problem parameter was passed. Allowed arguments: 'regression', 'classification', 'clustering'."
+            msg = "Wrong argument for the problem parameter was passed. Allowed arguments: 'regression', 'classification', 'clustering', 'projection'."
             logger.error(msg)
             raise ValueError(msg)
     return x, y
