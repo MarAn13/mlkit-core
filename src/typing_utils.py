@@ -21,6 +21,7 @@ type TargetValues = np.ndarray[tuple[int], np.dtype[np.floating[Any]]]
 type Target = TargetLabels | TargetValues
 
 type ClusterLabels = TargetLabels
+type ProjectedFeatures = Features
 
 type Logits1D = np.ndarray[tuple[int], np.dtype[np.floating[Any]]]
 type Logits2D = np.ndarray[tuple[int, int], np.dtype[np.floating[Any]]]
