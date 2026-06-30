@@ -5519,14 +5519,14 @@ class FastICA(BaseProjection):
 class TSNE(BaseProjection):
     """
     t-SNE implementation.
-    Does adhere to sklearn's API (except 'method', 'angle' and 'n_jobs').
+    Does adhere to sklearn's API (except 'method', 'angle' and 'n_jobs'; also momentum usage is incorporated for faster convergence).
 
     Args:
         n_components: dimension of the embedded space.
         perplexity: the perplexity is related to the number of nearest neighbors that is used in other manifold learning algorithms. Larger datasets usually require a larger perplexity. Consider selecting a value between 5 and 50. Different values can result in significantly different results. The perplexity must be less than the number of samples.
         early_exaggeration: controls how tight natural clusters in the original space are in the embedded space and how much space will be between them. For larger values, the space between natural clusters will be larger in the embedded space. Again, the choice of this parameter is not very critical. If the cost function increases during initial optimization, the early exaggeration factor or the learning rate might be too high.
         learning_rate: the learning rate for t-SNE is usually in the range [10.0, 1000.0]. If the learning rate is too high, the data may look like a 'ball' with any point approximately equidistant from its nearest neighbours. If the learning rate is too low, most points may look compressed in a dense cloud with few outliers.
-        max_iter: maximum number of iterations for the optimization. Should be at least 250.
+        max_iter: maximum number of iterations for the optimization. Should be at least 80.
         n_iter_without_progress: maximum number of iterations without progress before we abort the optimization, used after 250 initial iterations with early exaggeration. Note that progress is only checked every 50 iterations so this value is rounded to the next multiple of 50.
         min_grad_norm: if the gradient norm is below this threshold, the optimization will be stopped.
         metric: the metric to use when calculating distance between instances in a feature array.
@@ -5542,7 +5542,7 @@ class TSNE(BaseProjection):
         perplexity: NonNegativeFloat = 30.0,
         early_exaggeration: NonNegativeFloat = 12.0,
         learning_rate: NonNegativeFloat | Literal["auto"] = "auto",
-        max_iter: NonNegativeInt = 1000,
+        max_iter: NonNegativeInt = 300,
         n_iter_without_progress: NonNegativeInt = 300,
         min_grad_norm: NonNegativeFloat = 1e-7,
         metric: Literal["manhattan", "euclidean", "precomputed"]
@@ -5579,7 +5579,7 @@ class TSNE(BaseProjection):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
-            n_samples, n_features = x.shape
+            n_samples = x.shape[0]
             if self.random_state is not None:
                 np.random.seed(self.random_state)
 
@@ -5599,11 +5599,9 @@ class TSNE(BaseProjection):
 
             match self.metric:
                 case "manhattan":
-                    self.metric_fn_ = lambda x1, x2, _: np.linalg.norm(
-                        x1 - x2, ord=1, axis=1
-                    )
+                    self.metric_fn_ = self._manhattan
                 case "euclidean":
-                    self.metric_fn_ = lambda x1, x2, _: np.linalg.norm(x1 - x2, axis=1)
+                    self.metric_fn_ = self._euclidean
                 case "precomputed":
                     pass
                 case Callable():
@@ -5619,42 +5617,55 @@ class TSNE(BaseProjection):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
 
-            p_ji = np.zeros((n_samples, n_samples))
-            # optimize sigma based on perplexity
+            if self.metric == "precomputed":
+                distances = x.copy()
+            else:
+                distances = self.metric_fn_(x, x, self.metric_params)
+
+            distances = distances.astype(np.float32)
+
+            sigma_min = np.zeros(n_samples, dtype=np.float32)
+            sigma_max = np.full(n_samples, fill_value=1e7, dtype=np.float32)
+            p_ji = np.zeros((n_samples, n_samples), dtype=np.float32)
+
             pbar = tqdm(
                 desc="Running sigma optimization...",
                 total=n_samples,
+                mininterval=0.5,
                 disable=self.verbose == VerboseLevel.SILENT,
             )
+            # optimize sigma based on perplexity
             for i in range(n_samples):
-                sigma_min, sigma_max = 0.0, 1e7
-                dist_i = self.metric_fn_(x[i][np.newaxis, :], x, self.metric_params)
+                dist_i_sq = distances[i] ** 2
+
+                sigma_min_i = 0.0
+                sigma_max_i = 1e7
+                p_ji_sample = np.zeros(n_samples, dtype=np.float32)
 
                 for _ in range(50):
-                    sigma_i = sigma_min + (sigma_max - sigma_min) / 2
+                    sigma_i = sigma_min_i + (sigma_max_i - sigma_min_i) / 2
 
                     # Gaussian scaled pairwise distances
-                    _denom = np.clip(2 * sigma_i**2, 1e-12, None)
-                    g_ij = np.exp(-(dist_i**2) / _denom)
+                    _denom = np.clip(2 * sigma_i**2, np.float32(1e-12), None)
+                    g_ij = np.exp(-(dist_i_sq) / _denom)
                     g_ij[i] = 0.0  # p_ji = 0
 
                     # conditional assignment probability
                     p_ji_sample = zero_divide(g_ij, g_ij.sum(), fill_val=0.0)
 
                     # perplexity calculation
-                    nonzero = p_ji_sample > 0
+                    nonzero = p_ji_sample > 1e-12
                     entropy = -np.sum(
                         p_ji_sample[nonzero] * np.log2(p_ji_sample[nonzero])
                     )
                     PPL = 2**entropy
 
                     if PPL > self.perplexity_:
-                        sigma_max = sigma_i
+                        sigma_max_i = sigma_i
                     else:
-                        sigma_min = sigma_i
+                        sigma_min_i = sigma_i
 
                 p_ji[i] = p_ji_sample
-
                 pbar.update(1)
 
             pbar.close()
@@ -5662,7 +5673,7 @@ class TSNE(BaseProjection):
             # symmetrize probabilities
             p_ij = (p_ji + p_ji.T) / (2 * n_samples)
             np.fill_diagonal(p_ij, 0.0)
-            p_ij = np.clip(p_ij, 1e-12, None)
+            p_ij = np.clip(p_ij, np.float32(1e-12), None)
 
             eps = 1e-4  # t-Student grad stability
             match self.init:
@@ -5678,38 +5689,44 @@ class TSNE(BaseProjection):
                 case np.ndarray():
                     y = self.init.copy()
 
+            y = y.astype(np.float32)
+
             p_ij *= self.early_exaggeration
             _exaggeration_removed = False
             cost = np.inf
             _iter_no_progress = 0
 
-            # low-dimensional distribution optimization
             pbar = tqdm(
                 desc="Running distribution optimization...",
                 total=self.max_iter,
+                mininterval=0.5,
                 disable=self.verbose == VerboseLevel.SILENT,
             )
+
+            velocity = np.zeros_like(y)
+            iter_idx = 0
+            # low-dimensional distribution optimization
             for iter_idx in range(self.max_iter):
                 if not _exaggeration_removed and iter_idx > self.max_iter * 0.2:
                     p_ij /= self.early_exaggeration
                     _exaggeration_removed = True
 
-                t_ij = np.zeros((n_samples, n_samples))
-                for i in range(n_samples):
-                    dist_i = self.metric_fn_(y[i][np.newaxis, :], y, self.metric_params)
-                    t_ij[i] = 1.0 / (1.0 + dist_i**2)
-                    t_ij[i][i] = 0.0
+                distances_sq = self._euclidean(y, y, get_squared=True).astype(
+                    np.float32
+                )
+                t_ij = 1.0 / (1.0 + distances_sq)
+                np.fill_diagonal(t_ij, 0.0)
 
-                q_ij = np.clip(zero_divide(t_ij, t_ij.sum(), fill_val=0.0), 1e-12, None)
+                q_ij = np.clip(
+                    zero_divide(t_ij, t_ij.sum(), fill_val=0.0), np.float32(1e-12), None
+                )
 
-                grad = np.zeros_like(y)
-                for i in range(n_samples):
-                    grad[i] = 4 * np.sum(
-                        ((p_ij[i] - q_ij[i]) * t_ij[i])[:, np.newaxis] * (y[i] - y),
-                        axis=0,
-                    )
+                S = (p_ij - q_ij) * t_ij
+                grad = 4 * (S.sum(axis=1)[:, np.newaxis] * y - S @ y)
 
-                y -= self.learning_rate_ * grad
+                momentum = 0.5 if iter_idx < 250 else 0.8
+                velocity = momentum * velocity - self.learning_rate_ * grad
+                y += velocity
 
                 pbar.update(1)
 
@@ -5755,5 +5772,28 @@ class TSNE(BaseProjection):
         return self.embedding_
 
     def _cost_fn(self, p: Samples2D, q: Samples2D) -> float:
-        _safe = np.clip(zero_divide(p, q, fill_val=0.0), 1e-12, None)
-        return (p * np.log(_safe)).sum()
+        nonzero = p > 1e-12
+        log_ratio = np.zeros_like(p)
+        log_ratio[nonzero] = np.log(p[nonzero] / q[nonzero])
+        return float(np.sum(p * log_ratio))
+
+    def _euclidean(
+        self, x1: Float2D, x2: Float2D, get_squared=False, **kwargs: dict
+    ) -> Samples2D:
+        """
+        ||x1 - x2||^2 = ||x1||^2 + ||x2||^2 - 2 * x1 * x2.T
+        Then take a root to get the Euclidean (if get_squared=False).
+        """
+        sum_x1 = np.sum(x1**2, axis=1, keepdims=True)
+        sum_x2 = np.sum(x2**2, axis=1)
+        dist_sq = sum_x1 + sum_x2 - 2 * x1 @ x2.T
+
+        if not get_squared:
+            dist = np.sqrt(np.clip(dist_sq, 0.0, None))
+        else:
+            dist = np.clip(dist_sq, 0.0, None)
+
+        return dist
+
+    def _manhattan(self, x1: Float2D, x2: Float2D, **kwargs: dict) -> Samples2D:
+        return np.sum(np.abs(x1[:, np.newaxis, :] - x2[np.newaxis, :, :]), axis=2)

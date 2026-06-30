@@ -50,8 +50,6 @@ def get_results(
                     res_dict["model"] = model_
                     results[model_name][titles[i]] = res_dict
                 case "projection":
-                    if hasattr(model_, "transform"):
-                        model_.fit(x)
                     results[model_name][titles[i]] = {"model": model_}
 
     return results
@@ -190,11 +188,7 @@ def plot_performance(
 
                     ax_.legend()
                 case "projection":
-                    x_transformed = (
-                        model_.transform(x)
-                        if hasattr(model_, "transform")
-                        else model_.fit_transform(x)
-                    )
+                    x_transformed = model_.fit_transform(x)
 
                     scatter = ax_.scatter(
                         x_transformed[:, 0],
