@@ -50,7 +50,7 @@ def get_results(
                     res_dict["model"] = model_
                     results[model_name][titles[i]] = res_dict
                 case "projection":
-                    if hasattr(model_, "fit"):
+                    if hasattr(model_, "transform"):
                         model_.fit(x)
                     results[model_name][titles[i]] = {"model": model_}
 

@@ -5189,7 +5189,7 @@ class FastICA(BaseProjection):
     Does adhere to sklearn's API.
 
     Args:
-        n_components: Number of components to keep; if None, n_components is set to the number of features
+        n_components: number of components to keep; if None, n_components is set to the number of features
         algorithm: specify which algorithm to use for FastICA
         whiten: specify the whitening strategy to use
             If 'arbitrary-variance', a whitening with variance arbitrary is used
@@ -5514,3 +5514,246 @@ class FastICA(BaseProjection):
         fn_prime_prime = 3 * x**2
 
         return fn_prime, fn_prime_prime
+
+
+class TSNE(BaseProjection):
+    """
+    t-SNE implementation.
+    Does adhere to sklearn's API (except 'method', 'angle' and 'n_jobs').
+
+    Args:
+        n_components: dimension of the embedded space.
+        perplexity: the perplexity is related to the number of nearest neighbors that is used in other manifold learning algorithms. Larger datasets usually require a larger perplexity. Consider selecting a value between 5 and 50. Different values can result in significantly different results. The perplexity must be less than the number of samples.
+        early_exaggeration: controls how tight natural clusters in the original space are in the embedded space and how much space will be between them. For larger values, the space between natural clusters will be larger in the embedded space. Again, the choice of this parameter is not very critical. If the cost function increases during initial optimization, the early exaggeration factor or the learning rate might be too high.
+        learning_rate: the learning rate for t-SNE is usually in the range [10.0, 1000.0]. If the learning rate is too high, the data may look like a 'ball' with any point approximately equidistant from its nearest neighbours. If the learning rate is too low, most points may look compressed in a dense cloud with few outliers.
+        max_iter: maximum number of iterations for the optimization. Should be at least 250.
+        n_iter_without_progress: maximum number of iterations without progress before we abort the optimization, used after 250 initial iterations with early exaggeration. Note that progress is only checked every 50 iterations so this value is rounded to the next multiple of 50.
+        min_grad_norm: if the gradient norm is below this threshold, the optimization will be stopped.
+        metric: the metric to use when calculating distance between instances in a feature array.
+        metric_params: additional keyword arguments for the metric function.
+        init: Initialization of embedding. PCA initialization cannot be used with precomputed distances and is usually more globally stable than random initialization.
+        random_state: used to initialize w_init when not specified, with a normal distribution
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self,
+        n_components: NonNegativeInt = 2,
+        perplexity: NonNegativeFloat = 30.0,
+        early_exaggeration: NonNegativeFloat = 12.0,
+        learning_rate: NonNegativeFloat | Literal["auto"] = "auto",
+        max_iter: NonNegativeInt = 1000,
+        n_iter_without_progress: NonNegativeInt = 300,
+        min_grad_norm: NonNegativeFloat = 1e-7,
+        metric: Literal["manhattan", "euclidean", "precomputed"]
+        | Callable = "euclidean",
+        metric_params: dict | None = None,
+        init: Literal["random", "pca"] | Float2D = "pca",
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ) -> None:
+        super().__init__(verbose)
+        # internally created
+        self.perplexity_ = None
+        self.metric_fn_ = None
+        self.embedding_ = None
+        self.kl_divergence_ = None
+        self.n_features_in_ = None
+        self.feature_names_in_ = None
+        self.learning_rate_ = None
+        self.n_iter_ = None
+        # ui
+        self.n_components = n_components
+        self.perplexity = perplexity
+        self.early_exaggeration = early_exaggeration
+        self.learning_rate = learning_rate
+        self.max_iter = max_iter
+        self.n_iter_without_progress = n_iter_without_progress
+        self.min_grad_norm = min_grad_norm
+        self.metric = metric
+        self.metric_params = metric_params
+        self.init = init
+        self.random_state = random_state
+
+    def fit(self, x: Features, y: None = None) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            n_samples, n_features = x.shape
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+
+            if self.perplexity > n_samples:
+                scope_logger.warning(
+                    "Perplexity is set higher than n_samples. Settring the perplexity equal to n_samples..."
+                )
+            self.perplexity_ = min(n_samples, self.perplexity)
+
+            match self.learning_rate:
+                case "auto":
+                    self.learning_rate_ = max(
+                        n_samples / self.early_exaggeration / 4, 50
+                    )
+                case float():
+                    self.learning_rate_ = self.learning_rate
+
+            match self.metric:
+                case "manhattan":
+                    self.metric_fn_ = lambda x1, x2, _: np.linalg.norm(
+                        x1 - x2, ord=1, axis=1
+                    )
+                case "euclidean":
+                    self.metric_fn_ = lambda x1, x2, _: np.linalg.norm(x1 - x2, axis=1)
+                case "precomputed":
+                    pass
+                case Callable():
+                    self.metric_fn_ = self.metric
+
+            self._fit(x)
+
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit(self, x: Features, y: None = None) -> None:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            n_samples, n_features = x.shape
+
+            p_ji = np.zeros((n_samples, n_samples))
+            # optimize sigma based on perplexity
+            pbar = tqdm(
+                desc="Running sigma optimization...",
+                total=n_samples,
+                disable=self.verbose == VerboseLevel.SILENT,
+            )
+            for i in range(n_samples):
+                sigma_min, sigma_max = 0.0, 1e7
+                dist_i = self.metric_fn_(x[i][np.newaxis, :], x, self.metric_params)
+
+                for _ in range(50):
+                    sigma_i = sigma_min + (sigma_max - sigma_min) / 2
+
+                    # Gaussian scaled pairwise distances
+                    _denom = np.clip(2 * sigma_i**2, 1e-12, None)
+                    g_ij = np.exp(-(dist_i**2) / _denom)
+                    g_ij[i] = 0.0  # p_ji = 0
+
+                    # conditional assignment probability
+                    p_ji_sample = zero_divide(g_ij, g_ij.sum(), fill_val=0.0)
+
+                    # perplexity calculation
+                    nonzero = p_ji_sample > 0
+                    entropy = -np.sum(
+                        p_ji_sample[nonzero] * np.log2(p_ji_sample[nonzero])
+                    )
+                    PPL = 2**entropy
+
+                    if PPL > self.perplexity_:
+                        sigma_max = sigma_i
+                    else:
+                        sigma_min = sigma_i
+
+                p_ji[i] = p_ji_sample
+
+                pbar.update(1)
+
+            pbar.close()
+
+            # symmetrize probabilities
+            p_ij = (p_ji + p_ji.T) / (2 * n_samples)
+            np.fill_diagonal(p_ij, 0.0)
+            p_ij = np.clip(p_ij, 1e-12, None)
+
+            eps = 1e-4  # t-Student grad stability
+            match self.init:
+                case "random":
+                    y = np.random.standard_t(size=(n_samples, self.n_components)) * eps
+                case "pca":
+                    pca = PCA(
+                        self.n_components,
+                        whiten=True,
+                        verbose=VerboseLevel.SILENT,
+                    )
+                    y = pca.fit_transform(x) * eps
+                case np.ndarray():
+                    y = self.init.copy()
+
+            p_ij *= self.early_exaggeration
+            _exaggeration_removed = False
+            cost = np.inf
+            _iter_no_progress = 0
+
+            # low-dimensional distribution optimization
+            pbar = tqdm(
+                desc="Running distribution optimization...",
+                total=self.max_iter,
+                disable=self.verbose == VerboseLevel.SILENT,
+            )
+            for iter_idx in range(self.max_iter):
+                if not _exaggeration_removed and iter_idx > self.max_iter * 0.2:
+                    p_ij /= self.early_exaggeration
+                    _exaggeration_removed = True
+
+                t_ij = np.zeros((n_samples, n_samples))
+                for i in range(n_samples):
+                    dist_i = self.metric_fn_(y[i][np.newaxis, :], y, self.metric_params)
+                    t_ij[i] = 1.0 / (1.0 + dist_i**2)
+                    t_ij[i][i] = 0.0
+
+                q_ij = np.clip(zero_divide(t_ij, t_ij.sum(), fill_val=0.0), 1e-12, None)
+
+                grad = np.zeros_like(y)
+                for i in range(n_samples):
+                    grad[i] = 4 * np.sum(
+                        ((p_ij[i] - q_ij[i]) * t_ij[i])[:, np.newaxis] * (y[i] - y),
+                        axis=0,
+                    )
+
+                y -= self.learning_rate_ * grad
+
+                pbar.update(1)
+
+                # stopping criteria check
+                if iter_idx % 50 == 0:
+                    prev_cost = cost
+                    cost = self._cost_fn(p_ij, q_ij)
+
+                    scope_logger.debug(
+                        f"Iteration: {iter_idx} | Cost: {cost:.4f} | Cost-diff: {(prev_cost - cost):.4f}"
+                    )
+
+                    if np.abs(cost - prev_cost) < 1e-12:
+                        _iter_no_progress += 50
+                    else:
+                        _iter_no_progress = 0
+
+                    if _iter_no_progress == self.n_iter_without_progress:
+                        scope_logger.warning(
+                            "Stopping criterion reached. No progress is achieved in the specified number of iterations. Stopping the optimization..."
+                        )
+                        break
+
+                    if np.linalg.norm(grad) < self.min_grad_norm:
+                        scope_logger.warning(
+                            "Stopping criterion is reached. Gradient norm is below the threshold. Stopping the optimization..."
+                        )
+                        break
+
+            pbar.close()
+
+            self.embedding_ = y
+            self.kl_divergence_ = cost / n_samples
+            self.n_features_in_ = n_features
+            self.n_iter_ = iter_idx
+
+            scope_logger.info(
+                "Iterations: {self.n_iter_} | Cost: {self.kl_divergence_}"
+            )
+
+    def fit_transform(self, x: Features, y: None = None) -> ProjectedFeatures:
+        self.fit(x)
+        return self.embedding_
+
+    def _cost_fn(self, p: Samples2D, q: Samples2D) -> float:
+        _safe = np.clip(zero_divide(p, q, fill_val=0.0), 1e-12, None)
+        return (p * np.log(_safe)).sum()
