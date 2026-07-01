@@ -28,7 +28,12 @@ from typing_utils import (
     PositiveInt,
     NonNegativeInt,
 )
-from helpers import weighted_median, zero_divide
+from helpers import (
+    weighted_median,
+    zero_divide,
+    _tsne_optimize_sigma,
+    _tsne_compute_gradient_step,
+)
 
 from collections.abc import Callable
 
@@ -5526,7 +5531,7 @@ class TSNE(BaseProjection):
         perplexity: the perplexity is related to the number of nearest neighbors that is used in other manifold learning algorithms. Larger datasets usually require a larger perplexity. Consider selecting a value between 5 and 50. Different values can result in significantly different results. The perplexity must be less than the number of samples.
         early_exaggeration: controls how tight natural clusters in the original space are in the embedded space and how much space will be between them. For larger values, the space between natural clusters will be larger in the embedded space. Again, the choice of this parameter is not very critical. If the cost function increases during initial optimization, the early exaggeration factor or the learning rate might be too high.
         learning_rate: the learning rate for t-SNE is usually in the range [10.0, 1000.0]. If the learning rate is too high, the data may look like a 'ball' with any point approximately equidistant from its nearest neighbours. If the learning rate is too low, most points may look compressed in a dense cloud with few outliers.
-        max_iter: maximum number of iterations for the optimization. Should be at least 80.
+        max_iter: maximum number of iterations for the optimization. Should be at least 150.
         n_iter_without_progress: maximum number of iterations without progress before we abort the optimization, used after 250 initial iterations with early exaggeration. Note that progress is only checked every 50 iterations so this value is rounded to the next multiple of 50.
         min_grad_norm: if the gradient norm is below this threshold, the optimization will be stopped.
         metric: the metric to use when calculating distance between instances in a feature array.
@@ -5624,56 +5629,7 @@ class TSNE(BaseProjection):
 
             distances = distances.astype(np.float32)
 
-            sigma_min = np.zeros(n_samples, dtype=np.float32)
-            sigma_max = np.full(n_samples, fill_value=1e7, dtype=np.float32)
-            p_ji = np.zeros((n_samples, n_samples), dtype=np.float32)
-
-            pbar = tqdm(
-                desc="Running sigma optimization...",
-                total=n_samples,
-                mininterval=0.5,
-                disable=self.verbose == VerboseLevel.SILENT,
-            )
-            # optimize sigma based on perplexity
-            for i in range(n_samples):
-                dist_i_sq = distances[i] ** 2
-
-                sigma_min_i = 0.0
-                sigma_max_i = 1e7
-                p_ji_sample = np.zeros(n_samples, dtype=np.float32)
-
-                for _ in range(50):
-                    sigma_i = sigma_min_i + (sigma_max_i - sigma_min_i) / 2
-
-                    # Gaussian scaled pairwise distances
-                    _denom = np.clip(2 * sigma_i**2, np.float32(1e-12), None)
-                    g_ij = np.exp(-(dist_i_sq) / _denom)
-                    g_ij[i] = 0.0  # p_ji = 0
-
-                    # conditional assignment probability
-                    p_ji_sample = zero_divide(g_ij, g_ij.sum(), fill_val=0.0)
-
-                    # perplexity calculation
-                    nonzero = p_ji_sample > 1e-12
-                    entropy = -np.sum(
-                        p_ji_sample[nonzero] * np.log2(p_ji_sample[nonzero])
-                    )
-                    PPL = 2**entropy
-
-                    if PPL > self.perplexity_:
-                        sigma_max_i = sigma_i
-                    else:
-                        sigma_min_i = sigma_i
-
-                p_ji[i] = p_ji_sample
-                pbar.update(1)
-
-            pbar.close()
-
-            # symmetrize probabilities
-            p_ij = (p_ji + p_ji.T) / (2 * n_samples)
-            np.fill_diagonal(p_ij, 0.0)
-            p_ij = np.clip(p_ij, np.float32(1e-12), None)
+            p_ij = _tsne_optimize_sigma(distances, self.perplexity_)
 
             eps = 1e-4  # t-Student grad stability
             match self.init:
@@ -5711,20 +5667,9 @@ class TSNE(BaseProjection):
                     p_ij /= self.early_exaggeration
                     _exaggeration_removed = True
 
-                distances_sq = self._euclidean(y, y, get_squared=True).astype(
-                    np.float32
-                )
-                t_ij = 1.0 / (1.0 + distances_sq)
-                np.fill_diagonal(t_ij, 0.0)
+                grad, q_ij = _tsne_compute_gradient_step(y, p_ij)
 
-                q_ij = np.clip(
-                    zero_divide(t_ij, t_ij.sum(), fill_val=0.0), np.float32(1e-12), None
-                )
-
-                S = (p_ij - q_ij) * t_ij
-                grad = 4 * (S.sum(axis=1)[:, np.newaxis] * y - S @ y)
-
-                momentum = 0.5 if iter_idx < 250 else 0.8
+                momentum = 0.5 if iter_idx < self.max_iter * 0.7 else 0.8
                 velocity = momentum * velocity - self.learning_rate_ * grad
                 y += velocity
 
@@ -5764,7 +5709,7 @@ class TSNE(BaseProjection):
             self.n_iter_ = iter_idx
 
             scope_logger.info(
-                "Iterations: {self.n_iter_} | Cost: {self.kl_divergence_}"
+                f"Iterations: {self.n_iter_} | Cost: {self.kl_divergence_:.4f}"
             )
 
     def fit_transform(self, x: Features, y: None = None) -> ProjectedFeatures:
@@ -5772,9 +5717,12 @@ class TSNE(BaseProjection):
         return self.embedding_
 
     def _cost_fn(self, p: Samples2D, q: Samples2D) -> float:
+        q_safe = np.clip(q, 1e-12, None)
+
         nonzero = p > 1e-12
         log_ratio = np.zeros_like(p)
-        log_ratio[nonzero] = np.log(p[nonzero] / q[nonzero])
+        log_ratio[nonzero] = np.log(p[nonzero] / q_safe[nonzero])
+
         return float(np.sum(p * log_ratio))
 
     def _euclidean(
