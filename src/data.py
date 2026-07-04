@@ -1,5 +1,12 @@
 from typing import Any, Literal
-from typing_utils import PositiveInt, NonNegativeInt, NonNegativeFloat, Features, Target
+from typing_utils import (
+    PositiveInt,
+    NonNegativeInt,
+    NonNegativeFloat,
+    Features,
+    TargetLabels,
+    TargetValues,
+)
 
 import pandas as pd
 import numpy as np
@@ -19,7 +26,9 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def norm_data(data: Features | Target, method="min-max") -> Features | Target:
+def norm_data(
+    data: Features | TargetLabels | TargetValues, method="min-max"
+) -> Features | TargetLabels | TargetValues:
     match method:
         case "min-max":
             min_val = data.min(axis=0)

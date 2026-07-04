@@ -1,7 +1,6 @@
 from __future__ import annotations  # lazy import
 from typing import Self
 from typing_utils import (
-    T,
     Int1D,
     Int2D,
     Float1D,
@@ -15,7 +14,6 @@ from typing_utils import (
     TargetValues,
     ClusterLabels,
     ProjectedFeatures,
-    Target,
     Logits1D,
     Logits2D,
     Probs1D,
@@ -112,12 +110,12 @@ class BaseModel(ABC):
         self.verbose = verbose
         self.is_fitted_ = False
 
-    def score(self, x: Features, y: T) -> float:
+    def score(self, x: Features, y: TargetLabels | TargetValues) -> float:
         self._check_is_fitted()
         return self._score(x, y)
 
     @abstractmethod
-    def _score(self, x: Features, y: T) -> float:
+    def _score(self, x: Features, y: TargetLabels | TargetValues) -> float:
         pass
 
     def _check_is_fitted(self) -> None:
@@ -170,8 +168,10 @@ class BaseClassifier(BaseModel):
         self._fit(x, y, sample_weight)
         return self
 
-    def fit_predict(self, x: Features, y: TargetLabels) -> TargetLabels:
-        self.fit(x, y)
+    def fit_predict(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> TargetLabels:
+        self.fit(x, y, sample_weight)
         return self._predict(x)
 
     def predict(self, x: Features) -> TargetLabels:
@@ -217,12 +217,16 @@ class BaseRegressor(BaseModel):
     def __init__(self, verbose: VerboseLevel) -> None:
         super().__init__(verbose)
 
-    def fit(self, x: Features, y: TargetValues) -> Self:
-        self._fit(x, y)
+    def fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> Self:
+        self._fit(x, y, sample_weight)
         return self
 
-    def fit_predict(self, x: Features, y: TargetValues) -> TargetValues:
-        self.fit(x, y)
+    def fit_predict(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> TargetValues:
+        self.fit(x, y, sample_weight)
         return self._predict(x)
 
     def predict(self, x: Features) -> TargetValues:
@@ -324,6 +328,77 @@ class BaseProjection(BaseModel):
 # ================================================================
 # REGRESSION
 # ================================================================
+
+
+class DummyRegressor(BaseRegressor):
+    """
+    Dummy Regressor for baseline modeling.
+    """
+
+    def __init__(
+        self,
+        strategy: Literal["mean", "median", "quantile", "constant"] = "mean",
+        constant: int | float | None = None,
+        quantile: NonNegativeFloat | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ) -> None:
+        super().__init__(verbose)
+        # internally created
+        self.constant_ = None
+        self.n_features_in_ = None
+        # ui
+        self.strategy = strategy
+        self.constant = constant
+        self.quantile = quantile
+
+    def _predict(self, x: Features) -> TargetValues:
+        n_samples = x.shape[0]
+        return np.full(n_samples, fill_value=self.constant_)
+
+    def fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            n_samples = len(y)
+            if sample_weight is None:
+                sample_weight = np.ones(n_samples)
+
+            self._fit(x, y, sample_weight)
+
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+
+            return self
+
+    def _fit(self, x: Features, y: TargetValues, sample_weight: Samples1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            n_features = x.shape[1]
+
+            match self.strategy:
+                case "mean":
+                    self.constant_ = np.average(y, weights=sample_weight)
+                case "median":
+                    self.constant_ = weighted_median(y, sample_weight)
+                case "quantile":
+                    if self.quantile is None:
+                        msg = "Strategy 'quantile' was specified but the quantile was not provided."
+                        scope_logger.critical(msg)
+                        raise ValueError(msg)
+
+                    self.constant_ = np.quantile(
+                        y, q=self.quantile, weights=sample_weight
+                    )
+                case "constant":
+                    if self.constant is None:
+                        msg = "Strategy 'constant' was specified but the constant was not provided."
+                        scope_logger.critical(msg)
+                        raise ValueError(msg)
+
+                    self.constant_ = self.constant
+
+            self.n_features_in_ = n_features
 
 
 class LinearRegression(BaseRegressor):
@@ -882,6 +957,7 @@ class DecisionTreeRegressor(BaseRegressor):
     """
     Decision Tree implementation according to CART tree growing algorithm.
     Interface is similar to sklearn's DecisionTreeRegressor implementation.
+    Doesn't support: max_leaf_nodes, ccp_alpha, monotonic_cst.
 
     Args:
         criterion: function that measures the quality of a split
@@ -890,6 +966,7 @@ class DecisionTreeRegressor(BaseRegressor):
         max_features: number of features to consider when looking for the best split
         min_samples_split: minimum number of samples required to split a node
         min_samples_leaf: minimum number of samples required to be at a leaf node
+        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided.
         min_impurity_decrease: impurity decrease criterion for node splitting
         random_state: controls the randomness of the estimator
         verbose: verbosity level
@@ -913,6 +990,7 @@ class DecisionTreeRegressor(BaseRegressor):
         max_features: Literal["sqrt", "log2"] | Features1D | None = None,
         min_samples_split: PositiveInt = 2,
         min_samples_leaf: PositiveInt = 1,
+        min_weight_fraction_leaf: NonNegativeFloat = 0.0,
         min_impurity_decrease: NonNegativeFloat = 0.0,
         random_state: NonNegativeInt | None = None,
         verbose: VerboseLevel = VerboseLevel.SILENT,
@@ -922,7 +1000,8 @@ class DecisionTreeRegressor(BaseRegressor):
         self._impurity_fn = None
         # internally created and provided to the user
         self.n_node_samples = None  # samples per class (per node)
-        self.value = None  # class proportions (per node)
+        self.weighted_n_node_samples = None
+        self.value = None  # node statistic
         self.children_left = None
         self.children_right = None
         self.impurity = None
@@ -935,6 +1014,7 @@ class DecisionTreeRegressor(BaseRegressor):
         self.max_features = max_features
         self.min_samples_split = min_samples_split
         self.min_samples_leaf = min_samples_leaf
+        self.min_weight_fraction_leaf = min_weight_fraction_leaf
         self.min_impurity_decrease = min_impurity_decrease
         self.random_state = random_state
 
@@ -1007,6 +1087,7 @@ class DecisionTreeRegressor(BaseRegressor):
         """
         # reset params
         self.n_node_samples = []
+        self.weighted_n_node_samples = []
         self.value = []
         self.children_left = []
         self.children_right = []
@@ -1021,6 +1102,7 @@ class DecisionTreeRegressor(BaseRegressor):
         self._split(x, y, sample_weight, None, 0)
         # per node statistics
         self.n_node_samples = np.array(self.n_node_samples)
+        self.weighted_n_node_samples = np.array(self.weighted_n_node_samples)
         self.value = np.array(self.value)
         self.children_left = np.array(self.children_left)
         self.children_right = np.array(self.children_right)
@@ -1042,19 +1124,22 @@ class DecisionTreeRegressor(BaseRegressor):
             self.children_left[parent_id] = node_id
         elif parent_id is not None:
             self.children_right[parent_id] = node_id
-        samples = sample_weight.sum()
+
+        node_samples = x.shape[0]
+        node_weight = sample_weight.sum()
         value = None
         if self.criterion == "squared_error" or self.criterion == "poisson":
             value = np.average(y, weights=sample_weight)
         if self.criterion == "absolute_error":
             value = weighted_median(y, sample_weight)
-        self.n_node_samples.append(samples)
+
+        self.n_node_samples.append(node_samples)
+        self.weighted_n_node_samples.append(node_weight)
         self.value.append(value)
         self.impurity.append(self._impurity_fn(y, value, sample_weight))
 
-        n_node_samples_count = x.shape[0]
         # split stopping criteria
-        if n_node_samples_count < self.min_samples_split or (
+        if node_samples < self.min_samples_split or (
             self.max_depth is not None and depth == self.max_depth
         ):
             self.feature.append(-2)
@@ -1089,7 +1174,19 @@ class DecisionTreeRegressor(BaseRegressor):
                     or mask_child_r.sum() < self.min_samples_leaf
                 ):
                     continue
-                samples_children = np.zeros((2), dtype=np.float64)
+
+                weight_l = sample_weight[mask_child_l].sum()
+                weight_r = sample_weight[mask_child_r].sum()
+
+                if (
+                    weight_l / self.weighted_n_node_samples[0]
+                    < self.min_weight_fraction_leaf
+                    or weight_r / self.weighted_n_node_samples[0]
+                    < self.min_weight_fraction_leaf
+                ):
+                    continue
+
+                samples_children = np.array([mask_child_l.sum(), mask_child_r.sum()])
                 value_children = np.zeros((2), dtype=np.float64)
                 y_children = []
                 w_children = []
@@ -1097,11 +1194,11 @@ class DecisionTreeRegressor(BaseRegressor):
                     y_child = y[mask_child]
                     w_child = sample_weight[mask_child]
 
-                    samples_children[i] = np.sum(w_child)
                     if self.criterion == "squared_error" or self.criterion == "poisson":
                         value_children[i] = np.average(y_child, weights=w_child)
                     if self.criterion == "absolute_error":
                         value_children[i] = weighted_median(y_child, w_child)
+
                     y_children.append(y_child)
                     w_children.append(w_child)
 
@@ -1112,10 +1209,11 @@ class DecisionTreeRegressor(BaseRegressor):
                 # weighting is done to adhere to sklearn implementation
                 weighted_impurity_decrease = (
                     self.impurity[node_id] - split_impurity
-                ) * (samples / self.n_node_samples[0])
+                ) * (node_weight / self.weighted_n_node_samples[0])
 
                 if weighted_impurity_decrease < self.min_impurity_decrease:
                     continue
+
                 if split_impurity < best_split.impurity:
                     best_split = self.Split(
                         split_impurity, feature, threshold, mask_child_l, mask_child_r
@@ -1659,9 +1757,445 @@ class AdaBoostRegressor(BaseRegressor):
         pbar.close()
 
 
+class GradientBoostingRegressor(BaseRegressor):
+    """
+    Gradient Boosting Regressor implementation.
+
+    UI is similar to sklern's. Doesn't support: max_leaf_nodes, ccp_alpha.
+
+    Args:
+        loss: Loss function to be optimized.
+            'squared_error' refers to the squared error for regression.
+            'absolute_error' refers to the absolute error of regression and is a robust loss function.
+            'huber' is a combination of the two.
+        learning_rate: Learning rate shrinks the contribution of each tree by learning_rate. There is a trade-off between learning_rate and n_estimators. Values must be in the range [0.0, inf).
+        n_estimators: The number of boosting stages to perform. Gradient boosting is fairly robust to over-fitting so a large number usually results in better performance. Values must be in the range [1, inf).
+        subsample: The fraction of samples to be used for fitting the individual base learners. If smaller than 1.0 this results in Stochastic Gradient Boosting. subsample interacts with the parameter n_estimators. Choosing subsample < 1.0 leads to a reduction of variance and an increase in bias. Values must be in the range (0.0, 1.0].
+        min_samples_split: The minimum number of samples required to split an internal node.
+        min_samples_leaf: The minimum number of samples required to be at a leaf node.
+        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided. Values must be in the range [0.0, 0.5].
+        max_depth: Maximum depth of the individual regression estimators. The maximum depth limits the number of nodes in the tree. Tune this parameter for best performance; the best value depends on the interaction of the input variables. If None, then nodes are expanded until all leaves are pure or until all leaves contain less than min_samples_split samples.
+        min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. Values must be in the range [0.0, inf).
+        init: An estimator object that is used to compute the initial predictions. init has to provide fit and predict. If 'zero', the initial raw predictions are set to zero. By default a DummyRegressor is used, predicting either the average target value (for loss='squared_error'), or a quantile for the other losses.
+        max_features: The number of features to consider when looking for the best split.
+            If int, values must be in the range [1, inf).
+            If float, values must be in the range (0.0, 1.0] and the features considered at each split will be max(1, int(max_features * n_features_in_)).
+            If 'sqrt', then max_features=sqrt(n_features).
+            If 'log2', then max_features=log2(n_features).
+            If None, then max_features=n_features.
+        alpha: The alpha-quantile of the huber loss function. Only if loss='huber'. Values must be in the range (0.0, 1.0).
+        warm_start: When set to True, reuse the solution of the previous call to fit and add more estimators to the ensemble, otherwise, just erase the previous solution.
+        validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range (0.0, 1.0). Only used if n_iter_no_change is set to an integer.
+        n_iter_no_change: n_iter_no_change is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to None to disable early stopping. If set to a number, it will set aside validation_fraction size of the training data as validation and terminate training when validation score is not improving in all of the previous n_iter_no_change numbers of iterations. Values must be in the range [1, inf).
+        tol: Tolerance for the early stopping. When the loss is not improving by at least tol for n_iter_no_change iterations (if set to a number), the training stops. Values must be in the range [0.0, inf).
+        random_state: controls the randomness of the estimator
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self,
+        loss: Literal["squared_error", "absolute_error", "huber"] = "squared_error",
+        learning_rate: NonNegativeFloat = 0.1,
+        n_estimators: NonNegativeInt = 100,
+        subsample: NonNegativeFloat = 1.0,
+        min_samples_split: NonNegativeInt | NonNegativeFloat = 2,
+        min_samples_leaf: NonNegativeInt | NonNegativeFloat = 1,
+        min_weight_fraction_leaf: NonNegativeFloat = 0.0,
+        max_depth: NonNegativeInt | None = 3,
+        min_impurity_decrease: NonNegativeFloat = 0.0,
+        init: BaseRegressor | Literal["zero"] | None = None,
+        max_features: Literal["sqrt", "log2"]
+        | NonNegativeInt
+        | NonNegativeFloat
+        | None = None,
+        alpha: NonNegativeFloat = 0.9,
+        warm_start: bool = False,
+        validation_fraction: NonNegativeFloat = 0.1,
+        n_iter_no_change: NonNegativeInt | None = None,
+        tol: NonNegativeFloat = 1e-4,
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.loss_fn_ = None
+        self.grad_fn_ = None
+        self.gamma_fn_ = None
+        self.n_estimators_ = None
+        self.n_trees_per_iteration_ = None
+        self.feature_importances_ = None
+        self.oob_improvement_ = None
+        self.oob_scores_ = None
+        self.oob_score_ = None
+        self.train_score_ = None
+        self.init_ = None
+        self.estimators_ = None
+        self.n_features_in_ = None
+        self.max_features_ = None
+        # ui
+        self.loss = loss
+        self.learning_rate = learning_rate
+        self.n_estimators = n_estimators
+        self.subsample = subsample
+        self.min_samples_split = min_samples_split
+        self.min_samples_leaf = min_samples_leaf
+        self.min_weight_fraction_leaf = min_weight_fraction_leaf
+        self.max_depth = max_depth
+        self.min_impurity_decrease = min_impurity_decrease
+        self.init = init
+        self.max_features = max_features
+        self.alpha = alpha
+        self.warm_start = warm_start
+        self.validation_fraction = validation_fraction
+        self.n_iter_no_change = n_iter_no_change
+        self.tol = tol
+        self.random_state = random_state
+
+    def apply(self, x: Features) -> Int2D:
+        """
+        Return the index of the leaf that each sample is predicted as.
+        Applies to the ensemble of trees.
+
+        Returns:
+            Node ids; shape (n_samples, n_estimators)
+        """
+        self._check_is_fitted()
+        n_samples = x.shape[0]
+        x_node_ids = np.zeros((n_samples, self.n_estimators_), dtype=np.int64)
+        for i in range(self.n_estimators_):
+            x_node_id = self.estimators_[i].apply(x)
+            x_node_ids[:, i] = x_node_id
+        return x_node_ids
+
+    def _predict(self, x: Features) -> TargetValues:
+        preds = self.init_.predict(x)
+        for i in range(self.n_estimators_):
+            preds += self.learning_rate * self.estimators_[i].predict(x)
+        return preds
+
+    def fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+
+            if sample_weight is None:
+                sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
+            match self.loss:
+                case "squared_error":
+                    self.loss_fn_ = self._loss_squared_error
+                    self.grad_fn_ = self._grad_squared_error
+                    self.gamma_fn_ = self._gamma_squared_error
+                case "absolute_error":
+                    self.loss_fn_ = self._loss_absolute_error
+                    self.grad_fn_ = self._grad_absolute_error
+                    self.gamma_fn_ = self._gamma_absolute_error
+                case "huber":
+                    self.loss_fn_ = self._loss_huber
+                    self.grad_fn_ = self._grad_huber
+                    self.gamma_fn_ = self._gamma_huber
+
+            match self.init:
+                case None:
+                    if self.loss == "squared_error":
+                        strategy = "mean"
+                    else:
+                        strategy = "quantile"
+                    self.init_ = DummyRegressor(
+                        strategy, quantile=0.5, verbose=VerboseLevel.SILENT
+                    )
+                case "zero":
+                    self.init_ = DummyRegressor(
+                        strategy="constant", constant=0.0, verbose=VerboseLevel.SILENT
+                    )
+                case BaseRegressor():
+                    self.init_ = self.init
+
+            if self.warm_start:
+                if self.n_estimators_ is None:
+                    msg = "The number of currently fitted estimators is zero. Fit the ensemble before running with 'warm_start'."
+                    scope_logger.critical(msg)
+                    raise ValueError(msg)
+                if self.n_estimators_ > self.n_estimators:
+                    msg = "The number of currently fitted estimators exceeds the specified number of estimators."
+                    scope_logger.critical(msg)
+                    raise ValueError(msg)
+
+            self._fit(x, y, sample_weight)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit(self, x: Features, y: TargetValues, sample_weight: Samples1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            n_samples = x.shape[0]
+            if not self.warm_start:
+                self.estimators_ = []
+
+            if self.n_iter_no_change is not None:
+                val_n_samples = int(self.validation_fraction * n_samples)
+                train_n_samples = n_samples - val_n_samples
+                indices = np.arange(n_samples)
+                np.random.shuffle(indices)
+                val_indices = indices[:val_n_samples]
+                train_indices = indices[val_n_samples:]
+            else:
+                train_n_samples = n_samples
+                train_indices = np.arange(n_samples)
+
+            if self.warm_start:
+                y_pred = self._predict(x[train_indices])
+                if self.n_iter_no_change is not None:
+                    y_pred_val = self._predict(x[val_indices])
+            else:
+                y_pred = self.init_.fit_predict(
+                    x[train_indices], y[train_indices], sample_weight[train_indices]
+                )
+                if self.n_iter_no_change is not None:
+                    y_pred_val = self.init_.predict(x[val_indices])
+                self.n_estimators_ = 0
+
+            cost = np.inf
+            n_iter_no_change = 0
+
+            pbar = tqdm(
+                desc="Training regressors...",
+                total=self.n_estimators,
+                mininterval=0.5,
+                disable=self.verbose == VerboseLevel.SILENT,
+            )
+
+            start_idx = self.n_estimators_
+            for _ in range(start_idx, self.n_estimators):
+                if self.subsample < 1.0:
+                    cur_n_samples = int(self.subsample * train_n_samples)
+                    cur_pos = np.random.choice(
+                        np.arange(train_n_samples), cur_n_samples, replace=False
+                    )
+                    cur_indices = train_indices[cur_pos]
+                else:
+                    cur_pos = np.arange(train_n_samples)
+                    cur_indices = train_indices
+
+                _x, _y, _weight, _y_pred = (
+                    x[cur_indices],
+                    y[cur_indices],
+                    sample_weight[cur_indices],
+                    y_pred[cur_pos],
+                )
+                r = -self.grad_fn_(_y, _y_pred)
+                weak_ = DecisionTreeRegressor(
+                    min_samples_leaf=self.min_samples_leaf,
+                    min_samples_split=self.min_samples_split,
+                    min_weight_fraction_leaf=self.min_weight_fraction_leaf,
+                    max_depth=self.max_depth,
+                    min_impurity_decrease=self.min_impurity_decrease,
+                    max_features=self.max_features,
+                    verbose=VerboseLevel.SILENT,
+                )
+                weak_.fit(_x, r, sample_weight=_weight)
+                node_ids = weak_.apply(_x)
+                unique_ids = np.unique(node_ids)
+
+                for node_id in unique_ids:
+                    mask = node_ids == node_id
+                    weak_.value[node_id] = self.gamma_fn_(
+                        _y[mask], _y_pred[mask], _weight[mask]
+                    )
+
+                y_pred += self.learning_rate * weak_.predict(x[train_indices])
+
+                self.estimators_.append(weak_)
+                self.n_estimators_ += 1
+
+                pbar.update(1)
+
+                # stopping criterion
+                if self.n_iter_no_change is not None:
+                    y_pred_val += self.learning_rate * weak_.predict(x[val_indices])
+                    prev_cost = cost
+                    cost = self.loss_fn_(y[val_indices], y_pred_val)
+
+                    if prev_cost - cost < self.tol:
+                        n_iter_no_change += 1
+                    else:
+                        n_iter_no_change = 0
+
+                    if n_iter_no_change == self.n_iter_no_change:
+                        msg = f"Stopping criterion reached. Loss failed to improve for {self.n_iter_no_change} iterations. Stopping the training..."
+                        scope_logger.warning(msg)
+                        break
+
+            pbar.close()
+
+    def _loss_squared_error(self, y: TargetValues, y_pred: TargetValues) -> float:
+        return ((y - y_pred) ** 2).mean()
+
+    def _loss_absolute_error(self, y: TargetValues, y_pred: TargetValues) -> float:
+        return np.abs(y - y_pred).mean()
+
+    def _loss_huber(self, y: TargetValues, y_pred: TargetValues) -> float:
+        a = y - y_pred
+        mask = np.abs(a) <= self.alpha
+        loss = np.full_like(y, fill_value=np.inf)
+        loss[mask] = 0.5 * a[mask] ** 2
+        loss[~mask] = self.alpha * (np.abs(a[~mask]) - 0.5 * self.alpha)
+        return loss.mean()
+
+    def _grad_squared_error(self, y: TargetValues, y_pred: TargetValues) -> Gradient1D:
+        return y_pred - y
+
+    def _grad_absolute_error(self, y: TargetValues, y_pred: TargetValues) -> Gradient1D:
+        return np.sign(y_pred - y)
+
+    def _grad_huber(self, y: TargetValues, y_pred: TargetValues) -> Gradient1D:
+        a = y - y_pred
+        mask = np.abs(a) <= self.alpha
+        grad = np.full_like(y, fill_value=np.inf)
+        grad[mask] = y_pred[mask] - y[mask]
+        grad[~mask] = self.alpha * np.sign(y_pred[~mask] - y[~mask])
+        return grad
+
+    def _gamma_squared_error(
+        self, y: TargetValues, y_pred: TargetValues, w: Samples1D
+    ) -> float:
+        return np.average(y - y_pred, weights=w)
+
+    def _gamma_absolute_error(
+        self, y: TargetValues, y_pred: TargetValues, w: Samples1D
+    ) -> float:
+        return weighted_median(y - y_pred, w)
+
+    def _gamma_huber(
+        self, y: TargetValues, y_pred: TargetValues, w: Samples1D
+    ) -> float:
+        delta = y - y_pred
+        gamma = weighted_median(delta, w)
+        diff = delta - gamma
+        w_diff = w * np.clip(diff, -self.alpha, self.alpha)
+        denominator = np.sum(w * (np.abs(diff) <= self.alpha))
+        if denominator > 1e-10:
+            gamma += np.sum(w_diff) / denominator
+        return gamma
+
+
 # ===============================================================
 # CLASSIFICATION
 # ===============================================================
+
+
+class DummyClassifier(BaseClassifier):
+    """
+    Dummy Classifier for baseline modeling.
+    """
+
+    def __init__(
+        self,
+        strategy: Literal[
+            "most_frequent", "prior", "stratified", "uniform", "constant"
+        ] = "prior",
+        random_state: NonNegativeInt | None = None,
+        constant: int | float | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ) -> None:
+        super().__init__(verbose)
+        # internally created
+        self.classes_ = None
+        self.n_classes_ = None
+        self.class_prior_ = None
+        self.n_features_in_ = None
+        # ui
+        self.strategy = strategy
+        self.random_state = random_state
+        self.constant = constant
+
+    def _predict(self, x: Features) -> TargetValues:
+        proba = self._predict_proba(x)
+        preds = np.argmax(proba, axis=1)
+        return self.classes_[preds]
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        n_samples = x.shape[0]
+        match self.strategy:
+            case "most_frequent":
+                cls_idx = np.argmax(self.class_prior_)
+                proba = np.zeros((n_samples, self.n_classes_))
+                proba[:, cls_idx] = 1.0
+            case "prior":
+                proba = self.class_prior_ / self.class_prior_.sum()
+                proba = np.tile(proba, (n_samples, 1))
+            case "stratified":
+                p = self.class_prior_ / self.class_prior_.sum()
+                proba = np.random.multinomial(1, p, size=n_samples).astype(np.float64)
+            case "uniform":
+                cls_indices = np.random.randint(0, self.n_classes_, size=n_samples)
+                proba = np.zeros((n_samples, self.n_classes_))
+                proba[np.arange(n_samples), cls_indices] = 1.0
+            case "constant":
+                proba = self.classes_ == self.constant
+                proba = np.tile(proba, (n_samples, 1)).astype(np.float64)
+
+        return proba
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        """
+        Returns probabilities of shape (n_samples, n_classes)
+        """
+        proba = self.predict_proba(x)
+        log_proba = np.log(proba)
+        return log_proba
+
+    def fit(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+
+            n_samples = len(y)
+            if sample_weight is None:
+                sample_weight = np.ones(n_samples)
+
+            self._fit(x, y, sample_weight)
+
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+
+            return self
+
+    def _fit(self, x: Features, y: TargetValues, sample_weight: Samples1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            n_features = x.shape[1]
+            classes = np.unique(y)
+            cls_counts = np.zeros(len(classes))
+            for cls_idx, cls_name in enumerate(classes):
+                mask = y == cls_name
+                cls_counts[cls_idx] = sample_weight[mask].sum()
+
+            if self.strategy == "constant":
+                if self.constant is None:
+                    msg = "Strategy 'constant' was specified but the constant was not provided."
+                    scope_logger.critical(msg)
+                    raise ValueError(msg)
+                if self.constant not in classes:
+                    msg = "Strategy 'constant' was specified but the provided constant does not appear in class labels."
+                    scope_logger.critical(msg)
+                    raise ValueError(msg)
+
+            self.classes_ = classes
+            self.n_classes_ = len(classes)
+            self.class_prior_ = cls_counts
+            self.n_features_in_ = n_features
 
 
 class LogisticRegressionBinary(BaseClassifier):
@@ -3031,6 +3565,7 @@ class DecisionTreeClassifier(BaseClassifier):
         max_features: number of features to consider when looking for the best split
         min_samples_split: minimum number of samples required to split a node
         min_samples_leaf: minimum number of samples required to be at a leaf node
+        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided.
         min_impurity_decrease: impurity decrease criterion for node splitting
         random_state: controls the randomness of the estimator
         verbose: verbosity level
@@ -3052,6 +3587,7 @@ class DecisionTreeClassifier(BaseClassifier):
         max_features: Literal["sqrt", "log2"] | Features1D | None = None,
         min_samples_split: PositiveInt = 2,
         min_samples_leaf: PositiveInt = 1,
+        min_weight_fraction_leaf: NonNegativeFloat = 0.0,
         min_impurity_decrease: NonNegativeFloat = 0.0,
         random_state: NonNegativeInt | None = None,
         verbose: VerboseLevel = VerboseLevel.SILENT,
@@ -3063,6 +3599,7 @@ class DecisionTreeClassifier(BaseClassifier):
         self.classes_ = None
         self.n_classes_ = None
         self.n_node_samples = None  # samples per class (per node)
+        self.weighted_n_node_samples = None
         self.value = None  # class proportions (per node)
         self.children_left = None
         self.children_right = None
@@ -3076,6 +3613,7 @@ class DecisionTreeClassifier(BaseClassifier):
         self.max_features = max_features
         self.min_samples_split = min_samples_split
         self.min_samples_leaf = min_samples_leaf
+        self.min_weight_fraction_leaf = min_weight_fraction_leaf
         self.min_impurity_decrease = min_impurity_decrease
         self.random_state = random_state
 
@@ -3165,6 +3703,7 @@ class DecisionTreeClassifier(BaseClassifier):
         """
         # reset params
         self.n_node_samples = []
+        self.weighted_n_node_samples = []
         self.value = []
         self.children_left = []
         self.children_right = []
@@ -3179,6 +3718,7 @@ class DecisionTreeClassifier(BaseClassifier):
         self._split(x, y, sample_weight, None, 0)
         # per node statistics
         self.n_node_samples = np.array(self.n_node_samples)
+        self.weighted_n_node_samples = np.array(self.weighted_n_node_samples)
         self.value = np.array(self.value)
         self.children_left = np.array(self.children_left)
         self.children_right = np.array(self.children_right)
@@ -3201,20 +3741,23 @@ class DecisionTreeClassifier(BaseClassifier):
         elif parent_id is not None:
             self.children_right[parent_id] = node_id
 
-        samples = np.bincount(
+        node_samples = x.shape[0]
+        node_weight = sample_weight.sum()
+
+        class_counts_weighted = np.bincount(
             y, weights=sample_weight, minlength=self.n_classes_
         ).astype(np.float64)
-        current_node_weight = samples.sum()
-        value = samples / samples.sum()
-        self.n_node_samples.append(samples)
+        value = zero_divide(class_counts_weighted, class_counts_weighted.sum())
+
+        self.n_node_samples.append(node_samples)
+        self.weighted_n_node_samples.append(node_weight)
         self.value.append(value)
         self.impurity.append(self._impurity_fn(value))
 
-        n_node_samples_count = x.shape[0]
         # split stopping criteria
         if (
-            np.count_nonzero(samples > 1e-15) <= 1
-            or n_node_samples_count < self.min_samples_split
+            np.count_nonzero(class_counts_weighted > 1e-15) <= 1
+            or node_samples < self.min_samples_split
             or (self.max_depth is not None and depth == self.max_depth)
         ):
             self.feature.append(-2)
@@ -3239,16 +3782,30 @@ class DecisionTreeClassifier(BaseClassifier):
                     min_val = x[:, feature].min()
                     max_val = x[:, feature].max()
                     thresholds = np.random.uniform(min_val, max_val, size=1)
+
             # evaluate potential thresholds and select the best one
             for threshold in thresholds:
                 mask_child_l = x[:, feature] <= threshold
                 mask_child_r = ~mask_child_l
+
                 # check if each split has at least self.min_samples_leaf samples
                 if (
                     mask_child_l.sum() < self.min_samples_leaf
                     or mask_child_r.sum() < self.min_samples_leaf
                 ):
                     continue
+
+                weight_l = sample_weight[mask_child_l].sum()
+                weight_r = sample_weight[mask_child_r].sum()
+
+                if (
+                    weight_l / self.weighted_n_node_samples[0]
+                    < self.min_weight_fraction_leaf
+                    or weight_r / self.weighted_n_node_samples[0]
+                    < self.min_weight_fraction_leaf
+                ):
+                    continue
+
                 samples_children = np.zeros((2, self.n_classes_), dtype=np.float64)
                 for i, mask_child in enumerate([mask_child_l, mask_child_r]):
                     y_child = y[mask_child]
@@ -3262,14 +3819,16 @@ class DecisionTreeClassifier(BaseClassifier):
                     samples_children, samples_children.sum(axis=1)[:, np.newaxis]
                 )
                 split_impurity = self._get_impurity(samples_children, value_children)
+
                 # check if split produces at least self.min_impurity_decrease decrease in impurity
                 # weighting is done to adhere to sklearn implementation
                 weighted_impurity_decrease = (
                     self.impurity[node_id] - split_impurity
-                ) * (current_node_weight / self.n_node_samples[0].sum())
+                ) * (node_weight / self.weighted_n_node_samples[0])
 
                 if weighted_impurity_decrease < self.min_impurity_decrease:
                     continue
+
                 if split_impurity < best_split.impurity:
                     best_split = self.Split(
                         split_impurity, feature, threshold, mask_child_l, mask_child_r

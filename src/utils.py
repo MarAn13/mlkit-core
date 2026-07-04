@@ -1,7 +1,6 @@
 from typing import Literal
 from typing_utils import (
     Features,
-    Target,
     TargetLabels,
     TargetValues,
     Samples1D,
@@ -24,7 +23,7 @@ import matplotlib.pyplot as plt
 def get_results(
     problem: Literal["regression", "classification", "clustering", "projection"],
     arr_x: list[Features],
-    arr_y: list[Target],
+    arr_y: list[TargetLabels | TargetValues],
     models: list[BaseModel],
     model_names: list[str] | None = None,
 ) -> dict:
@@ -58,7 +57,7 @@ def get_results(
 def plot_performance(
     problem: Literal["regression", "classification", "clustering", "projection"],
     arr_x: list[Features],
-    arr_y: list[Target],
+    arr_y: list[TargetLabels | TargetValues],
     results: dict | None = None,
     class_names: list[str] | None = None,
     response_method: Literal["predict", "predict_proba"] = "predict",
@@ -216,7 +215,7 @@ def plot_performance(
 def get_performance_report(
     problem: Literal["regression", "classification", "clustering"],
     arr_x: list[Features],
-    arr_y: list[Target],
+    arr_y: list[TargetLabels | TargetValues],
     results: dict,
 ) -> pd.DataFrame:
     titles = ["Linear", "Non-Linear"]
