@@ -997,8 +997,8 @@ class DecisionTreeRegressor(BaseRegressor):
     ):
         super().__init__(verbose)
         # internally created
-        self._impurity_fn = None
-        # internally created and provided to the user
+        self.impurity_fn_ = None
+        self.max_features_ = None
         self.n_node_samples = None  # samples per class (per node)
         self.weighted_n_node_samples = None
         self.value = None  # node statistic
@@ -1059,21 +1059,21 @@ class DecisionTreeRegressor(BaseRegressor):
             n_features = x.shape[1]
             match self.max_features:
                 case None:
-                    self._max_features = n_features
+                    self.max_features_ = n_features
                 case "sqrt":
-                    self._max_features = np.sqrt(n_features)
+                    self.max_features_ = np.sqrt(n_features)
                 case "log2":
-                    self._max_features = np.log2(n_features)
+                    self.max_features_ = np.log2(n_features)
                 case _:
-                    self._max_features = self.max_features
+                    self.max_features_ = self.max_features
 
             match self.criterion:
                 case "squared_error":
-                    self._impurity_fn = self._impurity_mse
+                    self.impurity_fn_ = self._impurity_mse
                 case "absolute_error":
-                    self._impurity_fn = self._impurity_mae
+                    self.impurity_fn_ = self._impurity_mae
                 case "poisson":
-                    self._impurity_fn = self._impurity_mpd_half
+                    self.impurity_fn_ = self._impurity_mpd_half
 
             self._fit_cart(x, y, sample_weight)
             self.is_fitted_ = True
@@ -1136,7 +1136,7 @@ class DecisionTreeRegressor(BaseRegressor):
         self.n_node_samples.append(node_samples)
         self.weighted_n_node_samples.append(node_weight)
         self.value.append(value)
-        self.impurity.append(self._impurity_fn(y, value, sample_weight))
+        self.impurity.append(self.impurity_fn_(y, value, sample_weight))
 
         # split stopping criteria
         if node_samples < self.min_samples_split or (
@@ -1151,7 +1151,7 @@ class DecisionTreeRegressor(BaseRegressor):
         # select split
         features_all = np.arange(x.shape[1])
         features_chosen = np.random.choice(
-            features_all, replace=False, size=self._max_features
+            features_all, replace=False, size=self.max_features_
         )
         best_split = self.Split()
         for feature in features_chosen:
@@ -1341,7 +1341,7 @@ class DecisionTreeRegressor(BaseRegressor):
         samples_per_child = samples
         impurity_per_child = np.array(
             [
-                self._impurity_fn(y_child, value_child, weights_child)
+                self.impurity_fn_(y_child, value_child, weights_child)
                 for y_child, value_child, weights_child in zip(y, value, sample_weight)
             ]
         )
@@ -1832,6 +1832,8 @@ class GradientBoostingRegressor(BaseRegressor):
         self.estimators_ = None
         self.n_features_in_ = None
         self.max_features_ = None
+        self.train_indices_ = None
+        self.val_indices_ = None
         # ui
         self.loss = loss
         self.learning_rate = learning_rate
@@ -1934,34 +1936,58 @@ class GradientBoostingRegressor(BaseRegressor):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
-            n_samples = x.shape[0]
+            n_samples, n_features = x.shape
+
             if not self.warm_start:
                 self.estimators_ = []
-
-            if self.n_iter_no_change is not None:
-                val_n_samples = int(self.validation_fraction * n_samples)
-                train_n_samples = n_samples - val_n_samples
-                indices = np.arange(n_samples)
-                np.random.shuffle(indices)
-                val_indices = indices[:val_n_samples]
-                train_indices = indices[val_n_samples:]
+                if self.n_iter_no_change is not None:
+                    val_n_samples = int(self.validation_fraction * n_samples)
+                    train_n_samples = n_samples - val_n_samples
+                    indices = np.arange(n_samples)
+                    np.random.shuffle(indices)
+                    self.val_indices_ = indices[:val_n_samples]
+                    self.train_indices_ = indices[val_n_samples:]
+                else:
+                    train_n_samples = n_samples
+                    self.train_indices_ = np.arange(n_samples)
             else:
-                train_n_samples = n_samples
-                train_indices = np.arange(n_samples)
+                if self.n_iter_no_change is not None:
+                    train_n_samples = len(self.train_indices_)
+                else:
+                    train_n_samples = n_samples
+
+            train_indices = self.train_indices_
+            val_indices = (
+                self.val_indices_ if self.n_iter_no_change is not None else None
+            )
 
             if self.warm_start:
                 y_pred = self._predict(x[train_indices])
                 if self.n_iter_no_change is not None:
                     y_pred_val = self._predict(x[val_indices])
+                    self.oob_scores_ = (
+                        self.oob_scores_.tolist() if self.oob_scores_ else []
+                    )
+                    self.oob_improvement_ = (
+                        self.oob_improvement_.tolist() if self.oob_improvement_ else []
+                    )
+                self.train_score_ = self.train_score_.tolist()
             else:
                 y_pred = self.init_.fit_predict(
                     x[train_indices], y[train_indices], sample_weight[train_indices]
                 )
                 if self.n_iter_no_change is not None:
                     y_pred_val = self.init_.predict(x[val_indices])
+                self.oob_scores_ = []
+                self.oob_improvement_ = []
                 self.n_estimators_ = 0
+                self.train_score_ = []
 
-            cost = np.inf
+            if self.n_iter_no_change is not None:
+                best_cost = self.loss_fn_(y[val_indices], y_pred_val)
+            else:
+                best_cost = np.inf
+
             n_iter_no_change = 0
 
             pbar = tqdm(
@@ -1975,13 +2001,18 @@ class GradientBoostingRegressor(BaseRegressor):
             for _ in range(start_idx, self.n_estimators):
                 if self.subsample < 1.0:
                     cur_n_samples = int(self.subsample * train_n_samples)
-                    cur_pos = np.random.choice(
-                        np.arange(train_n_samples), cur_n_samples, replace=False
-                    )
+                    positions = np.arange(train_n_samples)
+                    np.random.shuffle(positions)
+
+                    cur_pos = positions[:cur_n_samples]
+                    oob_pos = positions[cur_n_samples:]
                     cur_indices = train_indices[cur_pos]
+                    oob_indices = train_indices[oob_pos]
                 else:
                     cur_pos = np.arange(train_n_samples)
                     cur_indices = train_indices
+                    oob_pos = None
+                    oob_indices = None
 
                 _x, _y, _weight, _y_pred = (
                     x[cur_indices],
@@ -2009,23 +2040,36 @@ class GradientBoostingRegressor(BaseRegressor):
                         _y[mask], _y_pred[mask], _weight[mask]
                     )
 
+                # OOB
+                if oob_pos is not None:
+                    cost_oob_before = self.loss_fn_(y[oob_indices], y_pred[oob_pos])
+                    weak_oob_pred = weak_.predict(x[oob_indices])
+                    cost_oob_after = self.loss_fn_(
+                        y[oob_indices],
+                        y_pred[oob_pos] + self.learning_rate * weak_oob_pred,
+                    )
+
+                    self.oob_scores_.append(cost_oob_after)
+                    self.oob_improvement_.append(cost_oob_before - cost_oob_after)
+
                 y_pred += self.learning_rate * weak_.predict(x[train_indices])
 
                 self.estimators_.append(weak_)
                 self.n_estimators_ += 1
-
                 pbar.update(1)
+
+                self.train_score_.append(self.loss_fn_(y[train_indices], y_pred))
 
                 # stopping criterion
                 if self.n_iter_no_change is not None:
                     y_pred_val += self.learning_rate * weak_.predict(x[val_indices])
-                    prev_cost = cost
                     cost = self.loss_fn_(y[val_indices], y_pred_val)
 
-                    if prev_cost - cost < self.tol:
-                        n_iter_no_change += 1
-                    else:
+                    if best_cost - cost > self.tol:
+                        best_cost = cost
                         n_iter_no_change = 0
+                    else:
+                        n_iter_no_change += 1
 
                     if n_iter_no_change == self.n_iter_no_change:
                         msg = f"Stopping criterion reached. Loss failed to improve for {self.n_iter_no_change} iterations. Stopping the training..."
@@ -2033,6 +2077,16 @@ class GradientBoostingRegressor(BaseRegressor):
                         break
 
             pbar.close()
+
+            self.n_features_in_ = n_features
+            if self.estimators_:
+                self.max_features_ = self.estimators_[-1].max_features_
+
+            self.train_score_ = np.array(self.train_score_)
+            if self.subsample < 1.0:
+                self.oob_scores_ = np.array(self.oob_scores_)
+                self.oob_improvement_ = np.array(self.oob_improvement_)
+                self.oob_score_ = self.oob_improvement_[-1]
 
     def _loss_squared_error(self, y: TargetValues, y_pred: TargetValues) -> float:
         return ((y - y_pred) ** 2).mean()
@@ -3594,8 +3648,8 @@ class DecisionTreeClassifier(BaseClassifier):
     ):
         super().__init__(verbose)
         # internally created
-        self._impurity_fn = None
-        # internally created and provided to the user
+        self.impurity_fn_ = None
+        self.max_features_ = None
         self.classes_ = None
         self.n_classes_ = None
         self.n_node_samples = None  # samples per class (per node)
@@ -3676,19 +3730,19 @@ class DecisionTreeClassifier(BaseClassifier):
             n_features = x.shape[1]
             match self.max_features:
                 case None:
-                    self._max_features = n_features
+                    self.max_features_ = n_features
                 case "sqrt":
-                    self._max_features = np.sqrt(n_features)
+                    self.max_features_ = np.sqrt(n_features)
                 case "log2":
-                    self._max_features = np.log2(n_features)
+                    self.max_features_ = np.log2(n_features)
                 case _:
-                    self._max_features = self.max_features
+                    self.max_features_ = self.max_features
 
             match self.criterion:
                 case "gini":
-                    self._impurity_fn = self._impurity_gini
+                    self.impurity_fn_ = self._impurity_gini
                 case "entropy":
-                    self._impurity_fn = self._impurity_entropy
+                    self.impurity_fn_ = self._impurity_entropy
 
             self._fit_cart(x, y, sample_weight)
             self.is_fitted_ = True
@@ -3752,7 +3806,7 @@ class DecisionTreeClassifier(BaseClassifier):
         self.n_node_samples.append(node_samples)
         self.weighted_n_node_samples.append(node_weight)
         self.value.append(value)
-        self.impurity.append(self._impurity_fn(value))
+        self.impurity.append(self.impurity_fn_(value))
 
         # split stopping criteria
         if (
@@ -3769,7 +3823,7 @@ class DecisionTreeClassifier(BaseClassifier):
         # select split
         features_all = np.arange(x.shape[1])
         features_chosen = np.random.choice(
-            features_all, replace=False, size=self._max_features
+            features_all, replace=False, size=self.max_features_
         )
         best_split = self.Split()
         for feature in features_chosen:
@@ -3934,7 +3988,7 @@ class DecisionTreeClassifier(BaseClassifier):
             values - value array for each child; shape (2, n_classes)
         """
         samples_per_child = samples.sum(axis=1)
-        impurity_per_child = np.array([self._impurity_fn(value) for value in values])
+        impurity_per_child = np.array([self.impurity_fn_(value) for value in values])
         impurity = (
             samples_per_child * impurity_per_child
         ).sum() / samples_per_child.sum()
