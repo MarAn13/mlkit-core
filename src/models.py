@@ -999,6 +999,8 @@ class DecisionTreeRegressor(BaseRegressor):
         # internally created
         self.impurity_fn_ = None
         self.max_features_ = None
+        self.feature_importances_ = None
+        self.n_features_in_ = None
         self.n_node_samples = None  # samples per class (per node)
         self.weighted_n_node_samples = None
         self.value = None  # node statistic
@@ -1085,6 +1087,8 @@ class DecisionTreeRegressor(BaseRegressor):
         """
         Fit using CART algorithm.
         """
+        n_features = x.shape[1]
+
         # reset params
         self.n_node_samples = []
         self.weighted_n_node_samples = []
@@ -1109,6 +1113,9 @@ class DecisionTreeRegressor(BaseRegressor):
         self.impurity = np.array(self.impurity)
         self.feature = np.array(self.feature)
         self.threshold = np.array(self.threshold)
+
+        self.n_features_in_ = n_features
+        self._compute_feature_importance(n_features)
 
     def _split(
         self,
@@ -1289,6 +1296,46 @@ class DecisionTreeRegressor(BaseRegressor):
             stack.append((child_left, indices[mask_child_l]))
 
         return x_node_id, x_node_path
+
+    def _compute_feature_importance(self, n_features: NonNegativeInt) -> None:
+        importances = np.zeros(n_features, dtype=np.float64)
+
+        total_weight = self.weighted_n_node_samples[0]
+        # iterate over all nodes
+        for node_id, feature in enumerate(self.feature):
+            # skip leaves
+            if feature < 0:
+                continue
+
+            left_child = self.children_left[node_id]
+            right_child = self.children_right[node_id]
+
+            node_weight = self.weighted_n_node_samples[node_id]
+            parent_impurity = self.impurity[node_id]
+
+            left_weight = self.weighted_n_node_samples[left_child]
+            left_impurity = self.impurity[left_child]
+
+            right_weight = self.weighted_n_node_samples[right_child]
+            right_impurity = self.impurity[right_child]
+
+            # reconstruct the node's split impurity
+            split_impurity = (
+                left_weight * left_impurity + right_weight * right_impurity
+            ) / node_weight
+
+            weighted_impurity_decrease = (parent_impurity - split_impurity) * (
+                node_weight / total_weight
+            )
+
+            importances[feature] += weighted_impurity_decrease
+
+        # normalize
+        total_importances = importances.sum()
+        if total_importances > 0.0:
+            importances /= total_importances
+
+        self.feature_importance_ = importances
 
     def _impurity_mse(
         self, y: TargetValues, y_mean: np.floating, sample_weight: Samples1D
@@ -3650,6 +3697,8 @@ class DecisionTreeClassifier(BaseClassifier):
         # internally created
         self.impurity_fn_ = None
         self.max_features_ = None
+        self.feature_importances_ = None
+        self.n_features_in_ = None
         self.classes_ = None
         self.n_classes_ = None
         self.n_node_samples = None  # samples per class (per node)
@@ -3755,6 +3804,8 @@ class DecisionTreeClassifier(BaseClassifier):
         """
         Fit using CART algorithm.
         """
+        n_features = x.shape[1]
+
         # reset params
         self.n_node_samples = []
         self.weighted_n_node_samples = []
@@ -3779,6 +3830,9 @@ class DecisionTreeClassifier(BaseClassifier):
         self.impurity = np.array(self.impurity)
         self.feature = np.array(self.feature)
         self.threshold = np.array(self.threshold)
+
+        self.n_features_in_ = n_features
+        self._compute_feature_importance(n_features)
 
     def _split(
         self,
@@ -3958,6 +4012,46 @@ class DecisionTreeClassifier(BaseClassifier):
             stack.append((child_left, indices[mask_child_l]))
 
         return x_node_id, x_node_path
+
+    def _compute_feature_importance(self, n_features: NonNegativeInt) -> None:
+        importances = np.zeros(n_features, dtype=np.float64)
+
+        total_weight = self.weighted_n_node_samples[0]
+        # iterate over all nodes
+        for node_id, feature in enumerate(self.feature):
+            # skip leaves
+            if feature < 0:
+                continue
+
+            left_child = self.children_left[node_id]
+            right_child = self.children_right[node_id]
+
+            node_weight = self.weighted_n_node_samples[node_id]
+            parent_impurity = self.impurity[node_id]
+
+            left_weight = self.weighted_n_node_samples[left_child]
+            left_impurity = self.impurity[left_child]
+
+            right_weight = self.weighted_n_node_samples[right_child]
+            right_impurity = self.impurity[right_child]
+
+            # reconstruct the node's split impurity
+            split_impurity = (
+                left_weight * left_impurity + right_weight * right_impurity
+            ) / node_weight
+
+            weighted_impurity_decrease = (parent_impurity - split_impurity) * (
+                node_weight / total_weight
+            )
+
+            importances[feature] += weighted_impurity_decrease
+
+        # normalize
+        total_importances = importances.sum()
+        if total_importances > 0.0:
+            importances /= total_importances
+
+        self.feature_importance_ = importances
 
     def _impurity_gini(self, props: Float1D) -> np.floating:
         """
