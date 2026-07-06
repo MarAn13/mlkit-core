@@ -333,6 +333,15 @@ class BaseProjection(BaseModel):
 class DummyRegressor(BaseRegressor):
     """
     Dummy Regressor for baseline modeling.
+
+    Args:
+        strategy: Strategy to use to generate predictions
+            'mean': always predicts the mean of the training set
+            'median': always predicts the median of the training set
+            'quantile': always predicts a specified quantile of the training set, provided with the quantile parameter
+            'constant': always predicts a constant value that is provided by the user
+        constant: The explicit constant as predicted by the 'constant' strategy. This parameter is useful only for the 'constant' strategy.
+        quantile: The quantile to predict using the 'quantile' strategy. A quantile of 0.5 corresponds to the median, while 0.0 to the minimum and 1.0 to the maximum.
     """
 
     def __init__(
@@ -2203,6 +2212,16 @@ class GradientBoostingRegressor(BaseRegressor):
 class DummyClassifier(BaseClassifier):
     """
     Dummy Classifier for baseline modeling.
+
+    Args:
+        strategy: Strategy to use to generate predictions
+            'most_frequent': the predict method always returns the most frequent class label in the observed y argument passed to fit. The predict_proba method returns the matching one-hot encoded vector.
+            'prior': the predict method always returns the most frequent class label in the observed y argument passed to fit (like 'most_frequent'). predict_proba always returns the empirical class distribution of y also known as the empirical class prior distribution.
+            'stratified': the predict_proba method randomly samples one-hot vectors from a multinomial distribution parametrized by the empirical class prior probabilities. The predict method returns the class label which got probability one in the one-hot vector of predict_proba. Each sampled row of both methods is therefore independent and identically distributed.
+            'uniform': generates predictions uniformly at random from the list of unique classes observed in y, i.e. each class has equal probability.
+            'constant': always predicts a constant label that is provided by the user. This is useful for metrics that evaluate a non-majority class.
+        random_state: Controls the randomness to generate the predictions when strategy='stratified' or strategy='uniform'.
+        constant: The explicit constant as predicted by the 'constant' strategy. This parameter is useful only for the 'constant' strategy.
     """
 
     def __init__(
