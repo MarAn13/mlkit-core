@@ -1335,7 +1335,7 @@ class DecisionTreeRegressor(BaseRegressor):
         if total_importances > 0.0:
             importances /= total_importances
 
-        self.feature_importance_ = importances
+        self.feature_importances_ = importances
 
     def _impurity_mse(
         self, y: TargetValues, y_mean: np.floating, sample_weight: Samples1D
@@ -2135,6 +2135,15 @@ class GradientBoostingRegressor(BaseRegressor):
                 self.oob_improvement_ = np.array(self.oob_improvement_)
                 self.oob_score_ = self.oob_improvement_[-1]
 
+            self.feature_importances_ = np.zeros(n_features)
+            if self.estimators_:
+                for weak in self.estimators_:
+                    self.feature_importances_ += weak.feature_importances_
+
+                total_importance = self.feature_importances_.sum()
+                if total_importance > 0.0:
+                    self.feature_importances_ /= total_importance
+
     def _loss_squared_error(self, y: TargetValues, y_pred: TargetValues) -> float:
         return ((y - y_pred) ** 2).mean()
 
@@ -2252,7 +2261,8 @@ class DummyClassifier(BaseClassifier):
         Returns probabilities of shape (n_samples, n_classes)
         """
         proba = self.predict_proba(x)
-        log_proba = np.log(proba)
+        proba_clip = np.clip(proba, 1e-15, 1.0 - 1e-15)
+        log_proba = np.log(proba_clip)
         return log_proba
 
     def fit(
@@ -4051,7 +4061,7 @@ class DecisionTreeClassifier(BaseClassifier):
         if total_importances > 0.0:
             importances /= total_importances
 
-        self.feature_importance_ = importances
+        self.feature_importances_ = importances
 
     def _impurity_gini(self, props: Float1D) -> np.floating:
         """
@@ -4516,6 +4526,476 @@ class AdaBoostClassifier(BaseClassifier):
             self.estimator_weights_[i] = alphas
             pbar.update(1)
         pbar.close()
+
+
+class GradientBoostingClassifier(BaseClassifier):
+    """
+    Gradient Boosting Classifier implementation.
+
+    UI is similar to sklern's. Doesn't support: max_leaf_nodes, ccp_alpha.
+
+    Args:
+        loss: The loss function to be optimized. 'log_loss' refers to binomial and multinomial deviance, the same as used in logistic regression. It is a good choice for classification with probabilistic outputs. For loss 'exponential', gradient boosting recovers the AdaBoost algorithm.
+        learning_rate: Learning rate shrinks the contribution of each tree by learning_rate. There is a trade-off between learning_rate and n_estimators. Values must be in the range [0.0, inf).
+        n_estimators: The number of boosting stages to perform. Gradient boosting is fairly robust to over-fitting so a large number usually results in better performance. Values must be in the range [1, inf).
+        subsample: The fraction of samples to be used for fitting the individual base learners. If smaller than 1.0 this results in Stochastic Gradient Boosting. subsample interacts with the parameter n_estimators. Choosing subsample < 1.0 leads to a reduction of variance and an increase in bias. Values must be in the range (0.0, 1.0].
+        min_samples_split: The minimum number of samples required to split an internal node.
+        min_samples_leaf: The minimum number of samples required to be at a leaf node.
+        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided. Values must be in the range [0.0, 0.5].
+        max_depth: Maximum depth of the individual regressors. The maximum depth limits the number of nodes in the tree. Tune this parameter for best performance; the best value depends on the interaction of the input variables. If None, then nodes are expanded until all leaves are pure or until all leaves contain less than min_samples_split samples.
+        min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. Values must be in the range [0.0, inf).
+        init: An estimator object that is used to compute the initial predictions. init has to provide fit and predict_proba. If 'zero', the initial raw predictions are set to zero. By default, a DummyClassifier predicting the classes priors is used.
+        max_features: The number of features to consider when looking for the best split.
+            If int, values must be in the range [1, inf).
+            If float, values must be in the range (0.0, 1.0] and the features considered at each split will be max(1, int(max_features * n_features_in_)).
+            If 'sqrt', then max_features=sqrt(n_features).
+            If 'log2', then max_features=log2(n_features).
+            If None, then max_features=n_features.
+        alpha: The alpha-quantile of the huber loss function. Only if loss='huber'. Values must be in the range (0.0, 1.0).
+        warm_start: When set to True, reuse the solution of the previous call to fit and add more estimators to the ensemble, otherwise, just erase the previous solution.
+        validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range (0.0, 1.0). Only used if n_iter_no_change is set to an integer.
+        n_iter_no_change: n_iter_no_change is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to None to disable early stopping. If set to a number, it will set aside validation_fraction size of the training data as validation and terminate training when validation score is not improving in all of the previous n_iter_no_change numbers of iterations. Values must be in the range [1, inf).
+        tol: Tolerance for the early stopping. When the loss is not improving by at least tol for n_iter_no_change iterations (if set to a number), the training stops. Values must be in the range [0.0, inf).
+        random_state: controls the randomness of the estimator
+        verbose: verbosity level
+    """
+
+    class _ZeroLogProbaInit:
+        """
+        For init='zero' case.
+        """
+
+        def fit(
+            self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        ):
+            self.classes_ = np.unique(y)
+            self.n_classes_ = len(self.classes_)
+            return self
+
+        def predict_log_proba(self, x: Features) -> Probs2D:
+            return np.zeros((x.shape[0], self.n_classes_), dtype=np.float64)
+
+        def predict_proba(self, x: Features) -> Probs2D:
+            return np.full(
+                (x.shape[0], self.n_classes_), 1.0 / self.n_classes_, dtype=np.float64
+            )
+
+    def __init__(
+        self,
+        loss: Literal["log_loss", "exponential"] = "log_loss",
+        learning_rate: NonNegativeFloat = 0.1,
+        n_estimators: NonNegativeInt = 100,
+        subsample: NonNegativeFloat = 1.0,
+        min_samples_split: NonNegativeInt | NonNegativeFloat = 2,
+        min_samples_leaf: NonNegativeInt | NonNegativeFloat = 1,
+        min_weight_fraction_leaf: NonNegativeFloat = 0.0,
+        max_depth: NonNegativeInt | None = 3,
+        min_impurity_decrease: NonNegativeFloat = 0.0,
+        init: BaseClassifier | Literal["zero"] | None = None,
+        max_features: Literal["sqrt", "log2"]
+        | NonNegativeInt
+        | NonNegativeFloat
+        | None = None,
+        alpha: NonNegativeFloat = 0.9,
+        warm_start: bool = False,
+        validation_fraction: NonNegativeFloat = 0.1,
+        n_iter_no_change: NonNegativeInt | None = None,
+        tol: NonNegativeFloat = 1e-4,
+        random_state: NonNegativeInt | None = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.loss_fn_ = None
+        self.grad_fn_ = None
+        self.gamma_fn_ = None
+        self.n_estimators_ = None
+        self.n_trees_per_iteration_ = None
+        self.feature_importances_ = None
+        self.oob_improvement_ = None
+        self.oob_scores_ = None
+        self.oob_score_ = None
+        self.train_score_ = None
+        self.init_ = None
+        self.estimators_ = None
+        self.n_features_in_ = None
+        self.max_features_ = None
+        self.classes_ = None
+        self.n_classes_ = None
+        self.train_indices_ = None
+        self.val_indices_ = None
+        # ui
+        self.loss = loss
+        self.learning_rate = learning_rate
+        self.n_estimators = n_estimators
+        self.subsample = subsample
+        self.min_samples_split = min_samples_split
+        self.min_samples_leaf = min_samples_leaf
+        self.min_weight_fraction_leaf = min_weight_fraction_leaf
+        self.max_depth = max_depth
+        self.min_impurity_decrease = min_impurity_decrease
+        self.init = init
+        self.max_features = max_features
+        self.alpha = alpha
+        self.warm_start = warm_start
+        self.validation_fraction = validation_fraction
+        self.n_iter_no_change = n_iter_no_change
+        self.tol = tol
+        self.random_state = random_state
+
+    def apply(self, x: Features) -> Int2D:
+        """
+        Return the index of the leaf that each sample is predicted as.
+        Applies to the ensemble of trees.
+
+        Returns:
+            Node ids; shape (n_samples, n_estimators, n_classes)
+        """
+        self._check_is_fitted()
+        n_samples = x.shape[0]
+        x_node_ids = np.zeros(
+            (n_samples, self.n_estimators_, self.n_classes_), dtype=np.int64
+        )
+        for i in range(self.n_estimators_):
+            for c in range(self.n_classes_):
+                x_node_id = self.estimators_[i][c].apply(x)
+                x_node_ids[:, i, c] = x_node_id
+        return x_node_ids
+
+    def decision_function(self, x: Features) -> Float2D:
+        """
+        Returns:
+            Scores of each estimator; shape (n_samples, n_classes)
+        """
+        self._check_is_fitted()
+        return self._decision_function(x)
+
+    def _decision_function(self, x: Features) -> Float2D:
+        scores = self.init_.predict_log_proba(x)
+
+        for i in range(self.n_estimators_):
+            step_pred = np.stack(
+                [tree.predict(x) for tree in self.estimators_[i]], axis=1
+            )
+
+            scores += self.learning_rate * step_pred
+
+        return scores
+
+    def _predict(self, x: Features) -> TargetValues:
+        raw = self._decision_function(x)
+        class_indices = np.argmax(raw, axis=1)
+        return self.classes_[class_indices]
+
+    def _predict_proba(self, x: Features) -> Probs2D:
+        raw = self._decision_function(x)
+        return self._softmax(raw)
+
+    def _predict_log_proba(self, x: Features) -> Probs2D:
+        proba = self._predict_proba(x)
+        proba_clip = np.clip(proba, 1e-15, 1.0 - 1e-15)
+        return np.log(proba_clip)
+
+    def fit(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            if self.random_state is not None:
+                np.random.seed(self.random_state)
+
+            if sample_weight is None:
+                sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
+            match self.loss:
+                case "log_loss":
+                    self.loss_fn_ = self._loss_log_loss
+                    self.grad_fn_ = self._grad_log_loss
+                    self.gamma_fn_ = self._gamma_log_loss
+                case "exponential":
+                    self.loss_fn_ = self._loss_exponential
+                    self.grad_fn_ = self._grad_exponential
+                    self.gamma_fn_ = self._gamma_exponential
+
+            match self.init:
+                case None:
+                    self.init_ = DummyClassifier(
+                        strategy="prior", verbose=VerboseLevel.SILENT
+                    )
+                case "zero":
+                    self.init_ = self._ZeroLogProbaInit()
+                case BaseClassifier():
+                    self.init_ = self.init
+
+            if self.warm_start:
+                if self.n_estimators_ is None:
+                    msg = "The number of currently fitted estimators is zero. Fit the ensemble before running with 'warm_start'."
+                    scope_logger.critical(msg)
+                    raise ValueError(msg)
+                if self.n_estimators_ > self.n_estimators:
+                    msg = "The number of currently fitted estimators exceeds the specified number of estimators."
+                    scope_logger.critical(msg)
+                    raise ValueError(msg)
+
+            self._fit(x, y, sample_weight)
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+        return self
+
+    def _fit(self, x: Features, y: TargetValues, sample_weight: Samples1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            n_samples, n_features = x.shape
+            classes = np.unique(y)
+            n_classes = len(classes)
+            self.classes_ = classes
+            self.n_classes_ = n_classes
+
+            if not self.warm_start:
+                self.estimators_ = []
+                if self.n_iter_no_change is not None:
+                    val_n_samples = int(self.validation_fraction * n_samples)
+                    train_n_samples = n_samples - val_n_samples
+                    indices = np.arange(n_samples)
+                    np.random.shuffle(indices)
+                    self.val_indices_ = indices[:val_n_samples]
+                    self.train_indices_ = indices[val_n_samples:]
+                else:
+                    train_n_samples = n_samples
+                    self.train_indices_ = np.arange(n_samples)
+            else:
+                if self.n_iter_no_change is not None:
+                    train_n_samples = len(self.train_indices_)
+                else:
+                    train_n_samples = n_samples
+
+            train_indices = self.train_indices_
+            val_indices = (
+                self.val_indices_ if self.n_iter_no_change is not None else None
+            )
+
+            if self.warm_start:
+                y_pred = self._predict(x[train_indices])
+                if self.n_iter_no_change is not None:
+                    y_pred_val = self._predict(x[val_indices])
+                    self.oob_scores_ = (
+                        self.oob_scores_.tolist() if self.oob_scores_ else []
+                    )
+                    self.oob_improvement_ = (
+                        self.oob_improvement_.tolist() if self.oob_improvement_ else []
+                    )
+                self.train_score_ = self.train_score_.tolist()
+            else:
+                self.init_.fit(
+                    x[train_indices], y[train_indices], sample_weight[train_indices]
+                )
+                y_pred = self.init_.predict_log_proba(x[train_indices])
+
+                if self.n_iter_no_change is not None:
+                    y_pred_val = self.init_.predict_log_proba(x[val_indices])
+                self.oob_scores_ = []
+                self.oob_improvement_ = []
+                self.n_estimators_ = 0
+                self.train_score_ = []
+
+            if self.n_iter_no_change is not None:
+                best_cost = self.loss_fn_(y[val_indices], y_pred_val)
+            else:
+                best_cost = np.inf
+
+            n_iter_no_change = 0
+
+            pbar = tqdm(
+                desc="Training regressors...",
+                total=self.n_estimators,
+                mininterval=0.5,
+                disable=self.verbose == VerboseLevel.SILENT,
+            )
+
+            start_idx = self.n_estimators_
+            for _ in range(start_idx, self.n_estimators):
+                if self.subsample < 1.0:
+                    cur_n_samples = int(self.subsample * train_n_samples)
+                    positions = np.arange(train_n_samples)
+                    np.random.shuffle(positions)
+
+                    cur_pos = positions[:cur_n_samples]
+                    oob_pos = positions[cur_n_samples:]
+                    cur_indices = train_indices[cur_pos]
+                    oob_indices = train_indices[oob_pos]
+                else:
+                    cur_pos = np.arange(train_n_samples)
+                    cur_indices = train_indices
+                    oob_pos = None
+                    oob_indices = None
+
+                _x, _y, _weight, _y_pred = (
+                    x[cur_indices],
+                    y[cur_indices],
+                    sample_weight[cur_indices],
+                    y_pred[cur_pos],
+                )
+                r = -self.grad_fn_(_y, _y_pred)
+
+                iter_trees = []
+                for c in range(self.n_classes_):
+                    r_c = r[:, c]
+
+                    weak_ = DecisionTreeRegressor(
+                        min_samples_leaf=self.min_samples_leaf,
+                        min_samples_split=self.min_samples_split,
+                        min_weight_fraction_leaf=self.min_weight_fraction_leaf,
+                        max_depth=self.max_depth,
+                        min_impurity_decrease=self.min_impurity_decrease,
+                        max_features=self.max_features,
+                        verbose=VerboseLevel.SILENT,
+                    )
+                    weak_.fit(_x, r_c, sample_weight=_weight)
+                    node_ids = weak_.apply(_x)
+                    unique_ids = np.unique(node_ids)
+
+                    for node_id in unique_ids:
+                        mask = node_ids == node_id
+                        weak_.value[node_id] = self.gamma_fn_(
+                            _y[mask], _y_pred[mask], _weight[mask], c
+                        )
+
+                    iter_trees.append(weak_)
+
+                # OOB
+                if oob_pos is not None:
+                    cost_oob_before = self.loss_fn_(y[oob_indices], y_pred[oob_pos])
+                    weak_oob_pred = np.stack(
+                        [tree.predict(x[oob_indices]) for tree in iter_trees], axis=1
+                    )
+                    cost_oob_after = self.loss_fn_(
+                        y[oob_indices],
+                        y_pred[oob_pos] + self.learning_rate * weak_oob_pred,
+                    )
+
+                    self.oob_scores_.append(cost_oob_after)
+                    self.oob_improvement_.append(cost_oob_before - cost_oob_after)
+
+                weak_train_pred = np.stack(
+                    [tree.predict(x[train_indices]) for tree in iter_trees], axis=1
+                )
+                y_pred += self.learning_rate * weak_train_pred
+
+                self.estimators_.append(iter_trees)
+                self.n_estimators_ += 1
+                pbar.update(1)
+
+                self.train_score_.append(self.loss_fn_(y[train_indices], y_pred))
+
+                # stopping criterion
+                if self.n_iter_no_change is not None:
+                    weak_val_pred = np.stack(
+                        [tree.predict(x[val_indices]) for tree in iter_trees], axis=1
+                    )
+                    y_pred_val += self.learning_rate * weak_val_pred
+                    cost = self.loss_fn_(y[val_indices], y_pred_val)
+
+                    if best_cost - cost > self.tol:
+                        best_cost = cost
+                        n_iter_no_change = 0
+                    else:
+                        n_iter_no_change += 1
+
+                    if n_iter_no_change == self.n_iter_no_change:
+                        msg = f"Stopping criterion reached. Loss failed to improve for {self.n_iter_no_change} iterations. Stopping the training..."
+                        scope_logger.warning(msg)
+                        break
+
+            pbar.close()
+
+            self.n_features_in_ = n_features
+            if self.estimators_:
+                self.max_features_ = self.estimators_[-1][0].max_features_
+
+            self.train_score_ = np.array(self.train_score_)
+            if self.subsample < 1.0:
+                self.oob_scores_ = np.array(self.oob_scores_)
+                self.oob_improvement_ = np.array(self.oob_improvement_)
+                self.oob_score_ = self.oob_improvement_[-1]
+
+            self.feature_importances_ = np.zeros(n_features)
+            if self.estimators_:
+                for iter_trees in self.estimators_:
+                    for weak in iter_trees:
+                        self.feature_importances_ += weak.feature_importances_
+
+                total_importance = self.feature_importances_.sum()
+                if total_importance > 0.0:
+                    self.feature_importances_ /= total_importance
+
+    def _loss_log_loss(self, y: TargetValues, y_pred: Float2D) -> float:
+        n_samples = len(y)
+        proba = self._softmax(y_pred)
+        proba_clip = np.clip(proba[np.arange(n_samples), y], 1e-15, 1.0 - 1e-15)
+        return -np.log(proba_clip).mean()
+
+    def _loss_exponential(self, y: TargetValues, y_pred: Float2D) -> float:
+        n_samples = len(y)
+        y_one_hot = np.full_like(y_pred, fill_value=-1.0 / (self.n_classes_ - 1))
+        y_one_hot[np.arange(n_samples), y] = 1.0
+        return np.mean(
+            np.exp(-1.0 / self.n_classes_ * np.sum(y_one_hot * y_pred, axis=1))
+        )
+
+    def _grad_log_loss(self, y: TargetValues, y_pred: Float2D) -> Gradient2D:
+        n_samples = len(y)
+        proba = self._softmax(y_pred)
+        y_one_hot = np.zeros_like(y_pred)
+        y_one_hot[np.arange(n_samples), y] = 1.0
+        return proba - y_one_hot
+
+    def _grad_exponential(self, y: TargetValues, y_pred: Float2D) -> Gradient2D:
+        n_samples = len(y)
+        y_one_hot = np.full_like(y_pred, fill_value=-1.0 / (self.n_classes_ - 1))
+        y_one_hot[np.arange(n_samples), y] = 1.0
+
+        weights = np.exp(
+            -1.0 / self.n_classes_ * np.sum(y_one_hot * y_pred, axis=1, keepdims=True)
+        )
+        return -1.0 / self.n_classes_ * y_one_hot * weights
+
+    def _gamma_log_loss(
+        self, y: TargetValues, y_pred: Float2D, w: Samples1D, c: NonNegativeInt
+    ) -> float:
+        proba = self._softmax(y_pred)
+        p_c = proba[:, c]
+        y_c = (y == c).astype(np.float64)
+        numerator = np.sum(w * (y_c - p_c))
+        denominator = np.sum(w * p_c * (1.0 - p_c))
+        if denominator < 1e-10:
+            return 0.0
+
+        return numerator / denominator
+
+    def _gamma_exponential(
+        self, y: TargetValues, y_pred: Float2D, w: Samples1D, c: NonNegativeInt
+    ) -> float:
+        y_one_hot = (y == c).astype(np.float64) * self.n_classes_ - 1.0
+        margin = np.sum(y_pred, axis=1)
+        w_exp = w * np.exp(-margin)
+
+        numerator = np.sum(w_exp * (y_one_hot == 1.0))
+        denominator = np.sum(w_exp * (y_one_hot == -1.0))
+
+        if denominator < 1e-10:
+            return 0.0
+
+        return (self.n_classes_ - 1) / self.n_classes_ * np.log(numerator / denominator)
+
+    def _softmax(self, z: Float2D) -> Probs2D:
+        """
+        Numerically stable softmax function to prevent overflow.
+        """
+        exp_z = np.exp(z - np.max(z, axis=1, keepdims=True))
+        proba = exp_z / exp_z.sum(axis=1, keepdims=True)
+        return proba
 
 
 class CalibratedClassifier(BaseClassifier):
