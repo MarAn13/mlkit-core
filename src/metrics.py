@@ -625,6 +625,15 @@ def geodesic_silhouette_score(x: Features, labels: ClusterLabels) -> float:
         for target_node, dist in distance_dict.items():
             geodesic_distance[i, target_node] = dist
 
+    # handle graph disconnection (disconnected components)
+    # replace inf distances with a penalty value to formally separate isolated clusters
+    finite_distances = geodesic_distance[np.isfinite(geodesic_distance)]
+    if finite_distances.size > 0:
+        max_finite_dist = np.max(finite_distances)
+        geodesic_distance[np.isinf(geodesic_distance)] = max_finite_dist * 2.0
+    else:
+        return 0.0
+
     return silhouette_score(geodesic_distance, labels, metric="precomputed")
 
 
@@ -639,8 +648,17 @@ def _get_clustering_metrics(
         ari = adjusted_rand_index(labels_true, labels_pred)
         mi = mutual_information(labels_true, labels_pred)
         ami = adjusted_mutual_information(labels_true, labels_pred)
-    s_score = silhouette_score(x, labels_pred)
-    geodesic_score = geodesic_silhouette_score(x, labels_pred)
+
+    # filter noise points (without a cluster)
+    valid_mask = labels_pred != -1
+    if len(np.unique(labels_pred[valid_mask])) > 1:
+        x_valid = x[valid_mask]
+        labels_pred_valid = labels_pred[valid_mask]
+        s_score = silhouette_score(x_valid, labels_pred_valid)
+        geodesic_score = geodesic_silhouette_score(x_valid, labels_pred_valid)
+    else:
+        s_score = 0.0
+        geodesic_score = 0.0
     return ri, ari, mi, ami, s_score, geodesic_score
 
 
