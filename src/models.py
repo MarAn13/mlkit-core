@@ -36,6 +36,7 @@ from helpers import (
 )
 
 from collections.abc import Callable
+from collections import deque
 
 import copy
 
@@ -256,22 +257,20 @@ class BaseClusterer(BaseModel):
     def __init__(self, verbose: VerboseLevel) -> None:
         super().__init__(verbose)
 
-    def fit(self, x: Features, y: ClusterLabels | None = None) -> Self:
-        self._fit(x, y)
+    def fit(
+        self,
+        x: Features,
+        y: None = None,
+        sample_weight: Samples1D | None = None,
+    ) -> Self:
+        self._fit(x, y, sample_weight)
         return self
 
-    def fit_transform(
-        self, x: Features, y: ClusterLabels | None = None
-    ) -> ClusterLabels | Probs2D:
-        self.fit(x, y)
-        return self._transform(x)
-
-    def transform(self, x: Features) -> Float2D:
-        self._check_is_fitted()
-        return self._transform(x)
-
-    def _transform(self, x: Features) -> Float2D:
-        raise NotImplementedError()
+    def fit_predict(
+        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
+    ) -> ClusterLabels:
+        self.fit(x, y, sample_weight)
+        return self._predict(x)
 
     def _score(self, x: Features, y: ClusterLabels | None = None) -> float:
         """
@@ -5080,7 +5079,7 @@ class CalibratedClassifier(BaseClassifier):
 
 
 # ====================================================
-# CLUSTERING / DIMENSIONALITY REDUCTION
+# CLUSTERING
 # ====================================================
 
 
@@ -5135,6 +5134,10 @@ class KMeans(BaseClusterer):
         self.tol = tol
         self.random_state = random_state
 
+    def predict(self, x: Features) -> ClusterLabels:
+        self._check_is_fitted()
+        return self._predict(x)
+
     def _predict(self, x: Features) -> ClusterLabels:
         """
         Returns:
@@ -5143,6 +5146,10 @@ class KMeans(BaseClusterer):
         distance = self._get_euclidean_distance(x, self.cluster_centers_)
         labels = np.argmin(distance, axis=1)
         return labels
+
+    def transform(self, x: Features) -> Float2D:
+        self._check_is_fitted()
+        return self._transform(x)
 
     def _transform(self, x: Features) -> Float2D:
         """
@@ -5163,6 +5170,12 @@ class KMeans(BaseClusterer):
         """
         distance = np.linalg.norm(x[:, np.newaxis, :] - c[np.newaxis, :, :], axis=2)
         return distance
+
+    def fit_transform(
+        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
+    ) -> Float2D:
+        self.fit(x, y, sample_weight)
+        return self._transform(x)
 
     def fit(
         self, x: Features, y: None = None, sample_weight: Samples1D | None = None
@@ -5445,7 +5458,10 @@ class GaussianMixture(BaseClusterer):
             means = self.means_init
         elif self.init_params in ["kmeans", "k-means++"]:
             kmeans = KMeans(
-                self.n_components, init="k-means++", random_state=self.random_state
+                self.n_components,
+                init="k-means++",
+                random_state=self.random_state,
+                verbose=VerboseLevel.SILENT,
             )
 
             means = None
@@ -5512,11 +5528,19 @@ class GaussianMixture(BaseClusterer):
 
         return means, weights, covariances, precisions, precisions_cholesky
 
+    def predict(self, x: Features) -> ClusterLabels:
+        self._check_is_fitted()
+        return self._predict(x)
+
     def _predict(self, x: Features) -> ClusterLabels:
         log_joint = self._predict_joint_log_proba(x)
         preds = log_joint.argmax(axis=1)
 
         return preds
+
+    def predict_proba(self, x: Features) -> Probs2D:
+        self._check_is_fitted()
+        return self._predict_proba(x)
 
     def _predict_proba(self, x: Features) -> Probs2D:
         """
@@ -5561,6 +5585,10 @@ class GaussianMixture(BaseClusterer):
                 )
 
         return x, labels
+
+    def fit_predict(self, x: Features, y: None = None) -> Self:
+        self.fit(x, y)
+        self._predict(x)
 
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -5717,6 +5745,185 @@ class GaussianMixture(BaseClusterer):
             norm_const = -0.5 * n_features * np.log(2 * np.pi) + 0.5 * log_det
             log_gaussians[k] = norm_const - 0.5 * mhd
         return log_gaussians.T
+
+
+class DBSCAN(BaseClusterer):
+    """
+    Density-Based Spatial Clustering of Applications with Noise (DBSCAN) implementation.
+    Adheres to sklearn API (doesn't support 'algorithm', 'leaf_size', 'n_jobs')
+
+    Args:
+        eps: The maximum distance between two samples for one to be considered as in the neighborhood of the other. Smaller values generally lead to more clusters.
+        min_samples: The number of samples (or total weight) in a neighborhood for a point to be considered as a core point. This includes the point itself. If min_samples is set to a higher value, DBSCAN will find denser clusters, whereas if it is set to a lower value, the found clusters will be more sparse.
+        metric: The metric to use when calculating distance between instances in a feature array. If metric is 'precomputed', X is assumed to be a distance matrix and must be square.
+        metric_params: Additional keyword arguments for the metric function.
+        algorithm: ...
+        leaf_size: ...
+        p: The power of the Minkowski metric to be used to calculate distance between points. If None, then p=2 (equivalent to the Euclidean distance).
+        verbose: verbosity level
+    """
+
+    def __init__(
+        self,
+        eps: NonNegativeFloat = 0.5,
+        min_samples: PositiveInt = 5,
+        metric: Literal["manhattan", "euclidean", "minkowski"] | Callable = "euclidean",
+        metric_params: dict | None = None,
+        p: PositiveFloat = None,
+        verbose: VerboseLevel = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose)
+        # internally created
+        self.metric_fn_ = None
+        self.core_sample_indices_ = None
+        self.components_ = None
+        self.labels_ = None
+        self.n_features_in_ = None
+        self.p_ = None
+        # ui
+        self.eps = eps
+        self.min_samples = min_samples
+        self.metric = metric
+        self.metric_params = metric_params
+        self.p = p
+
+    def fit_predict(
+        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
+    ) -> ClusterLabels:
+        self.fit(x, y, sample_weight)
+        return self.labels_
+
+    def fit(
+        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
+    ) -> Self:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            n_samples, n_features = x.shape
+
+            if sample_weight is None:
+                sample_weight = np.ones(n_samples, dtype=np.float64)
+
+            match self.metric:
+                case "manhattan":
+                    self.metric_fn_ = self._manhattan
+                case "euclidean":
+                    self.metric_fn_ = self._euclidean
+                case "minkowski":
+                    self.metric_fn_ = self._minkowski
+                case Callable():
+                    self.metric_fn_ = self.metric
+
+            if self.p is None:
+                self.p_ = 2.0
+            else:
+                self.p_ = self.p
+
+            self._fit(x, y, sample_weight)
+
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+
+            return self
+
+    def _fit(self, x: Features, y: None, sample_weight: Samples1D) -> None:
+        n_samples, n_features = x.shape
+
+        if self.metric == "precomputed":
+            distance = x.copy()
+        else:
+            distance = self.metric_fn_(x, x, self.metric_params)
+
+        self.core_sample_indices_ = []
+        self.labels_ = np.full(n_samples, fill_value=-1)  # init all as noise
+        cur_cluster = 0
+
+        pbar = tqdm(
+            desc="Running DBSCAN...",
+            total=n_samples,
+            mininterval=0.5,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+
+        visited = np.zeros(n_samples, dtype=bool)
+        for i in range(n_samples):
+            if visited[i]:
+                continue
+
+            visited[i] = True
+            pbar.update(1)
+
+            neighbor_mask = distance[i] < self.eps
+            if sample_weight[neighbor_mask].sum() < self.min_samples:
+                continue
+
+            self.core_sample_indices_.append(i)
+            self.labels_[i] = cur_cluster
+
+            # check neighboring points
+            eval_queue = deque(np.flatnonzero(neighbor_mask))
+            while eval_queue:
+                point_idx = eval_queue.popleft()
+
+                if not visited[point_idx]:
+                    visited[point_idx] = True
+                    pbar.update(1)
+
+                    sub_neighbor_mask = distance[point_idx] < self.eps
+                    if sample_weight[sub_neighbor_mask].sum() >= self.min_samples:
+                        self.core_sample_indices_.append(point_idx)
+
+                        for neighbor_idx in np.flatnonzero(sub_neighbor_mask):
+                            if not visited[neighbor_idx]:
+                                eval_queue.append(neighbor_idx)
+
+                # assign cluster only if the point was noisy
+                if self.labels_[point_idx] == -1:
+                    self.labels_[point_idx] = cur_cluster
+
+            cur_cluster += 1
+
+        pbar.close()
+
+        self.core_sample_indices_ = np.array(
+            sorted(self.core_sample_indices_), dtype=np.int64
+        )
+        if self.core_sample_indices_.size > 0:
+            self.components_ = x[self.core_sample_indices_]
+        else:
+            self.components = np.array([])
+
+        self.n_features_in_ = n_features
+
+    def _manhattan(self, x1: Float2D, x2: Float2D, **kwargs: dict) -> Samples2D:
+        return np.sum(np.abs(x1[:, np.newaxis, :] - x2[np.newaxis, :, :]), axis=2)
+
+    def _euclidean(
+        self, x1: Float2D, x2: Float2D, get_squared=False, **kwargs: dict
+    ) -> Samples2D:
+        """
+        ||x1 - x2||^2 = ||x1||^2 + ||x2||^2 - 2 * x1 * x2.T
+        Then take a root to get the Euclidean (if get_squared=False).
+        """
+        sum_x1 = np.sum(x1**2, axis=1, keepdims=True)
+        sum_x2 = np.sum(x2**2, axis=1)
+        dist_sq = sum_x1 + sum_x2 - 2 * x1 @ x2.T
+
+        if not get_squared:
+            dist = np.sqrt(np.clip(dist_sq, 0.0, None))
+        else:
+            dist = np.clip(dist_sq, 0.0, None)
+
+        return dist
+
+    def _minkowski(self, x1: Float2D, x2: Float2D, **kwargs) -> Samples2D:
+        delta = np.abs(x1[:, np.newaxis, :] - x2[np.newaxis, :, :])
+        return np.sum(delta**self.p_, axis=2) ** (1.0 / self.p_)
+
+
+# ====================================================
+# DIMENSIONALITY REDUCTION
+# ====================================================
 
 
 class FactorAnalysis(BaseProjection):
