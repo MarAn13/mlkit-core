@@ -39,3 +39,7 @@ type NonNegativeInt = Annotated[int, "Value must be >= 0"]
 type NonNegativeFloat = Annotated[float, "Value must be >= 0.0"]
 type PositiveInt = Annotated[int, "Value must be > 0"]
 type PositiveFloat = Annotated[float, "Value must be > 0.0"]
+
+type MetricType = (
+    Literal["manhattan", "euclidean", "minkowski", "precomputed"] | Callable
+)

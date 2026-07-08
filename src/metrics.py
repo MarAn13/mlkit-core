@@ -11,12 +11,15 @@ from typing_utils import (
     PositiveInt,
     NonNegativeFloat,
     PositiveFloat,
+    MetricType,
 )
 from helpers import zero_divide
 import numpy as np
 from numpy import typing as npt
 import pandas as pd
 import math
+
+from scipy.stats import spearmanr
 
 from helpers import dijkstra
 
@@ -507,7 +510,7 @@ def adjusted_mutual_information(
 def silhouette_score(
     x: Features | Samples2D,
     labels: ClusterLabels,
-    metric: Literal["euclidean", "manhattan", "precomputed"] = "euclidean",
+    metric: MetricType = "euclidean",
 ) -> float:
     """
     Compute the silhouette score over all points (mean).
@@ -526,66 +529,50 @@ def silhouette_score(
     Returns:
         The mean silhouette coefficient of all samples
     """
-
-    def _dist(
-        p1: np.ndarray, p2: np.ndarray, metric: Literal["euclidean", "manhattan"]
-    ):
-        distance = np.inf
-        match metric:
-            case "euclidean":
-                distance = np.linalg.norm(p1 - p2, axis=1)
-            case "manhattan":
-                distance = np.linalg.norm(p1 - p2, ord=1, axis=1)
-
-        return distance
-
     n_samples = len(labels)
+    if n_samples <= 1:
+        return 0.0
+
+    distance = pairwise_distances(x, metric=metric)
+
     clusters, cluster_idx = np.unique(labels, return_inverse=True)
     n_clusters = len(clusters)
 
-    s = np.zeros(n_samples, dtype=np.float64)
+    # all points in one cluster
+    if n_clusters <= 1:
+        return 0.0
+
     indices = np.arange(n_samples)
     clusters_indices = [indices[cluster_idx == i] for i in range(n_clusters)]
+    cluster_sizes = np.array([len(c_idx) for c_idx in clusters_indices])
+    s = np.zeros(n_samples, dtype=np.float64)
+
     for i in range(n_samples):
-        _cluster_idx = cluster_idx[i]
-        _cluster_indices = clusters_indices[_cluster_idx]
+        curr_cluster = cluster_idx[i]
+        curr_cluster_size = cluster_sizes[curr_cluster]
 
-        if metric == "precomputed":
-            distance = x[i]
-        else:
-            distance = _dist(x[i][np.newaxis, :], x, metric=metric)
-
-        # intra-cluster
-        if len(_cluster_indices) > 1:
-            _mask = np.zeros(n_samples, dtype=bool)
-            _mask[_cluster_indices] = True
-            _mask[i] = False
-            a = distance[_mask].sum() / (len(_cluster_indices) - 1)
-        else:
-            a = 0.0
-
-        # nearest-cluster
-        b = np.inf
-        for k in range(n_clusters):
-            if k == _cluster_idx:
-                continue
-            __cluster_indices = clusters_indices[k]
-
-            if len(__cluster_indices) == 0:
-                continue
-            b = min(b, distance[__cluster_indices].sum() / len(__cluster_indices))
-
-        if (
-            len(_cluster_indices) > 1
-            and np.isfinite(a)
-            and np.isfinite(b)
-            and max(a, b) > 0
-        ):
-            s[i] = (b - a) / max(a, b)
-        else:
+        # single point inside cluster
+        if curr_cluster_size <= 1:
             s[i] = 0.0
+            continue
 
-    return s.mean()
+        distance_i = distance[i]
+        a_i = np.sum(distance_i[clusters_indices[curr_cluster]]) / (
+            curr_cluster_size - 1
+        )
+
+        b_i = np.inf
+        for c in range(n_clusters):
+            if c == curr_cluster:
+                continue
+
+            mean_dist_to_c = np.sum(distance_i[clusters_indices[c]]) / cluster_sizes[c]
+            if mean_dist_to_c < b_i:
+                b_i = mean_dist_to_c
+
+        s[i] = (b_i - a_i) / max(a_i, b_i)
+
+    return float(np.mean(s))
 
 
 def geodesic_silhouette_score(x: Features, labels: ClusterLabels) -> float:
@@ -706,8 +693,7 @@ def trustworthiness(
     x: Features,
     x_emb: ProjectedFeatures,
     n_neighbors: PositiveInt = 5,
-    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
-    | Callable = "euclidean",
+    metric: MetricType = "euclidean",
 ) -> NonNegativeFloat:
     """
     Indicate to what extent the local structure is retained.
@@ -750,8 +736,7 @@ def continuity(
     x: Features,
     x_emb: ProjectedFeatures,
     n_neighbors: PositiveInt = 5,
-    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
-    | Callable = "euclidean",
+    metric: MetricType = "euclidean",
 ) -> NonNegativeFloat:
     """
     Measures how well original high-dimensional neighbors are retained in the
@@ -797,8 +782,7 @@ def continuity(
 def stress(
     x: Features,
     x_emb: ProjectedFeatures,
-    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
-    | Callable = "euclidean",
+    metric: MetricType = "euclidean",
     scale: bool = True,
 ) -> NonNegativeFloat:
     """
@@ -846,32 +830,57 @@ def stress(
     return np.sqrt(numerator / denominator)
 
 
+def shepard_correlation(
+    x: Features,
+    x_emb: ProjectedFeatures,
+    metric: MetricType = "euclidean",
+) -> float:
+    """
+    Calculates the Spearman rank correlation between pairwise distances (Shepard correlation).
+    The correlation is within [-1, 1], where 1 means perfect monotonic preservation.
+
+    Args:
+        x: features; shape (n_samples, n_features)
+        x_emb: projected features; shape (n_samples, n_components)
+        metric: the distance metric to apply to the original space
+    """
+    d_high = pairwise_distances(x, metric=metric)
+    d_low = pairwise_distances(x_emb, metric="euclidean")
+
+    mask = np.triu(np.ones_like(d_high, dtype=bool), k=1)
+    corr, _ = spearmanr(d_high[mask], d_low[mask])
+
+    return float(corr)
+
+
 def _get_projection_metrics(
     x1: Features,
     x2: ProjectedFeatures,
-    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
-    | Callable = "euclidean",
-) -> tuple[float, float, float]:
+    metric: MetricType = "euclidean",
+) -> tuple[float, float, float, float]:
     return (
         trustworthiness(x1, x2, metric=metric),
         continuity(x1, x2, metric=metric),
         stress(x1, x2, metric=metric),
+        shepard_correlation(x1, x2, metric=metric),
     )
 
 
 def projection_report(
     x1: Features,
     x2: ProjectedFeatures,
-    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
-    | Callable = "euclidean",
+    metric: MetricType = "euclidean",
     return_dataframe: bool = False,
 ) -> pd.DataFrame | str:
-    _trustworthiness, _continuity, _stress = _get_projection_metrics(x1, x2, metric)
+    _trustworthiness, _continuity, _stress, _shep_corr = _get_projection_metrics(
+        x1, x2, metric
+    )
 
     metrics = {
         "Trustworthiness": _trustworthiness,
         "Continuity": _continuity,
         "Stress": _stress,
+        "Shepard Correlation": _shep_corr,
     }
     if return_dataframe:
         return pd.DataFrame.from_dict(metrics, orient="index", columns=["Value"])
@@ -892,8 +901,7 @@ def projection_report(
 def pairwise_distances(
     x: Features,
     y: Features | None = None,
-    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
-    | Callable = "euclidean",
+    metric: MetricType = "euclidean",
     p: PositiveFloat | None = None,
 ):
     """
