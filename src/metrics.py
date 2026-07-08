@@ -1,12 +1,16 @@
-from typing import Literal
+from typing import Literal, Callable
 from typing_utils import (
     Int2D,
     Features,
+    ProjectedFeatures,
     Samples2D,
     TargetLabels,
     TargetValues,
     ClusterLabels,
     NonNegativeInt,
+    PositiveInt,
+    NonNegativeFloat,
+    PositiveFloat,
 )
 from helpers import zero_divide
 import numpy as np
@@ -15,6 +19,8 @@ import pandas as pd
 import math
 
 from helpers import dijkstra
+
+from numba import njit, prange
 
 import logging
 
@@ -689,3 +695,273 @@ def clustering_report(
     for metric_name, metric_val in metrics.items():
         report += f"{metric_name:>{fmt_name}}:{metric_val:>{fmt_val}.{fmt_prec}f}\n"
     return report
+
+
+# =============================================================
+# DIMENSIONALITY REDUCTION METRICS
+# =============================================================
+
+
+def trustworthiness(
+    x: Features,
+    x_emb: ProjectedFeatures,
+    n_neighbors: PositiveInt = 5,
+    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
+    | Callable = "euclidean",
+) -> NonNegativeFloat:
+    """
+    Indicate to what extent the local structure is retained.
+    The trustworthiness is within [0, 1].
+
+    Source: https://scikit-learn.org/stable/modules/generated/sklearn.manifold.trustworthiness.html
+
+    Args:
+        x: features; shape (n_samples, n_features)
+        x_emb: projected features; shape (n_samples, n_components)
+        n_neighbors: nearest neighbors
+        metric: the distance metric to apply
+    """
+    n_samples = x.shape[0]
+
+    distance = pairwise_distances(x, metric=metric)
+    np.fill_diagonal(distance, np.inf)
+    distance_emb = pairwise_distances(x_emb, metric=metric)
+    np.fill_diagonal(distance_emb, np.inf)
+
+    penalty = 0.0
+    for i in range(n_samples):
+        neighbor_emb_indices = np.argpartition(distance_emb[i], n_neighbors)[
+            :n_neighbors
+        ]
+        rank = np.argsort(np.argsort(distance[i])) + 1
+
+        for j in neighbor_emb_indices:
+            penalty += max(0, rank[j] - n_neighbors)
+
+    return float(
+        1.0
+        - 2.0
+        / (n_samples * n_neighbors * (2 * n_samples - 3 * n_neighbors - 1))
+        * penalty
+    )
+
+
+def continuity(
+    x: Features,
+    x_emb: ProjectedFeatures,
+    n_neighbors: PositiveInt = 5,
+    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
+    | Callable = "euclidean",
+) -> NonNegativeFloat:
+    """
+    Measures how well original high-dimensional neighbors are retained in the
+    low-dimensional space, penalizing instances where true neighbors are separated.
+    The continuity is within [0, 1].
+
+    Source: https://pmc.ncbi.nlm.nih.gov/articles/PMC7887408/#sec3
+
+    Args:
+        x: features; shape (n_samples, n_features)
+        x_emb: projected features; shape (n_samples, n_components)
+        n_neighbors: nearest neighbors
+        metric: the distance metric to apply
+    """
+    n_samples = x.shape[0]
+
+    distance = pairwise_distances(x, metric=metric)
+    distance_emb = pairwise_distances(x_emb, metric=metric)
+
+    penalty = 0.0
+    for i in range(n_samples):
+        neighbor_indices = np.argpartition(distance[i], n_neighbors + 1)[
+            : n_neighbors + 1
+        ]
+        neighbor_indices = neighbor_indices[neighbor_indices != i]
+        i_emb_sort_indices = np.argsort(distance_emb[i])
+        neighbor_emb_indices = i_emb_sort_indices[1 : n_neighbors + 1]
+        rank_emb = np.argsort(i_emb_sort_indices) + 1
+
+        lost_neighbor_mask = ~np.isin(neighbor_indices, neighbor_emb_indices)
+
+        for j in neighbor_indices[lost_neighbor_mask]:
+            penalty += rank_emb[j] - n_neighbors
+
+    return float(
+        1.0
+        - 2.0
+        / (n_samples * n_neighbors * (2 * n_samples - 3 * n_neighbors - 1))
+        * penalty
+    )
+
+
+def stress(
+    x: Features,
+    x_emb: ProjectedFeatures,
+    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
+    | Callable = "euclidean",
+    scale: bool = True,
+) -> NonNegativeFloat:
+    """
+    Kruskal's Stress-1 metric with optional scale normalization.
+
+    Stress measures how well pairwise distances between objects are preserved
+    after compressing high-dimensional data into a lower-dimensional space.
+
+    Source: https://www.fon.hum.uva.nl/praat/manual/Dissimilarity__To_Configuration__kruskal____.html
+
+    Interpretation of results (when scale=True):
+        - 0.00: Perfect fit
+        - < 0.05: Excellent layout quality
+        - 0.05 - 0.10: Good layout quality
+        - > 0.20: Poor/misleading layout quality
+
+    Args:
+        x: features; shape (n_samples, n_features)
+        x_emb: projected features; shape (n_samples, n_components)
+        metric: the distance metric to apply
+        scale: whether to apply scaling or not
+    """
+    distance = pairwise_distances(x, metric=metric)
+    distance_emb = pairwise_distances(x_emb, metric=metric)
+
+    mask_factor = np.triu(np.ones_like(distance, dtype=bool), k=1)
+    d_high = distance[mask_factor]
+    d_low = distance_emb[mask_factor]
+
+    # calculate the optimal scaling factor
+    if scale:
+        denominator_c = np.sum(d_low**2)
+        if denominator_c == 0.0:
+            return 0.0
+
+        c = np.sum(d_high * d_low) / denominator_c
+        d_low = c * d_low
+
+    numerator = np.sum((d_high - d_low) ** 2)
+    denominator = np.sum(d_high**2)
+
+    if denominator == 0.0:
+        return 0.0
+
+    return np.sqrt(numerator / denominator)
+
+
+def _get_projection_metrics(
+    x1: Features,
+    x2: ProjectedFeatures,
+    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
+    | Callable = "euclidean",
+) -> tuple[float, float, float]:
+    return (
+        trustworthiness(x1, x2, metric=metric),
+        continuity(x1, x2, metric=metric),
+        stress(x1, x2, metric=metric),
+    )
+
+
+def projection_report(
+    x1: Features,
+    x2: ProjectedFeatures,
+    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
+    | Callable = "euclidean",
+    return_dataframe: bool = False,
+) -> pd.DataFrame | str:
+    _trustworthiness, _continuity, _stress = _get_projection_metrics(x1, x2, metric)
+
+    metrics = {
+        "Trustworthiness": _trustworthiness,
+        "Continuity": _continuity,
+        "Stress": _stress,
+    }
+    if return_dataframe:
+        return pd.DataFrame.from_dict(metrics, orient="index", columns=["Value"])
+
+    fmt_name = max([len(m_name) for m_name in metrics.keys()])
+    fmt_val, fmt_prec = 8, 4
+    report = ""
+    for metric_name, metric_val in metrics.items():
+        report += f"{metric_name:>{fmt_name}}:{metric_val:>{fmt_val}.{fmt_prec}f}\n"
+    return report
+
+
+# =================================================================
+# OTHER
+# =================================================================
+
+
+def pairwise_distances(
+    x: Features,
+    y: Features | None = None,
+    metric: Literal["manhattan", "euclidean", "minkowski", "precomputed"]
+    | Callable = "euclidean",
+    p: PositiveFloat | None = None,
+):
+    """
+    Compute the distance matrix from a feature array x and optional y.
+    This function takes one or two feature arrays or a distance matrix, and returns a distance matrix.
+
+    For more info: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.pairwise_distances.html
+
+    Args:
+        x: features; shape (n_samples_x, n_features)
+        y: features; shape (n_samples_y, n_features)
+        metric: distance metric
+        p: power parameter for Minkowski metric
+
+    Returns:
+        Distance matrix; shape (n_samples_x, n_samples_x) or (n_samples_x, n_samples_y)
+    """
+    if callable(metric):
+        return metric(x, x if y is None else y)
+
+    match metric:
+        case "manhattan":
+            _p = 1.0
+        case "euclidean":
+            _p = 2.0
+        case "minkowski":
+            _p = float(p) if p is not None else 2.0
+        case "precomputed":
+            return x.copy()
+
+    if y is None:
+        return _pairwise_distances_symmetric(x, _p)
+    else:
+        return _pairwise_distances_general(x, y, _p)
+
+
+@njit(parallel=True, fastmath=True)
+def _pairwise_distances_symmetric(x, p):
+    n_samples = len(x)
+    distance = np.zeros((n_samples, n_samples))
+
+    for i in prange(n_samples):
+        for j in range(i + 1, n_samples):
+            dist = _minkowski_dist(x[i], x[j], p)
+            distance[i][j] = dist
+            # symmetric matrix
+            distance[j][i] = dist
+
+    return distance
+
+
+@njit(parallel=True, fastmath=True)
+def _pairwise_distances_general(x, y, p):
+    n_samples_x, n_samples_y = len(x), len(y)
+    distance = np.zeros((n_samples_x, n_samples_y))
+
+    for i in prange(n_samples_x):
+        for j in range(n_samples_y):
+            dist = _minkowski_dist(x[i], y[j], p)
+            distance[i][j] = dist
+
+    return distance
+
+
+@njit(fastmath=True)
+def _minkowski_dist(v1, v2, p):
+    n_features = len(v1)
+    dist = 0.0
+    for k in range(n_features):
+        dist += abs(v1[k] - v2[k]) ** p
+    return dist ** (1.0 / p)
