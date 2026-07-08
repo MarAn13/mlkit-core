@@ -5811,7 +5811,7 @@ class DBSCAN(BaseClusterer):
                     self.metric_fn_ = self._euclidean
                 case "minkowski":
                     self.metric_fn_ = self._minkowski
-                case Callable():
+                case _ if callable(self.metric):
                     self.metric_fn_ = self.metric
 
             if self.p is None:
@@ -6702,7 +6702,7 @@ class FastICA(BaseProjection):
                     self.whitening_ = EVec_q
 
             match self.fun:
-                case Callable():
+                case _ if callable(self.fun):
                     self.fun_ = self.fun
                 case "logcosh":
                     self.fun_ = self._fun_logcosh
@@ -7027,7 +7027,7 @@ class TSNE(BaseProjection):
                     self.metric_fn_ = self._euclidean
                 case "precomputed":
                     pass
-                case Callable():
+                case _ if callable(self.metric):
                     self.metric_fn_ = self.metric
 
             self._fit(x)
@@ -7238,7 +7238,7 @@ class UMAP(BaseProjection):
                     self.metric_fn_ = self._euclidean
                 case "precomputed":
                     pass
-                case Callable():
+                case _ if callable(self.metric):
                     self.metric_fn_ = self.metric
 
             self._fit(x)
