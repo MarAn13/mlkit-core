@@ -25,6 +25,7 @@ from typing_utils import (
     NonNegativeFloat,
     PositiveInt,
     NonNegativeInt,
+    MetricType,
 )
 from helpers import (
     weighted_median,
@@ -55,7 +56,7 @@ from sklearn.model_selection import KFold
 from dataclasses import dataclass
 import graphviz
 
-from metrics import accuracy, coefficient_of_determination
+from metrics import accuracy, coefficient_of_determination, pairwise_distances
 
 import time
 
@@ -5143,7 +5144,7 @@ class KMeans(BaseClusterer):
         Returns:
             labels: indices of clusters assigned; shape (n_samples,)
         """
-        distance = self._get_euclidean_distance(x, self.cluster_centers_)
+        distance = pairwise_distances(x, self.cluster_centers_, metric="euclidean")
         labels = np.argmin(distance, axis=1)
         return labels
 
@@ -5156,19 +5157,7 @@ class KMeans(BaseClusterer):
         Returns:
             distance: Euclidean distance
         """
-        distance = self._get_euclidean_distance(x, self.cluster_centers_)
-        return distance
-
-    def _get_euclidean_distance(self, x: Features, c: Float2D) -> Float2D:
-        """
-        Args:
-            x: features of shape (n_samples, n_features)
-            c: centroids of shape (n_clusters, n_features)
-
-        Returns:
-            distance: Euclidean distance; shape (n_samples, n_clusters)
-        """
-        distance = np.linalg.norm(x[:, np.newaxis, :] - c[np.newaxis, :, :], axis=2)
+        distance = pairwise_distances(x, self.cluster_centers_, metric="euclidean")
         return distance
 
     def fit_transform(
@@ -5258,7 +5247,7 @@ class KMeans(BaseClusterer):
                 for j in range(self.max_iter):
                     # compute distance for each centroid
                     # pick centroid for each sample based on the least distance
-                    distance = self._get_euclidean_distance(x, clusters)
+                    distance = pairwise_distances(x, clusters, metric="euclidean")
                     labels = np.argmin(distance, axis=1)
 
                     # recalculate clusters
@@ -5273,7 +5262,7 @@ class KMeans(BaseClusterer):
                             index = np.random.randint(0, n_samples)
                             clusters[k] = x[index]
 
-                    distance = self._get_euclidean_distance(x, clusters)
+                    distance = pairwise_distances(x, clusters, metric="euclidean")
                     distance_nearest = distance.min(axis=1)
                     inertia = (distance_nearest**2).sum()
 
@@ -5323,7 +5312,7 @@ class KMeans(BaseClusterer):
             best_iter = self.IterInit()
             for _ in range(n_trials):
                 # temporary assign a new cluster
-                distance = self._get_euclidean_distance(x, clusters[:i])
+                distance = pairwise_distances(x, clusters[:i], metric="euclidean")
                 distance_nearest = distance.min(axis=1)
                 distance_nearest_square = sample_weight * distance_nearest**2
                 # identical points case
@@ -5337,7 +5326,7 @@ class KMeans(BaseClusterer):
                 clusters[i] = x[cluster_index]
 
                 # calculate inertia using all assigned clusters
-                distance = self._get_euclidean_distance(x, clusters[: i + 1])
+                distance = pairwise_distances(x, clusters[: i + 1], metric="euclidean")
                 distance_nearest = distance.min(axis=1)
                 inertia = (sample_weight * distance_nearest**2).sum()
                 if inertia < best_iter.inertia:
@@ -5478,7 +5467,7 @@ class GaussianMixture(BaseClusterer):
             indices = np.random.choice(n_samples, replace=False, size=self.n_components)
             means = x[indices]
 
-        distance = self._get_euclidean_distance(x, means)
+        distance = pairwise_distances(x, means, metric="euclidean")
         labels = np.argmin(distance, axis=1)
 
         weights = None
@@ -5710,18 +5699,6 @@ class GaussianMixture(BaseClusterer):
         self.precisions_cholesky_ = best_iter.precisions_cholesky
         self.n_iter_ = best_iter.n_iter
 
-    def _get_euclidean_distance(self, x1: Float2D, x2: Float2D) -> Float2D:
-        """
-        Args:
-            x1: points of shape (n_samples, n_features)
-            x2: points of shape (n_components, n_features)
-
-        Returns:
-            Euclidean distance; shape (n_samples, n_components)
-        """
-        distance = np.linalg.norm(x1[:, np.newaxis, :] - x2[np.newaxis, :, :], axis=2)
-        return distance
-
     def _get_log_gaussian(
         self, x: Features, means: Float2D, precisions_cholesky: np.ndarray
     ) -> Float2D:
@@ -5757,8 +5734,6 @@ class DBSCAN(BaseClusterer):
         min_samples: The number of samples (or total weight) in a neighborhood for a point to be considered as a core point. This includes the point itself. If min_samples is set to a higher value, DBSCAN will find denser clusters, whereas if it is set to a lower value, the found clusters will be more sparse.
         metric: The metric to use when calculating distance between instances in a feature array. If metric is 'precomputed', X is assumed to be a distance matrix and must be square.
         metric_params: Additional keyword arguments for the metric function.
-        algorithm: ...
-        leaf_size: ...
         p: The power of the Minkowski metric to be used to calculate distance between points. If None, then p=2 (equivalent to the Euclidean distance).
         verbose: verbosity level
     """
@@ -5767,14 +5742,13 @@ class DBSCAN(BaseClusterer):
         self,
         eps: NonNegativeFloat = 0.5,
         min_samples: PositiveInt = 5,
-        metric: Literal["manhattan", "euclidean", "minkowski"] | Callable = "euclidean",
+        metric: MetricType = "euclidean",
         metric_params: dict | None = None,
-        p: PositiveFloat = None,
+        p: PositiveFloat | None = None,
         verbose: VerboseLevel = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
-        self.metric_fn_ = None
         self.core_sample_indices_ = None
         self.components_ = None
         self.labels_ = None
@@ -5804,16 +5778,6 @@ class DBSCAN(BaseClusterer):
             if sample_weight is None:
                 sample_weight = np.ones(n_samples, dtype=np.float64)
 
-            match self.metric:
-                case "manhattan":
-                    self.metric_fn_ = self._manhattan
-                case "euclidean":
-                    self.metric_fn_ = self._euclidean
-                case "minkowski":
-                    self.metric_fn_ = self._minkowski
-                case _ if callable(self.metric):
-                    self.metric_fn_ = self.metric
-
             if self.p is None:
                 self.p_ = 2.0
             else:
@@ -5829,10 +5793,12 @@ class DBSCAN(BaseClusterer):
     def _fit(self, x: Features, y: None, sample_weight: Samples1D) -> None:
         n_samples, n_features = x.shape
 
-        if self.metric == "precomputed":
-            distance = x.copy()
+        if self.metric_params is None:
+            metric_params = {"p": self.p_}
         else:
-            distance = self.metric_fn_(x, x, self.metric_params)
+            metric_params = self.metric_params
+
+        distance = pairwise_distances(x, y=None, metric=self.metric, **metric_params)
 
         self.core_sample_indices_ = []
         self.labels_ = np.full(n_samples, fill_value=-1)  # init all as noise
@@ -5894,31 +5860,6 @@ class DBSCAN(BaseClusterer):
             self.components = np.array([])
 
         self.n_features_in_ = n_features
-
-    def _manhattan(self, x1: Float2D, x2: Float2D, **kwargs: dict) -> Samples2D:
-        return np.sum(np.abs(x1[:, np.newaxis, :] - x2[np.newaxis, :, :]), axis=2)
-
-    def _euclidean(
-        self, x1: Float2D, x2: Float2D, get_squared=False, **kwargs: dict
-    ) -> Samples2D:
-        """
-        ||x1 - x2||^2 = ||x1||^2 + ||x2||^2 - 2 * x1 * x2.T
-        Then take a root to get the Euclidean (if get_squared=False).
-        """
-        sum_x1 = np.sum(x1**2, axis=1, keepdims=True)
-        sum_x2 = np.sum(x2**2, axis=1)
-        dist_sq = sum_x1 + sum_x2 - 2 * x1 @ x2.T
-
-        if not get_squared:
-            dist = np.sqrt(np.clip(dist_sq, 0.0, None))
-        else:
-            dist = np.clip(dist_sq, 0.0, None)
-
-        return dist
-
-    def _minkowski(self, x1: Float2D, x2: Float2D, **kwargs) -> Samples2D:
-        delta = np.abs(x1[:, np.newaxis, :] - x2[np.newaxis, :, :])
-        return np.sum(delta**self.p_, axis=2) ** (1.0 / self.p_)
 
 
 # ====================================================
@@ -6969,8 +6910,7 @@ class TSNE(BaseProjection):
         max_iter: NonNegativeInt = 300,
         n_iter_without_progress: NonNegativeInt = 100,
         min_grad_norm: NonNegativeFloat = 1e-7,
-        metric: Literal["manhattan", "euclidean", "precomputed"]
-        | Callable = "euclidean",
+        metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         init: Literal["random", "pca"] | Float2D = "pca",
         random_state: NonNegativeInt | None = None,
@@ -6979,7 +6919,6 @@ class TSNE(BaseProjection):
         super().__init__(verbose)
         # internally created
         self.perplexity_ = None
-        self.metric_fn_ = None
         self.embedding_ = None
         self.kl_divergence_ = None
         self.n_features_in_ = None
@@ -7020,16 +6959,6 @@ class TSNE(BaseProjection):
                 case float():
                     self.learning_rate_ = self.learning_rate
 
-            match self.metric:
-                case "manhattan":
-                    self.metric_fn_ = self._manhattan
-                case "euclidean":
-                    self.metric_fn_ = self._euclidean
-                case "precomputed":
-                    pass
-                case _ if callable(self.metric):
-                    self.metric_fn_ = self.metric
-
             self._fit(x)
 
             self.is_fitted_ = True
@@ -7040,14 +6969,17 @@ class TSNE(BaseProjection):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
 
-            if self.metric == "precomputed":
-                distances = x.copy()
+            if self.metric_params is None:
+                metric_params = {}
             else:
-                distances = self.metric_fn_(x, x, self.metric_params)
+                metric_params = self.metric_params
 
-            distances = distances.astype(np.float32)
+            distance = pairwise_distances(
+                x, y=None, metric=self.metric, **metric_params
+            )
+            distance = distance.astype(np.float32)
 
-            p_ij = _tsne_optimize_sigma(distances, self.perplexity_)
+            p_ij = _tsne_optimize_sigma(distance, self.perplexity_)
 
             eps = 1e-4  # t-Student grad stability
             match self.init:
@@ -7146,27 +7078,6 @@ class TSNE(BaseProjection):
 
         return float(np.sum(p * log_ratio))
 
-    def _euclidean(
-        self, x1: Float2D, x2: Float2D, get_squared=False, **kwargs: dict
-    ) -> Samples2D:
-        """
-        ||x1 - x2||^2 = ||x1||^2 + ||x2||^2 - 2 * x1 * x2.T
-        Then take a root to get the Euclidean (if get_squared=False).
-        """
-        sum_x1 = np.sum(x1**2, axis=1, keepdims=True)
-        sum_x2 = np.sum(x2**2, axis=1)
-        dist_sq = sum_x1 + sum_x2 - 2 * x1 @ x2.T
-
-        if not get_squared:
-            dist = np.sqrt(np.clip(dist_sq, 0.0, None))
-        else:
-            dist = np.clip(dist_sq, 0.0, None)
-
-        return dist
-
-    def _manhattan(self, x1: Float2D, x2: Float2D, **kwargs: dict) -> Samples2D:
-        return np.sum(np.abs(x1[:, np.newaxis, :] - x2[np.newaxis, :, :]), axis=2)
-
 
 class UMAP(BaseProjection):
     """
@@ -7196,8 +7107,7 @@ class UMAP(BaseProjection):
         max_iter: NonNegativeInt = 300,
         n_iter_without_progress: NonNegativeInt = 100,
         min_grad_norm: NonNegativeFloat = 1e-5,
-        metric: Literal["manhattan", "euclidean", "precomputed"]
-        | Callable = "euclidean",
+        metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         init: Literal["random", "pca", "spectral"] | Float2D = "spectral",
         random_state: NonNegativeInt | None = None,
@@ -7205,7 +7115,6 @@ class UMAP(BaseProjection):
     ) -> None:
         super().__init__(verbose)
         # internally created
-        self.metric_fn_ = None
         self.embedding_ = None
         self.cross_entropy_ = None
         self.n_features_in_ = None
@@ -7231,16 +7140,6 @@ class UMAP(BaseProjection):
             if self.random_state is not None:
                 np.random.seed(self.random_state)
 
-            match self.metric:
-                case "manhattan":
-                    self.metric_fn_ = self._manhattan
-                case "euclidean":
-                    self.metric_fn_ = self._euclidean
-                case "precomputed":
-                    pass
-                case _ if callable(self.metric):
-                    self.metric_fn_ = self.metric
-
             self._fit(x)
 
             self.is_fitted_ = True
@@ -7251,14 +7150,17 @@ class UMAP(BaseProjection):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
 
-            if self.metric == "precomputed":
-                distances = x.copy()
+            if self.metric_params is None:
+                metric_params = {}
             else:
-                distances = self.metric_fn_(x, x, self.metric_params)
+                metric_params = self.metric_params
 
-            distances = distances.astype(np.float32)
+            distance = pairwise_distances(
+                x, y=None, metric=self.metric, **metric_params
+            )
+            distance = distance.astype(np.float32)
 
-            p_ij = _umap_optimize_sigma(distances, self.n_neighbors)
+            p_ij = _umap_optimize_sigma(distance, self.n_neighbors)
 
             scope_logger.debug("Initializing low-dimensional feature-space.")
             eps = 1e-4  # t-Student grad stability
@@ -7317,8 +7219,11 @@ class UMAP(BaseProjection):
 
                 # stopping criteria check
                 if iter_idx % 50 == 0:
-                    distances_y = self._euclidean(y, y).astype(np.float32)
-                    q_ij = 1.0 / (1.0 + a * (distances_y + 0.001) ** (2.0 * b))
+                    distance_y = pairwise_distances(
+                        y, y=None, metric="euclidean", **metric_params
+                    )
+                    distance_y = distance.astype(np.float32)
+                    q_ij = 1.0 / (1.0 + a * (distance_y + 0.001) ** (2.0 * b))
 
                     prev_cost = cost
                     cost = self._cost_fn(p_ij, q_ij) / n_samples
@@ -7367,27 +7272,6 @@ class UMAP(BaseProjection):
         log_ratio2[nonzero2] = np.log((1.0 - p[nonzero2]) / (1.0 - q_safe[nonzero2]))
 
         return float(np.sum(p * log_ratio1 + (1.0 - p) * log_ratio2))
-
-    def _euclidean(
-        self, x1: Float2D, x2: Float2D, get_squared=False, **kwargs: dict
-    ) -> Samples2D:
-        """
-        ||x1 - x2||^2 = ||x1||^2 + ||x2||^2 - 2 * x1 * x2.T
-        Then take a root to get the Euclidean (if get_squared=False).
-        """
-        sum_x1 = np.sum(x1**2, axis=1, keepdims=True)
-        sum_x2 = np.sum(x2**2, axis=1)
-        dist_sq = sum_x1 + sum_x2 - 2 * x1 @ x2.T
-
-        if not get_squared:
-            dist = np.sqrt(np.clip(dist_sq, 0.0, None))
-        else:
-            dist = np.clip(dist_sq, 0.0, None)
-
-        return dist
-
-    def _manhattan(self, x1: Float2D, x2: Float2D, **kwargs: dict) -> Samples2D:
-        return np.sum(np.abs(x1[:, np.newaxis, :] - x2[np.newaxis, :, :]), axis=2)
 
     def _fit_parameters(self) -> tuple[float, float]:
         """

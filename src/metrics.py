@@ -902,8 +902,8 @@ def pairwise_distances(
     x: Features,
     y: Features | None = None,
     metric: MetricType = "euclidean",
-    p: PositiveFloat | None = None,
-):
+    **kwargs,
+) -> Samples2D:
     """
     Compute the distance matrix from a feature array x and optional y.
     This function takes one or two feature arrays or a distance matrix, and returns a distance matrix.
@@ -914,7 +914,7 @@ def pairwise_distances(
         x: features; shape (n_samples_x, n_features)
         y: features; shape (n_samples_y, n_features)
         metric: distance metric
-        p: power parameter for Minkowski metric
+        kwargs: other parameters (e.g. power parameter for Minkowski metric)
 
     Returns:
         Distance matrix; shape (n_samples_x, n_samples_x) or (n_samples_x, n_samples_y)
@@ -928,7 +928,8 @@ def pairwise_distances(
         case "euclidean":
             _p = 2.0
         case "minkowski":
-            _p = float(p) if p is not None else 2.0
+            p = kwargs.get("p", 2.0)
+            _p = float(p)
         case "precomputed":
             return x.copy()
 
