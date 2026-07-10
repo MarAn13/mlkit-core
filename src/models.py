@@ -56,7 +56,13 @@ from sklearn.model_selection import KFold
 from dataclasses import dataclass
 import graphviz
 
-from metrics import accuracy, coefficient_of_determination, pairwise_distances
+from metrics import (
+    accuracy,
+    coefficient_of_determination,
+    adjusted_rand_index,
+    silhouette_score,
+    pairwise_distances,
+)
 
 import time
 
@@ -200,15 +206,14 @@ class BaseClassifier(BaseModel):
     def _predict_log_proba(self, x: Features) -> Probs2D:
         pass
 
-    def _score(self, x: Features, y: TargetLabels) -> float:
+    def _score(
+        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+    ) -> float:
         """
-        Compute a set of metrics.
-
-        Returns:
-            accuracy
+        Compute accuracy.
         """
         y_pred = self._predict(x)
-        return accuracy(y, y_pred)
+        return accuracy(y, y_pred, sample_weight)
 
 
 class BaseRegressor(BaseModel):
@@ -239,15 +244,14 @@ class BaseRegressor(BaseModel):
     def _predict(self, x: Features) -> TargetValues:
         pass
 
-    def _score(self, x: Features, y: TargetValues) -> float:
+    def _score(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ) -> float:
         """
-        Compute a set of metrics.
-
-        Returns:
-            R2
+        Compute the coefficient of determination (R2).
         """
         y_pred = self._predict(x)
-        return coefficient_of_determination(y, y_pred)
+        return coefficient_of_determination(y, y_pred, sample_weight)
 
 
 class BaseClusterer(BaseModel):
@@ -273,15 +277,24 @@ class BaseClusterer(BaseModel):
         self.fit(x, y, sample_weight)
         return self._predict(x)
 
-    def _score(self, x: Features, y: ClusterLabels | None = None) -> float:
+    def _score(
+        self,
+        x: Features,
+        y: ClusterLabels | None = None,
+        sample_weight: Samples1D | None = None,
+    ) -> float:
         """
-        Compute a set of metrics.
+        Calculate adjusted rand index (ARI) when true cluster labels are provided.
+        Calculates Silhouette Score otherwise.
+        General case, may be overwritten in specific models.
+        """
+        y_pred = self._predict(x)
+        if y is None:
+            score = silhouette_score(x, y_pred)
+        else:
+            score = adjusted_rand_index(y, y_pred)
 
-        Returns:
-            scree plot, rand index
-        """
-        y_pred = self.transform(x)
-        raise NotImplementedError()
+        return score
 
 
 class BaseProjection(BaseModel):
@@ -315,13 +328,6 @@ class BaseProjection(BaseModel):
         raise NotImplementedError()
 
     def _score(self, x: Features, y: None = None) -> float:
-        """
-        Compute a set of metrics.
-
-        Returns:
-            scree plot, rand index
-        """
-        y_pred = self.transform(x)
         raise NotImplementedError()
 
 
