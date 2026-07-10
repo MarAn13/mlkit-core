@@ -159,6 +159,7 @@ def plot_performance(
             match problem:
                 case "regression":
                     ax_.scatter(x, y, color="dimgray", alpha=0.7, label="Data")
+                    ax_.legend()
                 case "classification" | "clustering":
                     for c, (cls, c_name) in enumerate(zip(classes, class_names)):
                         ax_.scatter(
@@ -169,6 +170,7 @@ def plot_performance(
                             edgecolors="white",
                             linewidths=0.5,
                         )
+                    ax_.legend()
                 case "projection":
                     scatter = ax_.scatter(
                         x[:, 0],
@@ -183,9 +185,9 @@ def plot_performance(
                     fig.colorbar(scatter, ax=ax_, pad=0.1, shrink=0.6)
                     for spine in [ax_.xaxis, ax_.yaxis, ax_.zaxis]:
                         spine.set_pane_color((1.0, 1.0, 1.0, 0.0))
+
             ax_.set_title(titles[i])
             ax_.grid(True, alpha=0.5)
-            ax_.legend()
             continue
 
         # plot raw data + model boundaries
@@ -209,6 +211,7 @@ def plot_performance(
                     ax_target.plot(
                         domain, pred_res["y_pred"], linewidth=2.5, label=model_name
                     )
+                    ax_target.legend()
 
                 case "classification":
                     for c, (cls, c_name) in enumerate(zip(classes, class_names)):
@@ -238,6 +241,7 @@ def plot_performance(
                     )
                     z = pred_res["grid_z"].reshape(xx_1.shape)
                     getattr(ax_target, plot_method)(xx_1, xx_2, z, **kwargs)
+                    ax_target.legend()
 
                 case "clustering":
                     eps_grid = 1.0
@@ -288,6 +292,7 @@ def plot_performance(
                             linewidths=0.5,
                             zorder=3,
                         )
+                    ax_target.legend()
 
                 case "projection":
                     model_data = results[model_name][titles[i]]
@@ -307,7 +312,6 @@ def plot_performance(
             title_prefix = "Regression" if problem == "regression" else model_name
             ax_target.set_title(f"{title_prefix} | {titles[i]}")
             ax_target.grid(True, alpha=0.5)
-            ax_target.legend()
 
     plt.tight_layout()
     plt.show()

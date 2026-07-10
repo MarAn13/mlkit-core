@@ -3,6 +3,7 @@ from typing_utils import (
     Int2D,
     Features,
     ProjectedFeatures,
+    Samples1D,
     Samples2D,
     TargetLabels,
     TargetValues,
@@ -12,6 +13,8 @@ from typing_utils import (
     NonNegativeFloat,
     PositiveFloat,
     MetricType,
+    Float1D,
+    Float2D,
 )
 from helpers import zero_divide
 import numpy as np
@@ -39,27 +42,41 @@ logger = logging.getLogger(__name__)
 
 
 def confusion_matrix(
-    y_true: TargetLabels, y_pred: TargetLabels
-) -> np.ndarray[tuple[int, int], np.dtype[np.int64]]:
+    y_true: TargetLabels, y_pred: TargetLabels, sample_weight: Samples1D | None = None
+) -> Float2D:
     """
     Has the same as sklearn consusion matrix structure.
     Returns confusion matrix C such that Ci,j is equal to
         the number of observations known to be in group i and
         predicted to be in group j.
     """
-    classes = np.unique(y_true)
+    n_samples = len(y_true)
+    classes = np.unique(np.concatenate([y_true, y_pred]))
     n_classes = len(classes)
-    confusion_matrix = np.zeros((n_classes, n_classes), dtype=np.int64)
+
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples)
+
+    confusion_matrix = np.zeros((n_classes, n_classes), dtype=np.float64)
     for i, c in enumerate(classes):
-        # extend (later subtract count) to account for missing classes
-        c_arr = np.append(y_pred[y_true == c], classes)
-        _, counts = np.unique(c_arr, return_counts=True)
-        confusion_matrix[i] = counts - 1
+        mask_c = y_true == c
+        confusion_matrix[i] = np.bincount(
+            y_pred[mask_c], weights=sample_weight[mask_c], minlength=n_classes
+        )
     return confusion_matrix
 
 
-def accuracy(y_true: TargetLabels, y_pred: TargetLabels) -> float:
-    return (y_true == y_pred).sum() / len(y_true)
+def accuracy(
+    y_true: TargetLabels, y_pred: TargetLabels, sample_weight: Samples1D | None = None
+) -> float:
+    n_samples = len(y_true)
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples)
+
+    numerator = (sample_weight * (y_true == y_pred)).sum()
+    denominator = sample_weight.sum()
+
+    return zero_divide(numerator, denominator).item()
 
 
 def _get_classification_metrics(
@@ -68,13 +85,14 @@ def _get_classification_metrics(
     beta: float = 1.0,
     average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
     pos_label: int = 1,
+    sample_weight: Samples1D | None = None,
 ) -> tuple[
     float,
-    npt.NDArray[np.float64],
-    npt.NDArray[np.float64],
-    npt.NDArray[np.float64],
-    npt.NDArray[np.float64],
-    npt.NDArray[np.int64],
+    float | Float1D,
+    float | Float1D,
+    float | Float1D,
+    float | Float1D,
+    float | Float1D,
 ]:
     """
     For binary classification
@@ -86,14 +104,15 @@ def _get_classification_metrics(
         average='macro' - macro-averaging
         average='weighted' - weighted averaging
     """
-    classes = np.unique(y_true)
-    cm = confusion_matrix(y_true, y_pred)
+    classes = np.unique(np.concatenate([y_true, y_pred]))
+    cm = confusion_matrix(y_true, y_pred, sample_weight=sample_weight)
     # per class metrics
     TP = np.diag(cm)
     FP = cm.sum(axis=0) - TP
     FN = cm.sum(axis=1) - TP
     TN = cm.sum() - (TP + FP + FN)
     support = cm.sum(axis=1)
+    total_support = len(y_true) if sample_weight is None else sample_weight.sum()
 
     precision = zero_divide(TP, TP + FP)
     recall = zero_divide(TP, TP + FN)
@@ -104,6 +123,8 @@ def _get_classification_metrics(
     # global accuracy
     acc = accuracy(y_true, y_pred)
     match average:
+        case None:
+            return acc, precision, recall, f_score, fpr, support
         case "binary":
             if pos_label not in classes:
                 msg = f"pos_label {pos_label} not found in y_true classes {classes}"
@@ -126,7 +147,7 @@ def _get_classification_metrics(
                 (1 + beta**2) * p_micro * r_micro, beta**2 * p_micro + r_micro
             )
             fpr_micro = zero_divide(FP_sum, FP_sum + TN_sum)
-            return acc, p_micro, r_micro, f_micro, fpr_micro, support.sum()
+            return acc, p_micro, r_micro, f_micro, fpr_micro, total_support
         case "macro":
             return (
                 acc,
@@ -134,10 +155,10 @@ def _get_classification_metrics(
                 recall.mean(),
                 f_score.mean(),
                 fpr.mean(),
-                support.sum(),
+                total_support,
             )
         case "weighted":
-            weights = support / support.sum()
+            weights = support / total_support
             p_weighted = np.sum(precision * weights)
             r_weighted = np.sum(recall * weights)
             f_weighted = np.sum(f_score * weights)
@@ -148,10 +169,8 @@ def _get_classification_metrics(
                 r_weighted,
                 f_weighted,
                 fpr_weighted,
-                support.sum(),
+                total_support,
             )
-        case None:
-            return acc, precision, recall, f_score, fpr, support
         case _:
             msg = f"Invalid averaging option: {average}"
             logger.error(msg)
@@ -230,47 +249,81 @@ def classification_report(
 # =============================================================
 
 
-def mean_squared_error(y_true: TargetValues, y_pred: TargetValues) -> float:
-    return ((y_true - y_pred) ** 2).mean()
+def mean_squared_error(
+    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+) -> float:
+    n_samples = len(y_true)
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples)
+
+    res_sq = (y_true - y_pred) ** 2
+    weighted_sum = (sample_weight * res_sq).sum()
+    return zero_divide(weighted_sum, sample_weight.sum()).item()
 
 
-def root_mean_squared_error(y_true: TargetValues, y_pred: TargetValues) -> float:
-    return np.sqrt(mean_squared_error(y_true, y_pred))
+def root_mean_squared_error(
+    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+) -> float:
+    return np.sqrt(mean_squared_error(y_true, y_pred, sample_weight))
 
 
-def mean_absolute_error(y_true: TargetValues, y_pred: TargetValues) -> float:
-    return np.abs(y_true - y_pred).mean()
+def mean_absolute_error(
+    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+) -> float:
+    n_samples = len(y_true)
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples)
+
+    res_abs = np.abs(y_true - y_pred)
+    weighted_sum = (sample_weight * res_abs).sum()
+    return zero_divide(weighted_sum, sample_weight.sum()).item()
 
 
-def mean_absolute_percentage_error(y_true: TargetValues, y_pred: TargetValues) -> float:
+def mean_absolute_percentage_error(
+    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+) -> float:
     """
     Conventional MAPE definition. Return relative error.
     Multiply by 100 to get the percentage.
     """
-    residuals_no_scale = zero_divide(y_true - y_pred, y_true)
-    mape = np.abs(residuals_no_scale).mean()
-    return mape
+    n_samples = len(y_true)
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples)
+
+    res_no_scale = np.abs(zero_divide(y_true - y_pred, y_true))
+    weighted_sum = (sample_weight * res_no_scale).sum()
+    return zero_divide(weighted_sum, sample_weight.sum()).item()
 
 
-def coefficient_of_determination(y_true: TargetValues, y_pred: TargetValues) -> float:
+def coefficient_of_determination(
+    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+) -> float:
     """
     R2 is calculated using 1 - RSS/TSS formula.
     """
-    rss = np.sum((y_true - y_pred) ** 2)
-    tss = np.sum((y_true - y_true.mean()) ** 2)
-    return float(1 - zero_divide(rss, tss))
+    n_samples = len(y_true)
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples)
+
+    y_true_mean = zero_divide((sample_weight * y_true).sum(), sample_weight.sum())
+    rss = np.sum(sample_weight * ((y_true - y_pred) ** 2))
+    tss = np.sum(sample_weight * ((y_true - y_true_mean) ** 2))
+    return (1 - zero_divide(rss, tss)).item()
 
 
 def coefficient_of_determination_adjusted(
-    y_true: TargetValues, y_pred: TargetValues, x: Features
+    y_true: TargetValues,
+    y_pred: TargetValues,
+    x: Features,
+    sample_weight: Samples1D | None = None,
 ) -> float:
     """
     Compute Adjusted R2.
     """
-    coeff = coefficient_of_determination(y_true, y_pred)
+    coeff = coefficient_of_determination(y_true, y_pred, sample_weight)
     n, p = len(y_true), x.shape[1]
     penalty = zero_divide((1 - coeff) * (n - 1), n - p - 1)
-    return float(1 - penalty)
+    return (1 - penalty).item()
 
 
 def _get_regression_metrics(
