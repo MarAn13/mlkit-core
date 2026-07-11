@@ -5270,7 +5270,7 @@ class KMeans(BaseClusterer):
 
                     distance = pairwise_distances(x, clusters, metric="euclidean")
                     distance_nearest = distance.min(axis=1)
-                    inertia = (distance_nearest**2).sum()
+                    inertia = (sample_weight * distance_nearest**2).sum()
 
                     cur_iter = self.IterFit(inertia, clusters, labels, j + 1)
 
@@ -5358,6 +5358,20 @@ class KMeans(BaseClusterer):
         clusters = x[cluster_indices]
 
         return clusters
+
+    def _score(
+        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
+    ) -> float:
+        """
+        Opposite of the value of x on the K-means objective.
+
+        Returns:
+            Opposite of the inertia
+        """
+        distance = pairwise_distances(x, self.cluster_centers_, metric="euclidean")
+        distance_nearest = distance.min(axis=1)
+        inertia = (sample_weight * distance_nearest**2).sum()
+        return -inertia
 
 
 class GaussianMixture(BaseClusterer):
@@ -5728,6 +5742,24 @@ class GaussianMixture(BaseClusterer):
             norm_const = -0.5 * n_features * np.log(2 * np.pi) + 0.5 * log_det
             log_gaussians[k] = norm_const - 0.5 * mhd
         return log_gaussians.T
+
+    def _score(self, x: Features, y: None = None):
+        """
+        Compute the per-sample average log-likelihood of the given data x.
+
+        Returns:
+            Log-likelihood of x under the Gaussian mixture model
+        """
+        n_samples = len(x)
+        log_gaussians = self._get_log_gaussian(
+            x, self.means_, self.precisions_cholesky_
+        )
+        # logs and eps for numerical stability
+        eps = 1e-10
+        log_joint = log_gaussians + np.log(self.weights_[np.newaxis, :] + eps)
+        log_marginal = np.logaddexp.reduce(log_joint, axis=1)
+        log_likelihood = log_marginal.sum() / n_samples
+        return log_likelihood
 
 
 class DBSCAN(BaseClusterer):
