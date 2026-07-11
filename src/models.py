@@ -28,6 +28,9 @@ from typing_utils import (
     MetricType,
 )
 from helpers import (
+    Interval,
+    _validate_input,
+    _validate_params,
     weighted_median,
     zero_divide,
     _tsne_optimize_sigma,
@@ -170,6 +173,8 @@ class BaseClassifier(BaseModel):
     def __init__(self, verbose: VerboseLevel) -> None:
         super().__init__(verbose)
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -224,6 +229,8 @@ class BaseRegressor(BaseModel):
     def __init__(self, verbose: VerboseLevel) -> None:
         super().__init__(verbose)
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -262,6 +269,8 @@ class BaseClusterer(BaseModel):
     def __init__(self, verbose: VerboseLevel) -> None:
         super().__init__(verbose)
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(
         self,
         x: Features,
@@ -305,6 +314,8 @@ class BaseProjection(BaseModel):
     def __init__(self, verbose: VerboseLevel) -> None:
         super().__init__(verbose)
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(self, x: Features, y: None = None) -> Self:
         self._fit(x, y)
         return self
@@ -348,14 +359,22 @@ class DummyRegressor(BaseRegressor):
             'constant': always predicts a constant value that is provided by the user
         constant: The explicit constant as predicted by the 'constant' strategy. This parameter is useful only for the 'constant' strategy.
         quantile: The quantile to predict using the 'quantile' strategy. A quantile of 0.5 corresponds to the median, while 0.0 to the minimum and 1.0 to the maximum.
+        verbose: Verbosity level
     """
+
+    _parameter_constraints = {
+        "strategy": ["mean", "median", "quantile", "constant"],
+        "constant": [int, float, None],
+        "quantile": [Interval(float, 0.0, 1.0, "both"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
 
     def __init__(
         self,
         strategy: Literal["mean", "median", "quantile", "constant"] = "mean",
         constant: int | float | None = None,
         quantile: NonNegativeFloat | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
         # internally created
@@ -370,6 +389,8 @@ class DummyRegressor(BaseRegressor):
         n_samples = x.shape[0]
         return np.full(n_samples, fill_value=self.constant_)
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -425,8 +446,15 @@ class LinearRegression(BaseRegressor):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "alpha": [Interval(float, 0.0, None, "neither")],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
-        self, alpha: PositiveFloat = 0.1, verbose: VerboseLevel = VerboseLevel.INFO
+        self,
+        alpha: PositiveFloat = 0.1,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         self.intercept_ = None
@@ -437,6 +465,8 @@ class LinearRegression(BaseRegressor):
     def _predict(self, x: Features) -> TargetValues:
         return self.intercept_ + self.theta_ @ x.T
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -563,8 +593,15 @@ class LWLR(BaseRegressor):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "tau": [Interval(float, 0.0, None, "neither")],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
-        self, tau: NonNegativeFloat = 0.5, verbose: VerboseLevel = VerboseLevel.INFO
+        self,
+        tau: NonNegativeFloat = 0.5,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
         self.x_ = None
@@ -588,6 +625,8 @@ class LWLR(BaseRegressor):
             y_pred[i] = (self.intercept_ + self.theta_ @ sample.T).item()
         return y_pred
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(self, x: Features, y: TargetLabels) -> Self:
         self.x_ = x
         self.y_ = y
@@ -620,21 +659,32 @@ class SVR(BaseRegressor):
         degree: 'poly' kernel parameter
         coef0: 'poly', 'sigmoid' kernels parameter
         gamma: 'poly', 'rbf', 'sigmoid' kernels parameter
-        probability: whether to estimate probability (via calibration) or not
         verbose: verbosity level
     """
+
+    _parameter_constraints = {
+        "kernel": ["linear", "rbf", "poly", "sigmoid", Callable],
+        "C": [Interval(float, 0.0, None, "neither")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "neither")],
+        "epsilon": [Interval(float, 0.0, None, "left")],
+        "degree": [Interval(int, 0, None, "left")],
+        "coef0": [float],
+        "gamma": ["scale", "auto", Interval(float, 0.0, None, "left")],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
 
     def __init__(
         self,
         kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable = "linear",
-        C: NonNegativeFloat = 1.0,
+        C: PositiveFloat = 1.0,
         max_iter: PositiveInt = 1000,
         tol: PositiveFloat = 1e-3,
-        epsilon=0.1,
-        degree: PositiveInt = 3,
+        epsilon: NonNegativeFloat = 0.1,
+        degree: NonNegativeInt = 3,
         coef0: float = 0.0,
-        gamma: Literal["scale", "auto"] | int | float = "scale",
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        gamma: Literal["scale", "auto"] | NonNegativeFloat = "scale",
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         self.max_iter = max_iter
@@ -661,6 +711,8 @@ class SVR(BaseRegressor):
         )
         return preds
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -995,6 +1047,25 @@ class DecisionTreeRegressor(BaseRegressor):
         mask_child_left: np.ndarray | None = None
         mask_child_right: np.ndarray | None = None
 
+    _parameter_constraints = {
+        "criterion": ["squared_error", "absolute_error", "poisson"],
+        "splitter": ["best", "random"],
+        "max_depth": [Interval(int, 1, None, "left"), None],
+        "max_features": ["sqrt", "log2", Features1D, None],
+        "min_samples_split": [
+            Interval(int, 2, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_samples_leaf": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
+        "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         criterion: Literal[
@@ -1003,12 +1074,12 @@ class DecisionTreeRegressor(BaseRegressor):
         splitter: Literal["best", "random"] = "best",
         max_depth: PositiveInt | None = None,
         max_features: Literal["sqrt", "log2"] | Features1D | None = None,
-        min_samples_split: PositiveInt = 2,
-        min_samples_leaf: PositiveInt = 1,
+        min_samples_split: PositiveInt | PositiveFloat = 2,
+        min_samples_leaf: PositiveInt | PositiveFloat = 1,
         min_weight_fraction_leaf: NonNegativeFloat = 0.0,
         min_impurity_decrease: NonNegativeFloat = 0.0,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.SILENT,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.SILENT,
     ):
         super().__init__(verbose)
         # internally created
@@ -1065,6 +1136,8 @@ class DecisionTreeRegressor(BaseRegressor):
         preds = np.array(list(map(lambda node_id: self.value[node_id], x_node_id)))
         return preds
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -1502,17 +1575,36 @@ class BaggingRegressor(BaseRegressor):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "estimator": [BaseRegressor, None],
+        "n_estimators": [Interval(int, 1, None, "left")],
+        "max_samples": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+            None,
+        ],
+        "max_features": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "bootstrap": [bool],
+        "bootstrap_features": [bool],
+        "oob_score": [bool],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         estimator: BaseRegressor | None = None,
-        n_estimators: NonNegativeInt = 10,
-        max_samples: NonNegativeInt | NonNegativeFloat | None = None,
-        max_features: NonNegativeInt | NonNegativeFloat = 1.0,
+        n_estimators: PositiveInt = 10,
+        max_samples: PositiveInt | PositiveFloat | None = None,
+        max_features: PositiveInt | PositiveFloat = 1.0,
         bootstrap: bool = True,
         bootstrap_features: bool = False,
         oob_score: bool = False,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -1556,6 +1648,8 @@ class BaggingRegressor(BaseRegressor):
             result[i] = estimator.predict(x[:, feature_indices])
         return result
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -1674,14 +1768,25 @@ class AdaBoostRegressor(BaseRegressor):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "estimator": [BaseRegressor, None],
+        "n_estimators": [Interval(int, 1, None, "left")],
+        "learning_rate": [
+            Interval(float, 0.0, None, "neither"),
+        ],
+        "loss": ["linear", "square", "exponential"],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         estimator: BaseRegressor | None = None,
-        n_estimators: NonNegativeInt = 50,
-        learning_rate: NonNegativeFloat = 1.0,
+        n_estimators: PositiveInt = 50,
+        learning_rate: PositiveFloat = 1.0,
         loss: Literal["linear", "square", "exponential"] = "linear",
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -1728,6 +1833,8 @@ class AdaBoostRegressor(BaseRegressor):
         loss = 1 - np.exp(-np.abs(y_pred - y) / D)
         return loss
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -1854,29 +1961,64 @@ class GradientBoostingRegressor(BaseRegressor):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "loss": ["squared_error", "absolute_error", "huber"],
+        "learning_rate": [
+            Interval(float, 0.0, None, "neither"),
+        ],
+        "n_estimators": [Interval(int, 1, None, "left")],
+        "subsample": [Interval(float, 0.0, 1.0, "right")],
+        "min_samples_split": [
+            Interval(int, 2, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_samples_leaf": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
+        "max_depth": [Interval(int, 1, None, "left"), None],
+        "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
+        "init": [BaseRegressor, "zero", None],
+        "max_features": [
+            "sqrt",
+            "log2",
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+            None,
+        ],
+        "alpha": [Interval(float, 0.0, 1.0, "neither")],
+        "warm_start": [bool],
+        "validation_fraction": [Interval(float, 0.0, 1.0, "neither")],
+        "n_iter_no_change": [Interval(int, 1, None, "left"), None],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         loss: Literal["squared_error", "absolute_error", "huber"] = "squared_error",
-        learning_rate: NonNegativeFloat = 0.1,
-        n_estimators: NonNegativeInt = 100,
-        subsample: NonNegativeFloat = 1.0,
-        min_samples_split: NonNegativeInt | NonNegativeFloat = 2,
-        min_samples_leaf: NonNegativeInt | NonNegativeFloat = 1,
+        learning_rate: PositiveFloat = 0.1,
+        n_estimators: PositiveInt = 100,
+        subsample: PositiveFloat = 1.0,
+        min_samples_split: PositiveInt | PositiveFloat = 2,
+        min_samples_leaf: PositiveInt | PositiveFloat = 1,
         min_weight_fraction_leaf: NonNegativeFloat = 0.0,
-        max_depth: NonNegativeInt | None = 3,
+        max_depth: PositiveInt | None = 3,
         min_impurity_decrease: NonNegativeFloat = 0.0,
         init: BaseRegressor | Literal["zero"] | None = None,
         max_features: Literal["sqrt", "log2"]
-        | NonNegativeInt
-        | NonNegativeFloat
+        | PositiveInt
+        | PositiveFloat
         | None = None,
-        alpha: NonNegativeFloat = 0.9,
+        alpha: PositiveFloat = 0.9,
         warm_start: bool = False,
-        validation_fraction: NonNegativeFloat = 0.1,
-        n_iter_no_change: NonNegativeInt | None = None,
+        validation_fraction: PositiveFloat = 0.1,
+        n_iter_no_change: PositiveInt | None = None,
         tol: NonNegativeFloat = 1e-4,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -1937,6 +2079,8 @@ class GradientBoostingRegressor(BaseRegressor):
             preds += self.learning_rate * self.estimators_[i].predict(x)
         return preds
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -2230,6 +2374,13 @@ class DummyClassifier(BaseClassifier):
         constant: The explicit constant as predicted by the 'constant' strategy. This parameter is useful only for the 'constant' strategy.
     """
 
+    _parameter_constraints = {
+        "strategy": ["most_frequent", "prior", "stratified", "uniform", "constant"],
+        "constant": [int, float, None],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         strategy: Literal[
@@ -2237,7 +2388,7 @@ class DummyClassifier(BaseClassifier):
         ] = "prior",
         random_state: NonNegativeInt | None = None,
         constant: int | float | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
         # internally created
@@ -2290,6 +2441,8 @@ class DummyClassifier(BaseClassifier):
         log_proba = np.log(proba_clip)
         return log_proba
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -2343,8 +2496,15 @@ class LogisticRegressionBinary(BaseClassifier):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "alpha": [Interval(float, 0.0, None, "neither")],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
-        self, alpha: PositiveFloat = 0.1, verbose: VerboseLevel = VerboseLevel.INFO
+        self,
+        alpha: PositiveFloat = 0.1,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         self.intercept_ = None
@@ -2374,6 +2534,8 @@ class LogisticRegressionBinary(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -2555,8 +2717,15 @@ class LogisticRegression(BaseClassifier):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "alpha": [Interval(float, 0.0, None, "neither")],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
-        self, alpha: PositiveFloat = 0.1, verbose: VerboseLevel = VerboseLevel.INFO
+        self,
+        alpha: PositiveFloat = 0.1,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         self.classes_ = None
@@ -2586,6 +2755,8 @@ class LogisticRegression(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -2790,8 +2961,15 @@ class GDA(BaseClassifier):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "is_cov_shared": [bool],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
-        self, is_cov_shared: bool = True, verbose: VerboseLevel = VerboseLevel.INFO
+        self,
+        is_cov_shared: bool = True,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         self.prior_ = None
@@ -2826,6 +3004,8 @@ class GDA(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -2908,17 +3088,29 @@ class SVCBinary(BaseClassifier):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "kernel": ["linear", "rbf", "poly", "sigmoid", Callable],
+        "C": [Interval(float, 0.0, None, "neither")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "neither")],
+        "degree": [Interval(int, 0, None, "left")],
+        "coef0": [float],
+        "gamma": ["scale", "auto", Interval(float, 0.0, None, "left")],
+        "probability": [bool],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable = "linear",
-        C: NonNegativeFloat = 1.0,
+        C: PositiveFloat = 1.0,
         max_iter: PositiveInt = 1000,
         tol: PositiveFloat = 1e-3,
-        degree: PositiveInt = 3,
+        degree: NonNegativeInt = 3,
         coef0: float = 0.0,
-        gamma: Literal["scale", "auto"] | int | float = "scale",
+        gamma: Literal["scale", "auto"] | float = "scale",
         probability: bool = False,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -2978,6 +3170,8 @@ class SVCBinary(BaseClassifier):
     def _predict_log_proba(self, x: Features) -> Probs2D:
         raise NotImplementedError()
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -3359,17 +3553,29 @@ class SVC(BaseClassifier):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "kernel": ["linear", "rbf", "poly", "sigmoid", Callable],
+        "C": [Interval(float, 0.0, None, "neither")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "neither")],
+        "degree": [Interval(int, 0, None, "left")],
+        "coef0": [float],
+        "gamma": ["scale", "auto", Interval(float, 0.0, None, "left")],
+        "probability": [bool],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable = "linear",
-        C: NonNegativeFloat = 1.0,
+        C: PositiveFloat = 1.0,
         max_iter: PositiveInt = 1000,
         tol: PositiveFloat = 1e-3,
-        degree: PositiveInt = 3,
+        degree: NonNegativeInt = 3,
         coef0: float = 0.0,
-        gamma: Literal["scale", "auto"] | int | float = "scale",
+        gamma: Literal["scale", "auto"] | float = "scale",
         probability: bool = False,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -3442,6 +3648,8 @@ class SVC(BaseClassifier):
     def _predict_log_proba(self, x: Features) -> Probs2D:
         raise NotImplementedError()
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -3563,13 +3771,21 @@ class MultinomialNB(BaseClassifier):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "alpha": [Interval(float, 0.0, None, "neither")],
+        "force_alpha": [bool],
+        "fit_prior": [bool],
+        "class_prior": [Probs1D, None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         alpha: PositiveFloat = 1.0,
         force_alpha: bool = True,
         fit_prior: bool = True,
         class_prior: Probs1D | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -3640,6 +3856,8 @@ class MultinomialNB(BaseClassifier):
         log_joint = log_likelihood + self.class_log_prior_[np.newaxis, :]
         return log_joint
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -3715,18 +3933,37 @@ class DecisionTreeClassifier(BaseClassifier):
         mask_child_left: np.ndarray | None = None
         mask_child_right: np.ndarray | None = None
 
+    _parameter_constraints = {
+        "criterion": ["gini", "entropy"],
+        "splitter": ["best", "random"],
+        "max_depth": [Interval(int, 1, None, "left"), None],
+        "max_features": ["sqrt", "log2", Features1D, None],
+        "min_samples_split": [
+            Interval(int, 2, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_samples_leaf": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
+        "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         criterion: Literal["gini", "entropy"] = "gini",
         splitter: Literal["best", "random"] = "best",
         max_depth: PositiveInt | None = None,
         max_features: Literal["sqrt", "log2"] | Features1D | None = None,
-        min_samples_split: PositiveInt = 2,
-        min_samples_leaf: PositiveInt = 1,
+        min_samples_split: PositiveInt | PositiveFloat = 2,
+        min_samples_leaf: PositiveInt | PositiveFloat = 1,
         min_weight_fraction_leaf: NonNegativeFloat = 0.0,
         min_impurity_decrease: NonNegativeFloat = 0.0,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.SILENT,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.SILENT,
     ):
         super().__init__(verbose)
         # internally created
@@ -3801,6 +4038,8 @@ class DecisionTreeClassifier(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -4215,17 +4454,36 @@ class BaggingClassifier(BaseClassifier):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "estimator": [BaseClassifier, None],
+        "n_estimators": [Interval(int, 1, None, "left")],
+        "max_samples": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+            None,
+        ],
+        "max_features": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "bootstrap": [bool],
+        "bootstrap_features": [bool],
+        "oob_score": [bool],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         estimator: BaseClassifier | None = None,
-        n_estimators: NonNegativeInt = 10,
-        max_samples: NonNegativeInt | NonNegativeFloat | None = None,
-        max_features: NonNegativeInt | NonNegativeFloat = 1.0,
+        n_estimators: PositiveInt = 10,
+        max_samples: PositiveInt | PositiveFloat | None = None,
+        max_features: PositiveInt | PositiveFloat = 1.0,
         bootstrap: bool = True,
         bootstrap_features: bool = False,
         oob_score: bool = False,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -4321,6 +4579,8 @@ class BaggingClassifier(BaseClassifier):
                     result[i] = estimator.predict(x[:, feature_indices])
         return result
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -4440,13 +4700,23 @@ class AdaBoostClassifier(BaseClassifier):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "estimator": [BaseClassifier, None],
+        "n_estimators": [Interval(int, 1, None, "left")],
+        "learning_rate": [
+            Interval(float, 0.0, None, "neither"),
+        ],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         estimator: BaseClassifier | None = None,
-        n_estimators: NonNegativeInt = 50,
-        learning_rate: NonNegativeFloat = 1.0,
+        n_estimators: PositiveInt = 50,
+        learning_rate: PositiveFloat = 1.0,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -4491,6 +4761,8 @@ class AdaBoostClassifier(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -4605,29 +4877,64 @@ class GradientBoostingClassifier(BaseClassifier):
                 (x.shape[0], self.n_classes_), 1.0 / self.n_classes_, dtype=np.float64
             )
 
+    _parameter_constraints = {
+        "loss": ["log_loss", "exponential"],
+        "learning_rate": [
+            Interval(float, 0.0, None, "neither"),
+        ],
+        "n_estimators": [Interval(int, 1, None, "left")],
+        "subsample": [Interval(float, 0.0, 1.0, "right")],
+        "min_samples_split": [
+            Interval(int, 2, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_samples_leaf": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
+        "max_depth": [Interval(int, 1, None, "left"), None],
+        "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
+        "init": [BaseClassifier, "zero", None],
+        "max_features": [
+            "sqrt",
+            "log2",
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+            None,
+        ],
+        "alpha": [Interval(float, 0.0, 1.0, "neither")],
+        "warm_start": [bool],
+        "validation_fraction": [Interval(float, 0.0, 1.0, "neither")],
+        "n_iter_no_change": [Interval(int, 1, None, "left"), None],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         loss: Literal["log_loss", "exponential"] = "log_loss",
-        learning_rate: NonNegativeFloat = 0.1,
-        n_estimators: NonNegativeInt = 100,
-        subsample: NonNegativeFloat = 1.0,
-        min_samples_split: NonNegativeInt | NonNegativeFloat = 2,
-        min_samples_leaf: NonNegativeInt | NonNegativeFloat = 1,
+        learning_rate: PositiveFloat = 0.1,
+        n_estimators: PositiveInt = 100,
+        subsample: PositiveFloat = 1.0,
+        min_samples_split: PositiveInt | PositiveFloat = 2,
+        min_samples_leaf: PositiveInt | PositiveFloat = 1,
         min_weight_fraction_leaf: NonNegativeFloat = 0.0,
-        max_depth: NonNegativeInt | None = 3,
+        max_depth: PositiveInt | None = 3,
         min_impurity_decrease: NonNegativeFloat = 0.0,
         init: BaseClassifier | Literal["zero"] | None = None,
         max_features: Literal["sqrt", "log2"]
-        | NonNegativeInt
-        | NonNegativeFloat
+        | PositiveInt
+        | PositiveFloat
         | None = None,
-        alpha: NonNegativeFloat = 0.9,
+        alpha: PositiveFloat = 0.9,
         warm_start: bool = False,
-        validation_fraction: NonNegativeFloat = 0.1,
-        n_iter_no_change: NonNegativeInt | None = None,
+        validation_fraction: PositiveFloat = 0.1,
+        n_iter_no_change: PositiveInt | None = None,
         tol: NonNegativeFloat = 1e-4,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -4721,6 +5028,8 @@ class GradientBoostingClassifier(BaseClassifier):
         proba_clip = np.clip(proba, 1e-15, 1.0 - 1e-15)
         return np.log(proba_clip)
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -5033,11 +5342,17 @@ class CalibratedClassifier(BaseClassifier):
         cv: the number of folds in KFold
     """
 
+    _parameter_constraints = {
+        "model": [BaseClassifier],
+        "method": ["sigmoid", "temperature"],
+        "cv": [Interval(int, 2, None, "left")],
+    }
+
     def __init__(
         self,
         model: BaseClassifier,
         method: Literal["sigmoid", "temperature"],
-        cv: NonNegativeInt = 5,
+        cv: PositiveInt = 5,
     ) -> None:
         super().__init__(verbose=VerboseLevel.SILENT)
         # ui
@@ -5048,6 +5363,8 @@ class CalibratedClassifier(BaseClassifier):
         self.logistic_ = None
         self.models_ = None
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -5116,6 +5433,16 @@ class KMeans(BaseClusterer):
         inertia: float = np.inf
         cluster_index: NonNegativeInt | None = None
 
+    _parameter_constraints = {
+        "n_clusters": [Interval(int, 1, None, "left")],
+        "init": ["k-means++", "random", Callable, np.ndarray],
+        "n_init": ["auto", Interval(int, 1, None, "left")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "neither")],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         n_clusters: PositiveInt = 8,
@@ -5124,7 +5451,7 @@ class KMeans(BaseClusterer):
         max_iter: PositiveInt = 300,
         tol: NonNegativeFloat = 0.0001,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -5172,6 +5499,8 @@ class KMeans(BaseClusterer):
         self.fit(x, y, sample_weight)
         return self._transform(x)
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(
         self, x: Features, y: None = None, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -5414,14 +5743,30 @@ class GaussianMixture(BaseClusterer):
         precisions_cholesky: np.ndarray | None = None
         n_iter: NonNegativeInt | None = None
 
+    _parameter_constraints = {
+        "n_components": [Interval(int, 1, None, "left")],
+        "covariance_type": ["full", "tied", "diag", "spherical"],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "reg_covar": [Interval(float, 0.0, None, "neither")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "n_init": [Interval(int, 1, None, "left")],
+        "init_params": ["kmeans", "k-means++", "random", "random_from_data"],
+        "weights_init": [Float1D, None],
+        "means_init": [Float2D, None],
+        "precisions_init": [np.ndarray, None],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose_interval": [Interval(int, 1, None, "left")],
+    }
+
     def __init__(
         self,
-        n_components: NonNegativeInt = 1,
+        n_components: PositiveInt = 1,
         covariance_type: Literal["full", "tied", "diag", "spherical"] = "full",
         tol: NonNegativeFloat = 0.001,
         reg_covar: NonNegativeFloat = 1e-06,
-        max_iter: NonNegativeInt = 100,
-        n_init: NonNegativeInt = 1,
+        max_iter: PositiveInt = 100,
+        n_init: PositiveInt = 1,
         init_params: Literal[
             "kmeans", "k-means++", "random", "random_from_data"
         ] = "kmeans",
@@ -5429,8 +5774,8 @@ class GaussianMixture(BaseClusterer):
         means_init: Float2D | None = None,
         precisions_init: np.ndarray | None = None,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
-        verbose_interval: NonNegativeInt = 10,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose_interval: PositiveInt = 10,
     ):
         super().__init__(verbose)
         # internally created
@@ -5599,6 +5944,8 @@ class GaussianMixture(BaseClusterer):
         self.fit(x, y)
         self._predict(x)
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -5776,6 +6123,15 @@ class DBSCAN(BaseClusterer):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "eps": [Interval(float, 0.0, None, "left")],
+        "min_samples": [Interval(int, 1, None, "left")],
+        "metric": [MetricType],
+        "metric_params": [dict, None],
+        "p": [Interval(float, 0.0, None, "neither")],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
         eps: NonNegativeFloat = 0.5,
@@ -5783,7 +6139,7 @@ class DBSCAN(BaseClusterer):
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         p: PositiveFloat | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -5805,6 +6161,8 @@ class DBSCAN(BaseClusterer):
         self.fit(x, y, sample_weight)
         return self.labels_
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(
         self, x: Features, y: None = None, sample_weight: Samples1D | None = None
     ) -> Self:
@@ -5933,16 +6291,27 @@ class FactorAnalysis(BaseProjection):
         Lambda: Float2D | None = None
         n_iter: NonNegativeInt | None = None
 
+    _parameter_constraints = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "n_init": [Interval(int, 1, None, "left")],
+        "noise_variance_init": [Features1D, None],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose_interval": [Interval(int, 1, None, "left")],
+    }
+
     def __init__(
         self,
-        n_components: NonNegativeInt | None = None,
+        n_components: PositiveInt | None = None,
         tol: NonNegativeFloat = 0.01,
-        max_iter: NonNegativeInt = 1000,
-        n_init: NonNegativeInt = 1,
+        max_iter: PositiveInt = 1000,
+        n_init: PositiveInt = 1,
         noise_variance_init: Features1D | None = None,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
-        verbose_interval: NonNegativeInt = 10,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose_interval: PositiveInt = 10,
     ):
         super().__init__(verbose)
         # internally created
@@ -6009,6 +6378,8 @@ class FactorAnalysis(BaseProjection):
 
         return means, psi, Lambda
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -6222,12 +6593,19 @@ class PCA(BaseProjection):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "use_std": [bool],
+        "whiten": [bool],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
-        n_components: NonNegativeInt | NonNegativeFloat | None = None,
+        n_components: PositiveInt | None = None,
         use_std: bool = True,
         whiten: bool = False,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -6245,6 +6623,8 @@ class PCA(BaseProjection):
         self.use_std = use_std
         self.whiten = whiten
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -6256,10 +6636,6 @@ class PCA(BaseProjection):
                     self.n_components_ = min(n_samples, n_features)
                 case int():
                     self.n_components_ = self.n_components
-                case float():
-                    self.n_components_ = min(
-                        n_features, int(self.n_components * n_features)
-                    )
 
             self.mean_ = x.mean(axis=0)
 
@@ -6448,20 +6824,31 @@ class ICA(BaseProjection):
         n_components: number of components to keep; if None, n_components is set to the number of features
         max_iter: maximum number of iterations during fit
         tol: a positive scalar giving the tolerance at which the un-mixing matrix is considered to have converged
+        alpha: learning rate
         w_init: initial un-mixing array; if w_init=None, then an array of values drawn from a normal distribution is used
         random_state: used to initialize w_init when not specified, with a normal distribution
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "alpha": [Interval(float, 0.0, None, "neither")],
+        "w_init": [Float2D, None],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
-        n_components: NonNegativeInt | None = None,
-        max_iter: NonNegativeInt = 200,
+        n_components: PositiveInt | None = None,
+        max_iter: PositiveInt = 200,
         tol: NonNegativeFloat = 0.0001,
-        alpha: NonNegativeFloat = 0.01,
+        alpha: PositiveFloat = 0.01,
         w_init: Float2D | None = None,
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -6478,6 +6865,8 @@ class ICA(BaseProjection):
         self.w_init = w_init
         self.random_state = random_state
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -6610,19 +6999,33 @@ class FastICA(BaseProjection):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "algorithm": ["parallel", "deflation"],
+        "whiten": ["arbitrary-variance", "unit-variance", False],
+        "fun": ["logcosh", "exp", "cube", Callable],
+        "fun_args": [dict, None],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "w_init": [Float2D, None],
+        "whiten_solver": ["eigh", "svd"],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
-        n_components: NonNegativeInt | None = None,
+        n_components: PositiveInt | None = None,
         algorithm: Literal["parallel", "deflation"] = "parallel",
         whiten: Literal["arbitrary-variance", "unit-variance", False] = "unit-variance",
         fun: Literal["logcosh", "exp", "cube"] | Callable = "logcosh",
         fun_args: dict | None = None,
-        max_iter: NonNegativeInt = 200,
+        max_iter: PositiveInt = 200,
         tol: NonNegativeFloat = 0.0001,
         w_init: Float2D | None = None,
         whiten_solver: Literal["eigh", "svd"] = "svd",
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -6647,6 +7050,8 @@ class FastICA(BaseProjection):
         self.whiten_solver = whiten_solver
         self.random_state = random_state
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -6939,20 +7344,35 @@ class TSNE(BaseProjection):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "perplexity": [Interval(float, 0.0, None, "neither")],
+        "early_exaggeration": [Interval(float, 0.0, None, "neither")],
+        "learning_rate": [Interval(float, 0.0, None, "neither"), "auto"],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "n_iter_without_progress": [Interval(int, 1, None, "left")],
+        "min_grad_norm": [Interval(float, 0.0, None, "left")],
+        "metric": [MetricType],
+        "metric_params": [dict, None],
+        "init": ["random", "pca", Float2D],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
-        n_components: NonNegativeInt = 2,
-        perplexity: NonNegativeFloat = 30.0,
-        early_exaggeration: NonNegativeFloat = 12.0,
-        learning_rate: NonNegativeFloat | Literal["auto"] = "auto",
-        max_iter: NonNegativeInt = 300,
-        n_iter_without_progress: NonNegativeInt = 100,
+        n_components: PositiveInt = 2,
+        perplexity: PositiveFloat = 30.0,
+        early_exaggeration: PositiveFloat = 12.0,
+        learning_rate: PositiveFloat | Literal["auto"] = "auto",
+        max_iter: PositiveInt = 300,
+        n_iter_without_progress: PositiveInt = 100,
         min_grad_norm: NonNegativeFloat = 1e-7,
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         init: Literal["random", "pca"] | Float2D = "pca",
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
         # internally created
@@ -6975,6 +7395,8 @@ class TSNE(BaseProjection):
         self.init = init
         self.random_state = random_state
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -7136,20 +7558,35 @@ class UMAP(BaseProjection):
         verbose: verbosity level
     """
 
+    _parameter_constraints = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "n_neighbors": [Interval(int, 1, None, "left")],
+        "min_dist": [Interval(float, 0.0, None, "left")],
+        "init_lr": [Interval(float, 0.0, None, "neither")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "n_iter_without_progress": [Interval(int, 1, None, "left")],
+        "min_grad_norm": [Interval(float, 0.0, None, "left")],
+        "metric": [MetricType],
+        "metric_params": [dict, None],
+        "init": ["random", "pca", "spectral", Float2D],
+        "random_state": [Interval(int, 0, None, "left"), None],
+        "verbose": [VerboseLevel, 0, 1, 2],
+    }
+
     def __init__(
         self,
-        n_components: NonNegativeInt = 2,
-        n_neighbors: NonNegativeInt = 15,
+        n_components: PositiveInt = 2,
+        n_neighbors: PositiveInt = 15,
         min_dist: NonNegativeFloat = 0.1,
-        init_lr: NonNegativeFloat = 1.0,
-        max_iter: NonNegativeInt = 300,
-        n_iter_without_progress: NonNegativeInt = 100,
+        init_lr: PositiveFloat = 1.0,
+        max_iter: PositiveInt = 300,
+        n_iter_without_progress: PositiveInt = 100,
         min_grad_norm: NonNegativeFloat = 1e-5,
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         init: Literal["random", "pca", "spectral"] | Float2D = "spectral",
         random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
         # internally created
@@ -7171,6 +7608,8 @@ class UMAP(BaseProjection):
         self.init = init
         self.random_state = random_state
 
+    @_validate_params
+    @_validate_input(ensure_2d=True, requires_y=False)
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
