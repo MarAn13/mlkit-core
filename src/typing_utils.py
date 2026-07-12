@@ -43,3 +43,5 @@ type PositiveFloat = Annotated[float, "Value must be > 0.0"]
 type MetricType = (
     Literal["manhattan", "euclidean", "minkowski", "precomputed"] | Callable
 )
+type RandomStateType = NonNegativeInt | np.random.Generator | None
+type VerboseType = VerboseLevel | Literal[0, 1, 2]

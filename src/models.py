@@ -26,6 +26,8 @@ from typing_utils import (
     PositiveInt,
     NonNegativeInt,
     MetricType,
+    RandomStateType,
+    VerboseType,
 )
 
 from validation import (
@@ -120,8 +122,13 @@ class BaseModel(ABC):
     The abstract class of ML models.
     """
 
-    def __init__(self, verbose: VerboseLevel | Literal[0, 1, 2]) -> None:
+    def __init__(
+        self,
+        verbose: VerboseType,
+        random_state: RandomStateType = None,
+    ) -> None:
         self.verbose = VerboseLevel(verbose)
+        self._rng = np.random.default_rng(random_state)
         self.is_fitted_ = False
 
     def score(self, x: Features, y: TargetLabels | TargetValues) -> float:
@@ -173,8 +180,12 @@ class BaseClassifier(BaseModel):
     The abstract class of ML classifiers.
     """
 
-    def __init__(self, verbose: VerboseLevel) -> None:
-        super().__init__(verbose)
+    def __init__(
+        self,
+        verbose: VerboseType,
+        random_state: RandomStateType = None,
+    ) -> None:
+        super().__init__(verbose, random_state)
 
     @_validate_params
     @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
@@ -229,8 +240,12 @@ class BaseRegressor(BaseModel):
     The abstract class of ML regressors.
     """
 
-    def __init__(self, verbose: VerboseLevel) -> None:
-        super().__init__(verbose)
+    def __init__(
+        self,
+        verbose: VerboseType,
+        random_state: RandomStateType = None,
+    ) -> None:
+        super().__init__(verbose, random_state)
 
     @_validate_params
     @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
@@ -269,8 +284,12 @@ class BaseClusterer(BaseModel):
     The abstract class of ML clusterers.
     """
 
-    def __init__(self, verbose: VerboseLevel) -> None:
-        super().__init__(verbose)
+    def __init__(
+        self,
+        verbose: VerboseType,
+        random_state: RandomStateType = None,
+    ) -> None:
+        super().__init__(verbose, random_state)
 
     @_validate_params
     @_validate_input(ensure_2d=True, requires_y=False, requires_sw=True)
@@ -314,8 +333,12 @@ class BaseProjection(BaseModel):
     The abstract class of ML dimensionality reduction models.
     """
 
-    def __init__(self, verbose: VerboseLevel) -> None:
-        super().__init__(verbose)
+    def __init__(
+        self,
+        verbose: VerboseType,
+        random_state: RandomStateType = None,
+    ) -> None:
+        super().__init__(verbose, random_state)
 
     @_validate_params
     @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
@@ -369,7 +392,7 @@ class DummyRegressor(BaseRegressor):
         "strategy": ["mean", "median", "quantile", "constant"],
         "constant": [int, float, None],
         "quantile": [Interval(float, 0.0, 1.0, "both"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -377,7 +400,7 @@ class DummyRegressor(BaseRegressor):
         strategy: Literal["mean", "median", "quantile", "constant"] = "mean",
         constant: int | float | None = None,
         quantile: NonNegativeFloat | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
         # internally created
@@ -451,13 +474,13 @@ class LinearRegression(BaseRegressor):
 
     _parameter_constraints = {
         "alpha": [Interval(float, 0.0, None, "neither")],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
         self,
         alpha: PositiveFloat = 0.1,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         self.intercept_ = None
@@ -598,13 +621,13 @@ class LWLR(BaseRegressor):
 
     _parameter_constraints = {
         "tau": [Interval(float, 0.0, None, "neither")],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
         self,
         tau: NonNegativeFloat = 0.5,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
         self.x_ = None
@@ -674,7 +697,7 @@ class SVR(BaseRegressor):
         "degree": [Interval(int, 0, None, "left")],
         "coef0": [float],
         "gamma": ["scale", "auto", Interval(float, 0.0, None, "left")],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -687,7 +710,7 @@ class SVR(BaseRegressor):
         degree: NonNegativeInt = 3,
         coef0: float = 0.0,
         gamma: Literal["scale", "auto"] | NonNegativeFloat = "scale",
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         self.max_iter = max_iter
@@ -1065,8 +1088,8 @@ class DecisionTreeRegressor(BaseRegressor):
         ],
         "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
         "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -1081,10 +1104,10 @@ class DecisionTreeRegressor(BaseRegressor):
         min_samples_leaf: PositiveInt | PositiveFloat = 1,
         min_weight_fraction_leaf: NonNegativeFloat = 0.0,
         min_impurity_decrease: NonNegativeFloat = 0.0,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.SILENT,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.impurity_fn_ = None
         self.max_features_ = None
@@ -1107,7 +1130,6 @@ class DecisionTreeRegressor(BaseRegressor):
         self.min_samples_leaf = min_samples_leaf
         self.min_weight_fraction_leaf = min_weight_fraction_leaf
         self.min_impurity_decrease = min_impurity_decrease
-        self.random_state = random_state
 
     def apply(self, x: Features) -> Int1D:
         """
@@ -1146,8 +1168,6 @@ class DecisionTreeRegressor(BaseRegressor):
     ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             n_features = x.shape[1]
             match self.max_features:
@@ -1248,7 +1268,7 @@ class DecisionTreeRegressor(BaseRegressor):
 
         # select split
         features_all = np.arange(x.shape[1])
-        features_chosen = np.random.choice(
+        features_chosen = self._rng.choice(
             features_all, replace=False, size=self.max_features_
         )
         best_split = self.Split()
@@ -1261,7 +1281,7 @@ class DecisionTreeRegressor(BaseRegressor):
                 case "random":
                     min_val = x[:, feature].min()
                     max_val = x[:, feature].max()
-                    thresholds = np.random.uniform(min_val, max_val, size=1)
+                    thresholds = self._rng.uniform(min_val, max_val, size=1)
             # evaluate potential thresholds and select the best one
             for threshold in thresholds:
                 mask_child_l = x[:, feature] <= threshold
@@ -1593,8 +1613,8 @@ class BaggingRegressor(BaseRegressor):
         "bootstrap": [bool],
         "bootstrap_features": [bool],
         "oob_score": [bool],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -1606,10 +1626,10 @@ class BaggingRegressor(BaseRegressor):
         bootstrap: bool = True,
         bootstrap_features: bool = False,
         oob_score: bool = False,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.estimator_ = None
         self.estimators_ = None
@@ -1624,7 +1644,6 @@ class BaggingRegressor(BaseRegressor):
         self.bootstrap = bootstrap
         self.bootstrap_features = bootstrap_features
         self.oob_score = oob_score
-        self.random_state = random_state
 
     def _predict(self, x: Features) -> TargetLabels:
         preds = self._estimator_predict(x)
@@ -1658,9 +1677,6 @@ class BaggingRegressor(BaseRegressor):
     ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
-
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             if self.estimator is None:
                 self.estimator_ = DecisionTreeRegressor(verbose=self.verbose)
@@ -1702,10 +1718,10 @@ class BaggingRegressor(BaseRegressor):
         )
         for _ in range(self.n_estimators):
             estimator = copy.deepcopy(self.estimator_)
-            _samples_indices = np.random.choice(
+            _samples_indices = self._rng.choice(
                 samples_indices, replace=self.bootstrap, size=max_samples
             )
-            _feature_indices = np.random.choice(
+            _feature_indices = self._rng.choice(
                 feature_indices, replace=self.bootstrap_features, size=max_features
             )
             _x = x[_samples_indices][:, _feature_indices]
@@ -1778,8 +1794,8 @@ class AdaBoostRegressor(BaseRegressor):
             Interval(float, 0.0, None, "neither"),
         ],
         "loss": ["linear", "square", "exponential"],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -1788,10 +1804,10 @@ class AdaBoostRegressor(BaseRegressor):
         n_estimators: PositiveInt = 50,
         learning_rate: PositiveFloat = 1.0,
         loss: Literal["linear", "square", "exponential"] = "linear",
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.estimator_ = None
         self.estimators_ = None
@@ -1804,7 +1820,6 @@ class AdaBoostRegressor(BaseRegressor):
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
         self.loss = loss
-        self.random_state = random_state
 
     def _predict(self, x: Features) -> TargetValues:
         n_samples = x.shape[0]
@@ -1844,12 +1859,9 @@ class AdaBoostRegressor(BaseRegressor):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
-
             if self.estimator is None:
                 self.estimator_ = DecisionTreeRegressor(
-                    max_depth=3, random_state=self.random_state, verbose=self.verbose
+                    max_depth=3, random_state=self._rng, verbose=self.verbose
                 )
             else:
                 self.estimator_ = self.estimator
@@ -1894,7 +1906,7 @@ class AdaBoostRegressor(BaseRegressor):
         self.n_estimators_ = 0
         for i in range(self.n_estimators):
             # samples to train weak learner
-            _indices = np.random.choice(
+            _indices = self._rng.choice(
                 indices, replace=True, p=sample_weight, size=n_samples
             )
             _x, _y = x[_indices], y[_indices]
@@ -1995,8 +2007,8 @@ class GradientBoostingRegressor(BaseRegressor):
         "validation_fraction": [Interval(float, 0.0, 1.0, "neither")],
         "n_iter_no_change": [Interval(int, 1, None, "left"), None],
         "tol": [Interval(float, 0.0, None, "left")],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -2020,10 +2032,10 @@ class GradientBoostingRegressor(BaseRegressor):
         validation_fraction: PositiveFloat = 0.1,
         n_iter_no_change: PositiveInt | None = None,
         tol: NonNegativeFloat = 1e-4,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.loss_fn_ = None
         self.grad_fn_ = None
@@ -2058,7 +2070,6 @@ class GradientBoostingRegressor(BaseRegressor):
         self.validation_fraction = validation_fraction
         self.n_iter_no_change = n_iter_no_change
         self.tol = tol
-        self.random_state = random_state
 
     def apply(self, x: Features) -> Int2D:
         """
@@ -2089,9 +2100,6 @@ class GradientBoostingRegressor(BaseRegressor):
     ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
-
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             if sample_weight is None:
                 sample_weight = np.ones(x.shape[0], dtype=np.float64)
@@ -2153,7 +2161,7 @@ class GradientBoostingRegressor(BaseRegressor):
                     val_n_samples = int(self.validation_fraction * n_samples)
                     train_n_samples = n_samples - val_n_samples
                     indices = np.arange(n_samples)
-                    np.random.shuffle(indices)
+                    self._rng.shuffle(indices)
                     self.val_indices_ = indices[:val_n_samples]
                     self.train_indices_ = indices[val_n_samples:]
                 else:
@@ -2211,7 +2219,7 @@ class GradientBoostingRegressor(BaseRegressor):
                 if self.subsample < 1.0:
                     cur_n_samples = int(self.subsample * train_n_samples)
                     positions = np.arange(train_n_samples)
-                    np.random.shuffle(positions)
+                    self._rng.shuffle(positions)
 
                     cur_pos = positions[:cur_n_samples]
                     oob_pos = positions[cur_n_samples:]
@@ -2380,8 +2388,8 @@ class DummyClassifier(BaseClassifier):
     _parameter_constraints = {
         "strategy": ["most_frequent", "prior", "stratified", "uniform", "constant"],
         "constant": [int, float, None],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -2389,11 +2397,11 @@ class DummyClassifier(BaseClassifier):
         strategy: Literal[
             "most_frequent", "prior", "stratified", "uniform", "constant"
         ] = "prior",
-        random_state: NonNegativeInt | None = None,
         constant: int | float | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.classes_ = None
         self.n_classes_ = None
@@ -2401,7 +2409,6 @@ class DummyClassifier(BaseClassifier):
         self.n_features_in_ = None
         # ui
         self.strategy = strategy
-        self.random_state = random_state
         self.constant = constant
 
     def _predict(self, x: Features) -> TargetValues:
@@ -2424,9 +2431,9 @@ class DummyClassifier(BaseClassifier):
                 proba = np.tile(proba, (n_samples, 1))
             case "stratified":
                 p = self.class_prior_ / self.class_prior_.sum()
-                proba = np.random.multinomial(1, p, size=n_samples).astype(np.float64)
+                proba = self._rng.multinomial(1, p, size=n_samples).astype(np.float64)
             case "uniform":
-                cls_indices = np.random.randint(0, self.n_classes_, size=n_samples)
+                cls_indices = self._rng.integers(0, self.n_classes_, size=n_samples)
                 proba = np.zeros((n_samples, self.n_classes_))
                 proba[np.arange(n_samples), cls_indices] = 1.0
             case "constant":
@@ -2451,8 +2458,6 @@ class DummyClassifier(BaseClassifier):
     ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             n_samples = len(y)
             if sample_weight is None:
@@ -2501,7 +2506,7 @@ class LogisticRegressionBinary(BaseClassifier):
 
     _parameter_constraints = {
         "alpha": [Interval(float, 0.0, None, "neither")],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -2722,13 +2727,13 @@ class LogisticRegression(BaseClassifier):
 
     _parameter_constraints = {
         "alpha": [Interval(float, 0.0, None, "neither")],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
         self,
         alpha: PositiveFloat = 0.1,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         self.classes_ = None
@@ -2966,13 +2971,13 @@ class GDA(BaseClassifier):
 
     _parameter_constraints = {
         "is_cov_shared": [bool],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
         self,
         is_cov_shared: bool = True,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         self.prior_ = None
@@ -3100,7 +3105,7 @@ class SVCBinary(BaseClassifier):
         "coef0": [float],
         "gamma": ["scale", "auto", Interval(float, 0.0, None, "left")],
         "probability": [bool],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -3113,7 +3118,7 @@ class SVCBinary(BaseClassifier):
         coef0: float = 0.0,
         gamma: Literal["scale", "auto"] | float = "scale",
         probability: bool = False,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -3375,7 +3380,7 @@ class SVCBinary(BaseClassifier):
         indices_j = []
         if method == "random":
             choices = np.delete(all_indices, i)
-            indices_j = [np.random.choice(choices)]
+            indices_j = [self._rng.choice(choices)]
         elif method == "hierarchy":
             E_i = E[i]
             E_delta = np.abs(E_i - E)
@@ -3392,14 +3397,14 @@ class SVCBinary(BaseClassifier):
                 candidates = candidates[candidates != max_delta_index]
                 if candidates.size > 0:
                     # append non-bound indices in random order
-                    candidates = np.random.permutation(candidates)
+                    candidates = self._rng.permutation(candidates)
                     indices_j.extend(candidates.tolist())
             # append all other indices as a fallback
             mask_used = np.zeros(n_samples, dtype=bool)
             mask_used[indices_j] = True
             candidates = all_indices[~mask_used]
             if candidates.size > 0:
-                candidates = np.random.permutation(candidates)
+                candidates = self._rng.permutation(candidates)
                 indices_j.extend(candidates.tolist())
         return indices_j
 
@@ -3565,7 +3570,7 @@ class SVC(BaseClassifier):
         "coef0": [float],
         "gamma": ["scale", "auto", Interval(float, 0.0, None, "left")],
         "probability": [bool],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -3578,7 +3583,7 @@ class SVC(BaseClassifier):
         coef0: float = 0.0,
         gamma: Literal["scale", "auto"] | float = "scale",
         probability: bool = False,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -3779,7 +3784,7 @@ class MultinomialNB(BaseClassifier):
         "force_alpha": [bool],
         "fit_prior": [bool],
         "class_prior": [Probs1D, None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -3788,7 +3793,7 @@ class MultinomialNB(BaseClassifier):
         force_alpha: bool = True,
         fit_prior: bool = True,
         class_prior: Probs1D | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -3951,8 +3956,8 @@ class DecisionTreeClassifier(BaseClassifier):
         ],
         "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
         "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -3965,10 +3970,10 @@ class DecisionTreeClassifier(BaseClassifier):
         min_samples_leaf: PositiveInt | PositiveFloat = 1,
         min_weight_fraction_leaf: NonNegativeFloat = 0.0,
         min_impurity_decrease: NonNegativeFloat = 0.0,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.SILENT,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.impurity_fn_ = None
         self.max_features_ = None
@@ -3993,7 +3998,6 @@ class DecisionTreeClassifier(BaseClassifier):
         self.min_samples_leaf = min_samples_leaf
         self.min_weight_fraction_leaf = min_weight_fraction_leaf
         self.min_impurity_decrease = min_impurity_decrease
-        self.random_state = random_state
 
     def apply(self, x: Features) -> Int1D:
         """
@@ -4048,8 +4052,7 @@ class DecisionTreeClassifier(BaseClassifier):
     ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
+
             self.classes_ = np.unique(y)
             self.n_classes_ = self.classes_.size
 
@@ -4153,7 +4156,7 @@ class DecisionTreeClassifier(BaseClassifier):
 
         # select split
         features_all = np.arange(x.shape[1])
-        features_chosen = np.random.choice(
+        features_chosen = self._rng.choice(
             features_all, replace=False, size=self.max_features_
         )
         best_split = self.Split()
@@ -4166,7 +4169,7 @@ class DecisionTreeClassifier(BaseClassifier):
                 case "random":
                     min_val = x[:, feature].min()
                     max_val = x[:, feature].max()
-                    thresholds = np.random.uniform(min_val, max_val, size=1)
+                    thresholds = self._rng.uniform(min_val, max_val, size=1)
 
             # evaluate potential thresholds and select the best one
             for threshold in thresholds:
@@ -4472,8 +4475,8 @@ class BaggingClassifier(BaseClassifier):
         "bootstrap": [bool],
         "bootstrap_features": [bool],
         "oob_score": [bool],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -4485,10 +4488,10 @@ class BaggingClassifier(BaseClassifier):
         bootstrap: bool = True,
         bootstrap_features: bool = False,
         oob_score: bool = False,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.classes_ = None
         self.n_classes_ = None
@@ -4505,7 +4508,6 @@ class BaggingClassifier(BaseClassifier):
         self.bootstrap = bootstrap
         self.bootstrap_features = bootstrap_features
         self.oob_score = oob_score
-        self.random_state = random_state
 
     def _predict(self, x: Features) -> TargetLabels:
         preds = None
@@ -4589,8 +4591,7 @@ class BaggingClassifier(BaseClassifier):
     ) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
+
             self.classes_ = np.unique(y)
             self.n_classes_ = self.classes_.size
 
@@ -4634,10 +4635,10 @@ class BaggingClassifier(BaseClassifier):
         )
         for _ in range(self.n_estimators):
             estimator = copy.deepcopy(self.estimator_)
-            _samples_indices = np.random.choice(
+            _samples_indices = self._rng.choice(
                 samples_indices, replace=self.bootstrap, size=max_samples
             )
-            _feature_indices = np.random.choice(
+            _feature_indices = self._rng.choice(
                 feature_indices, replace=self.bootstrap_features, size=max_features
             )
             _x = x[_samples_indices][:, _feature_indices]
@@ -4709,8 +4710,8 @@ class AdaBoostClassifier(BaseClassifier):
         "learning_rate": [
             Interval(float, 0.0, None, "neither"),
         ],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -4718,10 +4719,10 @@ class AdaBoostClassifier(BaseClassifier):
         estimator: BaseClassifier | None = None,
         n_estimators: PositiveInt = 50,
         learning_rate: PositiveFloat = 1.0,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.classes_ = None
         self.n_classes_ = None
@@ -4733,7 +4734,6 @@ class AdaBoostClassifier(BaseClassifier):
         self.estimator = estimator
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
-        self.random_state = random_state
 
     def _predict(self, x: Features) -> TargetLabels:
         proba = self._predict_proba(x)
@@ -4772,15 +4772,12 @@ class AdaBoostClassifier(BaseClassifier):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
-
             self.classes_ = np.unique(y)
             self.n_classes_ = self.classes_.size
 
             if self.estimator is None:
                 self.estimator_ = DecisionTreeClassifier(
-                    max_depth=1, random_state=self.random_state, verbose=self.verbose
+                    max_depth=1, random_state=self._rng, verbose=self.verbose
                 )
             else:
                 self.estimator_ = self.estimator
@@ -4911,8 +4908,8 @@ class GradientBoostingClassifier(BaseClassifier):
         "validation_fraction": [Interval(float, 0.0, 1.0, "neither")],
         "n_iter_no_change": [Interval(int, 1, None, "left"), None],
         "tol": [Interval(float, 0.0, None, "left")],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -4936,10 +4933,10 @@ class GradientBoostingClassifier(BaseClassifier):
         validation_fraction: PositiveFloat = 0.1,
         n_iter_no_change: PositiveInt | None = None,
         tol: NonNegativeFloat = 1e-4,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.loss_fn_ = None
         self.grad_fn_ = None
@@ -4976,7 +4973,6 @@ class GradientBoostingClassifier(BaseClassifier):
         self.validation_fraction = validation_fraction
         self.n_iter_no_change = n_iter_no_change
         self.tol = tol
-        self.random_state = random_state
 
     def apply(self, x: Features) -> Int2D:
         """
@@ -5039,9 +5035,6 @@ class GradientBoostingClassifier(BaseClassifier):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
-
             if sample_weight is None:
                 sample_weight = np.ones(x.shape[0], dtype=np.float64)
 
@@ -5096,7 +5089,7 @@ class GradientBoostingClassifier(BaseClassifier):
                     val_n_samples = int(self.validation_fraction * n_samples)
                     train_n_samples = n_samples - val_n_samples
                     indices = np.arange(n_samples)
-                    np.random.shuffle(indices)
+                    self._rng.shuffle(indices)
                     self.val_indices_ = indices[:val_n_samples]
                     self.train_indices_ = indices[val_n_samples:]
                 else:
@@ -5156,7 +5149,7 @@ class GradientBoostingClassifier(BaseClassifier):
                 if self.subsample < 1.0:
                     cur_n_samples = int(self.subsample * train_n_samples)
                     positions = np.arange(train_n_samples)
-                    np.random.shuffle(positions)
+                    self._rng.shuffle(positions)
 
                     cur_pos = positions[:cur_n_samples]
                     oob_pos = positions[cur_n_samples:]
@@ -5442,8 +5435,8 @@ class KMeans(BaseClusterer):
         "n_init": ["auto", Interval(int, 1, None, "left")],
         "max_iter": [Interval(int, 1, None, "left")],
         "tol": [Interval(float, 0.0, None, "neither")],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -5453,10 +5446,10 @@ class KMeans(BaseClusterer):
         n_init: Literal["auto"] | PositiveInt = "auto",
         max_iter: PositiveInt = 300,
         tol: NonNegativeFloat = 0.0001,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.cluster_centers_ = None
         self.labels_ = None
@@ -5469,7 +5462,6 @@ class KMeans(BaseClusterer):
         self.n_init = n_init
         self.max_iter = max_iter
         self.tol = tol
-        self.random_state = random_state
 
     def predict(self, x: Features) -> ClusterLabels:
         self._check_is_fitted()
@@ -5517,9 +5509,6 @@ class KMeans(BaseClusterer):
             # center data (numerical stability) with weighting
             x_mean = np.average(x, axis=0, weights=sample_weight)
             _x = x - x_mean
-
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             match self.init:
                 case "k-means++":
@@ -5597,7 +5586,7 @@ class KMeans(BaseClusterer):
                                 x[mask_c], axis=0, weights=sample_weight[mask_c]
                             )
                         else:
-                            index = np.random.randint(0, n_samples)
+                            index = self._rng.integers(0, n_samples)
                             clusters[k] = x[index]
 
                     distance = pairwise_distances(x, clusters, metric="euclidean")
@@ -5643,7 +5632,7 @@ class KMeans(BaseClusterer):
 
         # assign the first cluster
         p_init = sample_weight / sample_weight.sum()
-        cluster_index = np.random.choice(n_samples, p=p_init)
+        cluster_index = self._rng.choice(n_samples, p=p_init)
         clusters[0] = x[cluster_index]
 
         for i in range(1, self.n_clusters):
@@ -5660,7 +5649,7 @@ class KMeans(BaseClusterer):
                 else:
                     p = distance_nearest_square / sum_dist
 
-                cluster_index = np.random.choice(n_samples, p=p)
+                cluster_index = self._rng.choice(n_samples, p=p)
                 clusters[i] = x[cluster_index]
 
                 # calculate inertia using all assigned clusters
@@ -5684,7 +5673,7 @@ class KMeans(BaseClusterer):
         n_samples, n_features = x.shape
 
         clusters = np.zeros((self.n_clusters, n_features), dtype=np.float64)
-        cluster_indices = np.random.choice(
+        cluster_indices = self._rng.choice(
             np.arange(n_samples), replace=False, size=self.n_clusters
         )
         clusters = x[cluster_indices]
@@ -5757,8 +5746,8 @@ class GaussianMixture(BaseClusterer):
         "weights_init": [Float1D, None],
         "means_init": [Float2D, None],
         "precisions_init": [np.ndarray, None],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
         "verbose_interval": [Interval(int, 1, None, "left")],
     }
 
@@ -5776,11 +5765,11 @@ class GaussianMixture(BaseClusterer):
         weights_init: Float1D | None = None,
         means_init: Float2D | None = None,
         precisions_init: np.ndarray | None = None,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
         verbose_interval: PositiveInt = 10,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.weights_ = None
         self.means_ = None
@@ -5802,7 +5791,6 @@ class GaussianMixture(BaseClusterer):
         self.weights_init = weights_init
         self.means_init = means_init
         self.precisions_init = precisions_init
-        self.random_state = random_state
         self.verbose_interval = verbose_interval
 
     def _init_fn(
@@ -5817,7 +5805,7 @@ class GaussianMixture(BaseClusterer):
             kmeans = KMeans(
                 self.n_components,
                 init="k-means++",
-                random_state=self.random_state,
+                random_state=self._rng,
                 verbose=VerboseLevel.SILENT,
             )
 
@@ -5832,7 +5820,7 @@ class GaussianMixture(BaseClusterer):
                     )
 
         elif self.init_params == "random_from_data":
-            indices = np.random.choice(n_samples, replace=False, size=self.n_components)
+            indices = self._rng.choice(n_samples, replace=False, size=self.n_components)
             means = x[indices]
 
         distance = pairwise_distances(x, means, metric="euclidean")
@@ -5930,14 +5918,14 @@ class GaussianMixture(BaseClusterer):
         """
         n_features = self.means_.shape[1]
 
-        labels = np.random.choice(
+        labels = self._rng.choice(
             np.arange(self.n_components), p=self.weights_, size=n_samples
         )
         x = np.zeros((n_samples, n_features))
         for k in range(self.n_components):
             mask_k = labels == k
             if mask_k.any():
-                x[mask_k] = np.random.multivariate_normal(
+                x[mask_k] = self._rng.multivariate_normal(
                     mean=self.means_[k], cov=self.covariances_[k], size=mask_k.sum()
                 )
 
@@ -5952,9 +5940,6 @@ class GaussianMixture(BaseClusterer):
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
-
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             self._fit(x)
             self.is_fitted_ = True
@@ -6132,7 +6117,7 @@ class DBSCAN(BaseClusterer):
         "metric": [MetricType],
         "metric_params": [dict, None],
         "p": [Interval(float, 0.0, None, "neither"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -6142,7 +6127,7 @@ class DBSCAN(BaseClusterer):
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         p: PositiveFloat | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -6300,8 +6285,8 @@ class FactorAnalysis(BaseProjection):
         "max_iter": [Interval(int, 1, None, "left")],
         "n_init": [Interval(int, 1, None, "left")],
         "noise_variance_init": [Features1D, None],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
         "verbose_interval": [Interval(int, 1, None, "left")],
     }
 
@@ -6312,11 +6297,11 @@ class FactorAnalysis(BaseProjection):
         max_iter: PositiveInt = 1000,
         n_init: PositiveInt = 1,
         noise_variance_init: Features1D | None = None,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
         verbose_interval: PositiveInt = 10,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.components_ = None
         self.loglike_ = None
@@ -6329,7 +6314,6 @@ class FactorAnalysis(BaseProjection):
         self.max_iter = max_iter
         self.n_init = n_init
         self.noise_variance_init = noise_variance_init
-        self.random_state = random_state
         self.verbose_interval = verbose_interval
 
     def _init_fn(self, x: Features) -> tuple[Features1D, Features1D, Float2D]:
@@ -6361,7 +6345,7 @@ class FactorAnalysis(BaseProjection):
         EVal_q = S[: self.n_components] ** 2 / n_samples  # from SVD definition
         var = np.mean(psi)
         # get random orthogonal matrix R (orthonormal)
-        A = np.random.randn(self.n_components, self.n_components)
+        A = self._rng.normal(size=(self.n_components, self.n_components))
         R, _ = np.linalg.qr(A)
         sqrt_arg = np.clip(EVal_q - var, 0.0, None)
         Lambda = (EVec_q.T * np.sqrt(sqrt_arg)[np.newaxis, :]) @ R
@@ -6374,7 +6358,7 @@ class FactorAnalysis(BaseProjection):
         # introduce some noise (randomness)
         # to try to overcome local maxima
         eps = 1e-3
-        Lambda += eps * np.random.randn(*Lambda.shape)
+        Lambda += eps * self._rng.normal(size=Lambda.shape)
         if self.noise_variance_init is None:
             psi += eps * np.random.randn(psi.shape[0])
             psi = np.clip(psi, 1e-8, None)
@@ -6388,9 +6372,6 @@ class FactorAnalysis(BaseProjection):
             scope_logger.info("Configuring parameters...")
 
             n_features = x.shape[1]
-
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             if self.n_components is None:
                 self.n_components = n_features
@@ -6600,7 +6581,7 @@ class PCA(BaseProjection):
         "n_components": [Interval(int, 1, None, "left"), None],
         "use_std": [bool],
         "whiten": [bool],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -6608,7 +6589,7 @@ class PCA(BaseProjection):
         n_components: PositiveInt | None = None,
         use_std: bool = True,
         whiten: bool = False,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
         # internally created
@@ -6839,8 +6820,8 @@ class ICA(BaseProjection):
         "tol": [Interval(float, 0.0, None, "left")],
         "alpha": [Interval(float, 0.0, None, "neither")],
         "w_init": [Float2D, None],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -6850,10 +6831,10 @@ class ICA(BaseProjection):
         tol: NonNegativeFloat = 0.0001,
         alpha: PositiveFloat = 0.01,
         w_init: Float2D | None = None,
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.n_features_in_ = None
         self.mean_ = None
@@ -6866,7 +6847,6 @@ class ICA(BaseProjection):
         self.tol = tol
         self.alpha = alpha
         self.w_init = w_init
-        self.random_state = random_state
 
     @_validate_params
     @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
@@ -6874,9 +6854,6 @@ class ICA(BaseProjection):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
             n_features = x.shape[1]
-
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             if self.n_components is None:
                 self.n_components = n_features
@@ -6886,7 +6863,7 @@ class ICA(BaseProjection):
             if self.w_init is not None:
                 self.w_init_ = self.w_init
             else:
-                self.w_init_ = np.random.normal(size=(self.n_components, n_features))
+                self.w_init_ = self._rng.normal(size=(self.n_components, n_features))
 
             components, mixing, n_iter = self._fit(x)
             self.components_ = components
@@ -7012,8 +6989,8 @@ class FastICA(BaseProjection):
         "tol": [Interval(float, 0.0, None, "left")],
         "w_init": [Float2D, None],
         "whiten_solver": ["eigh", "svd"],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -7027,10 +7004,10 @@ class FastICA(BaseProjection):
         tol: NonNegativeFloat = 0.0001,
         w_init: Float2D | None = None,
         whiten_solver: Literal["eigh", "svd"] = "svd",
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ):
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.n_features_in_ = None
         self.mean_ = None
@@ -7051,7 +7028,6 @@ class FastICA(BaseProjection):
         self.tol = tol
         self.w_init = w_init
         self.whiten_solver = whiten_solver
-        self.random_state = random_state
 
     @_validate_params
     @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
@@ -7061,9 +7037,6 @@ class FastICA(BaseProjection):
 
             n_samples, n_features = x.shape
             self.n_features_in_ = n_features
-
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             if self.n_components is None:
                 self.n_components = n_features
@@ -7106,7 +7079,7 @@ class FastICA(BaseProjection):
             if self.w_init is not None:
                 self.w_init_ = self.w_init
             else:
-                self.w_init_ = np.random.normal(
+                self.w_init_ = self._rng.normal(
                     size=(self.n_components, self.n_components)
                 )
 
@@ -7358,8 +7331,8 @@ class TSNE(BaseProjection):
         "metric": [MetricType],
         "metric_params": [dict, None],
         "init": ["random", "pca", Float2D],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -7374,8 +7347,8 @@ class TSNE(BaseProjection):
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         init: Literal["random", "pca"] | Float2D = "pca",
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
         # internally created
@@ -7396,7 +7369,6 @@ class TSNE(BaseProjection):
         self.metric = metric
         self.metric_params = metric_params
         self.init = init
-        self.random_state = random_state
 
     @_validate_params
     @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
@@ -7405,8 +7377,6 @@ class TSNE(BaseProjection):
             scope_logger.info("Configuring parameters...")
 
             n_samples = x.shape[0]
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             if self.perplexity > n_samples:
                 scope_logger.warning(
@@ -7448,7 +7418,7 @@ class TSNE(BaseProjection):
             match self.init:
                 case "random":
                     y = (
-                        np.random.standard_t(df=10, size=(n_samples, self.n_components))
+                        self._rng.standard_t(df=10, size=(n_samples, self.n_components))
                         * eps
                     )
                 case "pca":
@@ -7572,8 +7542,8 @@ class UMAP(BaseProjection):
         "metric": [MetricType],
         "metric_params": [dict, None],
         "init": ["random", "pca", "spectral", Float2D],
-        "random_state": [Interval(int, 0, None, "left"), None],
-        "verbose": [VerboseLevel, 0, 1, 2],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -7588,10 +7558,10 @@ class UMAP(BaseProjection):
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         init: Literal["random", "pca", "spectral"] | Float2D = "spectral",
-        random_state: NonNegativeInt | None = None,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
-        super().__init__(verbose)
+        super().__init__(verbose, random_state)
         # internally created
         self.embedding_ = None
         self.cross_entropy_ = None
@@ -7609,16 +7579,12 @@ class UMAP(BaseProjection):
         self.metric = metric
         self.metric_params = metric_params
         self.init = init
-        self.random_state = random_state
 
     @_validate_params
     @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
     def fit(self, x: Features, y: None = None) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
-
-            if self.random_state is not None:
-                np.random.seed(self.random_state)
 
             self._fit(x)
 
@@ -7647,7 +7613,7 @@ class UMAP(BaseProjection):
             match self.init:
                 case "random":
                     y = (
-                        np.random.standard_t(df=10, size=(n_samples, self.n_components))
+                        self._rng.standard_t(df=10, size=(n_samples, self.n_components))
                         * eps
                     )
                 case "pca":

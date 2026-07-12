@@ -118,18 +118,46 @@ def _check_array_type(val: Any, alias: Any) -> bool:
     return False
 
 
-def _is_value_in_type_alias(val: Any, alias: Any) -> bool:
+def _check_type_alias(val: Any, alias: Any) -> bool:
     """
     Type alias expansion and check for complex types (e.g. MetricType).
     """
-    actual_type = getattr(alias, "__value__", alias)
+    if alias is Any:
+        return True
 
-    for arg in get_args(actual_type):
-        if get_origin(arg) is Literal:
-            if val in get_args(arg):
-                return True
-        elif arg is Callable and callable(val):
+    if get_origin(alias) is Literal:
+        allowed_values = get_args(alias)
+        if val in allowed_values:
             return True
+        if hasattr(val, "value") and val.value in allowed_values:
+            return True
+        return False
+
+    actual_type = getattr(alias, "__value__", alias)
+    origin = get_origin(actual_type)
+
+    # complex alias
+    if origin is not None or hasattr(alias, "__value__"):
+        args = get_args(actual_type) if origin else get_args(alias)
+
+        # clean type alias without Unions
+        if not args and hasattr(alias, "__value__"):
+            return _check_type_alias(val, alias.__value__)
+
+        # check Unions
+        for sub_arg in args:
+            if _check_type_alias(val, sub_arg):
+                return True
+        return False
+
+    if alias is Callable and callable(val):
+        return True
+
+    if isinstance(alias, type) and isinstance(val, alias):
+        return True
+
+    if not isinstance(val, np.ndarray) and val == alias:
+        return True
 
     return False
 
@@ -151,22 +179,13 @@ def _validate_params(func):
             # check whether any valid option is satisfied
             is_valid = False
             for option in valid_options:
-                if val == option:
+                if hasattr(option, "__value__") and _check_array_type(val, option):
+                    is_valid = True
+                    break
+                elif _check_type_alias(val, option):
                     is_valid = True
                     break
                 elif isinstance(option, Interval) and val in option:
-                    is_valid = True
-                    break
-                elif hasattr(option, "__value__"):
-                    if option is MetricType:
-                        if _is_value_in_type_alias(val, option):
-                            is_valid = True
-                            break
-                    else:
-                        if _check_array_type(val, option):
-                            is_valid = True
-                            break
-                elif isinstance(option, type) and isinstance(val, option):
                     is_valid = True
                     break
 
