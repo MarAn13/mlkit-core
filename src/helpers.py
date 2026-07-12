@@ -3,7 +3,7 @@ import numpy.typing as npt
 import heapq
 from collections.abc import Hashable
 from typing import Any, Callable, Literal
-from typing_utils import NonNegativeFloat, Features
+from typing_utils import NonNegativeFloat, Features, PositiveInt, Samples1D
 from functools import wraps
 from numbers import Integral, Real
 
@@ -95,6 +95,39 @@ def _validate_params(func):
     return wrapper
 
 
+def _check_sample_weight(sample_weight: Any, n_samples: PositiveInt) -> Samples1D:
+    """
+    Validates sample weights against the number of samples.
+    """
+    try:
+        sw_arr = np.asarray(sample_weight, dtype=np.float64)
+    except (ValueError, TypeError) as e:
+        msg = "Expected numeric array for sample weights."
+        raise TypeError(msg) from e
+
+    if not np.isfinite(sw_arr).all():
+        msg = "Sample weights contain nan or inf."
+        raise ValueError(msg)
+
+    if sw_arr.ndim != 1:
+        msg = f"Expected 1D sample weight array; got {sw_arr.ndim} instead."
+        raise ValueError(msg)
+
+    if len(sw_arr) != n_samples:
+        msg = f"Sample weight length mismatch: data has {n_samples} samples, weights have {len(sw_arr)}."
+        raise ValueError(msg)
+
+    if np.any(sw_arr < 0):
+        msg = "Sample weights cannot contain negative values."
+        raise ValueError(msg)
+
+    if np.sum(sw_arr) == 0:
+        msg = "The sum of sample weights cannot be zero."
+        raise ValueError(msg)
+
+    return sw_arr
+
+
 def _check_array(x: Any, ensure_2d: bool = True) -> Features:
     try:
         x_arr = np.asarray(x, dtype=np.float64)
@@ -134,9 +167,12 @@ def _check_x_y(x: Any, y: Any, ensure_2d: bool = True) -> tuple[np.ndarray, np.n
     return x_arr, y_arr
 
 
-def _validate_input(ensure_2d: bool = True, requires_y: bool = False) -> Callable:
+def _validate_input(
+    ensure_2d: bool = True, requires_y: bool = False, requires_sw: bool = False
+) -> Callable:
     """
-    Decorator for automatic parameter validation of methods accepting x and y variables.
+    Decorator for automatic parameter validation.
+    Handles methods accepting x and optional y, sample_weight.
     """
 
     def decorator(func: Callable) -> Callable:
@@ -146,6 +182,20 @@ def _validate_input(ensure_2d: bool = True, requires_y: bool = False) -> Callabl
                 x, y = _check_x_y(x, y, ensure_2d=ensure_2d)
             else:
                 x = _check_array(x, ensure_2d=ensure_2d)
+
+            if requires_sw:
+                n_samples = len(x)
+
+                if "sample_weight" in kwargs:
+                    if kwargs["sample_weight"] is not None:
+                        kwargs["sample_weight"] = _check_sample_weight(
+                            kwargs["sample_weight"], n_samples
+                        )
+
+                elif len(args) > 0 and args[0] is not None:
+                    args_list = list(args)
+                    args_list[0] = _check_sample_weight(args_list[0], n_samples)
+                    args = tuple(args_list)
 
             return func(self, x, y, *args, **kwargs)
 
