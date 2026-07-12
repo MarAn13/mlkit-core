@@ -1,4 +1,4 @@
-from typing import Any, Annotated
+from typing import Any, Annotated, Literal, Callable
 from enum import IntEnum, auto
 import numpy as np
 

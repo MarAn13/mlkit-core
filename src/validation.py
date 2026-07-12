@@ -1,0 +1,289 @@
+from typing import Any, Callable, Literal, get_origin, get_args
+from typing_utils import (
+    Samples1D,
+    Features1D,
+    TargetValues,
+    Logits1D,
+    Probs1D,
+    Gradient1D,
+    Float1D,
+    Features,
+    PositiveInt,
+    Features2D,
+    Samples2D,
+    ProjectedFeatures,
+    Logits2D,
+    Probs2D,
+    Gradient2D,
+    Float2D,
+    TargetLabels,
+    ClusterLabels,
+    Int1D,
+    Int2D,
+    MetricType,
+)
+
+import numpy as np
+from functools import wraps
+
+
+class Interval:
+    """
+    Numeric interval for parameter validation.
+
+    Args:
+        type_: allowed data type
+        left: left interval bound
+        right: right interval bound
+        closed: defines the interval type
+            - "both": [left, right]
+            - "left": [left, right)
+            - "right": (left, right]
+            - "neither": (left, right)
+    """
+
+    def __init__(
+        self,
+        type_: Any,
+        left: int | float | None,
+        right: int | float | None,
+        closed: Literal["left", "right", "both", "neither"] = "both",
+    ):
+        self.type_ = type_
+        self.left = left
+        self.right = right
+        self.closed = closed
+
+    def __contains__(self, val: Any) -> bool:
+        if not isinstance(val, self.type_):
+            return False
+
+        # check left bound
+        if self.left is not None:
+            if self.closed in ("both", "left") and val < self.left:
+                return False
+            if self.closed in ("neither", "right") and val <= self.left:
+                return False
+
+        # check right bound
+        if self.right is not None:
+            if self.closed in ("both", "right") and val > self.right:
+                return False
+            if self.closed in ("neither", "left") and val >= self.right:
+                return False
+
+        return True
+
+
+def _check_array_type(val: Any, alias: Any) -> bool:
+    """
+    NumPy arrays validation.
+    """
+    if not isinstance(val, np.ndarray):
+        return False
+
+    # 1D float
+    if alias in [
+        Samples1D,
+        Features1D,
+        TargetValues,
+        Logits1D,
+        Probs1D,
+        Gradient1D,
+        Float1D,
+    ]:
+        return val.ndim == 1 and np.issubdtype(val.dtype, np.floating)
+
+    # 2D float
+    if alias in [
+        Features,
+        Features2D,
+        Samples2D,
+        ProjectedFeatures,
+        Logits2D,
+        Probs2D,
+        Gradient2D,
+        Float2D,
+    ]:
+        return val.ndim == 2 and np.issubdtype(val.dtype, np.floating)
+
+    # 1D int
+    if alias in [TargetLabels, ClusterLabels, Int1D]:
+        return val.ndim == 1 and np.issubdtype(val.dtype, np.integer)
+
+    # 2D int
+    if alias in [Int2D]:
+        return val.ndim == 2 and np.issubdtype(val.dtype, np.integer)
+
+    return False
+
+
+def _is_value_in_type_alias(val: Any, alias: Any) -> bool:
+    """
+    Type alias expansion and check for complex types (e.g. MetricType).
+    """
+    actual_type = getattr(alias, "__value__", alias)
+
+    for arg in get_args(actual_type):
+        if get_origin(arg) is Literal:
+            if val in get_args(arg):
+                return True
+        elif arg is Callable and callable(val):
+            return True
+
+    return False
+
+
+def _validate_params(func):
+    """
+    Decorator for parameter validation.
+
+    Works by indexing '_parameter_constraints' dictionary.
+    """
+
+    @wraps(func)
+    def wrapper(self, *args, **kwargs):
+        constraints = getattr(self, "_parameter_constraints", {})
+
+        for param_name, valid_options in constraints.items():
+            val = getattr(self, param_name)
+
+            # check whether any valid option is satisfied
+            is_valid = False
+            for option in valid_options:
+                if val == option:
+                    is_valid = True
+                    break
+                elif isinstance(option, Interval) and val in option:
+                    is_valid = True
+                    break
+                elif hasattr(option, "__value__"):
+                    if option is MetricType:
+                        if _is_value_in_type_alias(val, option):
+                            is_valid = True
+                            break
+                    else:
+                        if _check_array_type(val, option):
+                            is_valid = True
+                            break
+                elif isinstance(option, type) and isinstance(val, option):
+                    is_valid = True
+                    break
+
+            if not is_valid:
+                raise ValueError(
+                    f"Parameter '{param_name}' of {self.__class__.__name__} has unsupported value {repr(val)}."
+                )
+
+        return func(self, *args, **kwargs)
+
+    return wrapper
+
+
+def _check_sample_weight(sample_weight: Any, n_samples: PositiveInt) -> Samples1D:
+    """
+    Validates sample weights against the number of samples.
+    """
+    try:
+        sw_arr = np.asarray(sample_weight, dtype=np.float64)
+    except (ValueError, TypeError) as e:
+        msg = "Expected numeric array for sample weights."
+        raise TypeError(msg) from e
+
+    if not np.isfinite(sw_arr).all():
+        msg = "Sample weights contain nan or inf."
+        raise ValueError(msg)
+
+    if sw_arr.ndim != 1:
+        msg = f"Expected 1D sample weight array; got {sw_arr.ndim} instead."
+        raise ValueError(msg)
+
+    if len(sw_arr) != n_samples:
+        msg = f"Sample weight length mismatch: data has {n_samples} samples, weights have {len(sw_arr)}."
+        raise ValueError(msg)
+
+    if np.any(sw_arr < 0):
+        msg = "Sample weights cannot contain negative values."
+        raise ValueError(msg)
+
+    if np.sum(sw_arr) == 0:
+        msg = "The sum of sample weights cannot be zero."
+        raise ValueError(msg)
+
+    return sw_arr
+
+
+def _check_array(x: Any, ensure_2d: bool = True) -> Features:
+    try:
+        x_arr = np.asarray(x, dtype=np.float64)
+    except (ValueError, TypeError) as e:
+        msg = "Expected float 2D array of features."
+        raise TypeError(msg) from e
+
+    if not np.isfinite(x_arr).all():
+        msg = "Feature array contains nan or inf."
+        raise ValueError(msg)
+
+    if ensure_2d and x_arr.ndim != 2:
+        msg = f"Expected 2D feature array; got {x_arr.ndim} instead."
+        raise ValueError(msg)
+
+    return x_arr
+
+
+def _check_x_y(x: Any, y: Any, ensure_2d: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    x_arr = _check_array(x, ensure_2d=ensure_2d)
+    try:
+        y_arr = np.asarray(y)
+    except (ValueError, TypeError) as e:
+        msg = "Expected numeric array target variable."
+        raise TypeError(msg) from e
+
+    if not np.isfinite(y_arr).all():
+        msg = "Target variable array contains nan or inf."
+        raise ValueError(msg)
+
+    if len(x_arr) != len(y_arr):
+        msg = (
+            f"Object number missmatch: x has length {len(x_arr)}, and y - {len(y_arr)}."
+        )
+        raise ValueError(msg)
+
+    return x_arr, y_arr
+
+
+def _validate_input(
+    ensure_2d: bool = True, requires_y: bool = False, requires_sw: bool = False
+) -> Callable:
+    """
+    Decorator for automatic parameter validation.
+    Handles methods accepting x and optional y, sample_weight.
+    """
+
+    def decorator(func: Callable) -> Callable:
+        @wraps(func)
+        def wrapper(self, x: Any, y: Any = None, *args: Any, **kwargs: Any) -> Any:
+            if requires_y:
+                x, y = _check_x_y(x, y, ensure_2d=ensure_2d)
+            else:
+                x = _check_array(x, ensure_2d=ensure_2d)
+
+            if requires_sw:
+                n_samples = len(x)
+
+                if "sample_weight" in kwargs:
+                    if kwargs["sample_weight"] is not None:
+                        kwargs["sample_weight"] = _check_sample_weight(
+                            kwargs["sample_weight"], n_samples
+                        )
+
+                elif len(args) > 0 and args[0] is not None:
+                    args_list = list(args)
+                    args_list[0] = _check_sample_weight(args_list[0], n_samples)
+                    args = tuple(args_list)
+
+            return func(self, x, y, *args, **kwargs)
+
+        return wrapper
+
+    return decorator

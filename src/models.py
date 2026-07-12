@@ -27,10 +27,13 @@ from typing_utils import (
     NonNegativeInt,
     MetricType,
 )
-from helpers import (
+
+from validation import (
     Interval,
     _validate_input,
     _validate_params,
+)
+from helpers import (
     weighted_median,
     zero_divide,
     _tsne_optimize_sigma,
@@ -117,8 +120,8 @@ class BaseModel(ABC):
     The abstract class of ML models.
     """
 
-    def __init__(self, verbose: VerboseLevel) -> None:
-        self.verbose = verbose
+    def __init__(self, verbose: VerboseLevel | Literal[0, 1, 2]) -> None:
+        self.verbose = VerboseLevel(verbose)
         self.is_fitted_ = False
 
     def score(self, x: Features, y: TargetLabels | TargetValues) -> float:
@@ -6128,7 +6131,7 @@ class DBSCAN(BaseClusterer):
         "min_samples": [Interval(int, 1, None, "left")],
         "metric": [MetricType],
         "metric_params": [dict, None],
-        "p": [Interval(float, 0.0, None, "neither")],
+        "p": [Interval(float, 0.0, None, "neither"), None],
         "verbose": [VerboseLevel, 0, 1, 2],
     }
 
