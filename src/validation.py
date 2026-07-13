@@ -20,9 +20,9 @@ from typing_utils import (
     ClusterLabels,
     Int1D,
     Int2D,
-    MetricType,
 )
 
+import inspect
 import numpy as np
 from functools import wraps
 
@@ -162,41 +162,69 @@ def _check_type_alias(val: Any, alias: Any) -> bool:
     return False
 
 
-def _validate_params(func):
+def _validate_params(constraints: dict | Callable | None = None):
     """
     Decorator for parameter validation.
-
     Works by indexing '_parameter_constraints' dictionary.
+    Can accept custom constraints via 'constraints' argument.
     """
+    local_constraints = constraints if isinstance(constraints, dict) else None
 
-    @wraps(func)
-    def wrapper(self, *args, **kwargs):
-        constraints = getattr(self, "_parameter_constraints", {})
+    def decorator(func: Callable) -> Callable:
+        sig = inspect.signature(func)
 
-        for param_name, valid_options in constraints.items():
-            val = getattr(self, param_name)
+        @wraps(func)
+        def wrapper(self, *args: Any, **kwargs: Any) -> Any:
+            if local_constraints is not None:
+                # local custom constraints passed as arg
+                bound_args = sig.bind(self, *args, **kwargs)
+                bound_args.apply_defaults()
+                source_args = bound_args.arguments
+                active_constraints = local_constraints
+            else:
+                # class-specific global constraints
+                active_constraints = getattr(self, "_parameter_constraints", {})
+                source_args = {}
+                for name in active_constraints:
+                    if not hasattr(self, name):
+                        raise AttributeError(
+                            f"{self.__class__.__name__} is missing the '{name}' attribute defined in '_parameter_constraints'."
+                        )
+                    source_args[name] = getattr(self, name)
 
-            # check whether any valid option is satisfied
-            is_valid = False
-            for option in valid_options:
-                if hasattr(option, "__value__") and _check_array_type(val, option):
-                    is_valid = True
-                    break
-                elif _check_type_alias(val, option):
-                    is_valid = True
-                    break
-                elif isinstance(option, Interval) and val in option:
-                    is_valid = True
-                    break
+            for param_name, valid_options in active_constraints.items():
+                if param_name not in source_args:
+                    continue
 
-            if not is_valid:
-                raise ValueError(
-                    f"Parameter '{param_name}' of {self.__class__.__name__} has unsupported value {repr(val)}."
-                )
+                val = source_args[param_name]
 
-        return func(self, *args, **kwargs)
+                # check whether any valid option is satisfied
+                is_valid = False
+                for option in valid_options:
+                    if hasattr(option, "__value__") and _check_array_type(val, option):
+                        is_valid = True
+                        break
+                    elif _check_type_alias(val, option):
+                        is_valid = True
+                        break
+                    elif isinstance(option, Interval) and val in option:
+                        is_valid = True
+                        break
 
-    return wrapper
+                if not is_valid:
+                    raise ValueError(
+                        f"Parameter '{param_name}' of {self.__class__.__name__} has unsupported value {repr(val)}."
+                    )
+
+            return func(self, *args, **kwargs)
+
+        return wrapper
+
+    # no args in outermost function received
+    if callable(constraints):
+        return decorator(constraints)
+
+    return decorator
 
 
 def _check_sample_weight(sample_weight: Any, n_samples: PositiveInt) -> Samples1D:
@@ -269,40 +297,3 @@ def _check_x_y(x: Any, y: Any, ensure_2d: bool = True) -> tuple[np.ndarray, np.n
         raise ValueError(msg)
 
     return x_arr, y_arr
-
-
-def _validate_input(
-    ensure_2d: bool = True, requires_y: bool = False, requires_sw: bool = False
-) -> Callable:
-    """
-    Decorator for automatic parameter validation.
-    Handles methods accepting x and optional y, sample_weight.
-    """
-
-    def decorator(func: Callable) -> Callable:
-        @wraps(func)
-        def wrapper(self, x: Any, y: Any = None, *args: Any, **kwargs: Any) -> Any:
-            if requires_y:
-                x, y = _check_x_y(x, y, ensure_2d=ensure_2d)
-            else:
-                x = _check_array(x, ensure_2d=ensure_2d)
-
-            if requires_sw:
-                n_samples = len(x)
-
-                if "sample_weight" in kwargs:
-                    if kwargs["sample_weight"] is not None:
-                        kwargs["sample_weight"] = _check_sample_weight(
-                            kwargs["sample_weight"], n_samples
-                        )
-
-                elif len(args) > 0 and args[0] is not None:
-                    args_list = list(args)
-                    args_list[0] = _check_sample_weight(args_list[0], n_samples)
-                    args = tuple(args_list)
-
-            return func(self, x, y, *args, **kwargs)
-
-        return wrapper
-
-    return decorator

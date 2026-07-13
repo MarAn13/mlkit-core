@@ -1,5 +1,5 @@
 from __future__ import annotations  # lazy import
-from typing import Self
+from typing import Self, Any
 from typing_utils import (
     Int1D,
     Int2D,
@@ -32,7 +32,9 @@ from typing_utils import (
 
 from validation import (
     Interval,
-    _validate_input,
+    _check_x_y,
+    _check_array,
+    _check_sample_weight,
     _validate_params,
 )
 from helpers import (
@@ -133,6 +135,7 @@ class BaseModel(ABC):
 
     def score(self, x: Features, y: TargetLabels | TargetValues) -> float:
         self._check_is_fitted()
+        x, y, _ = self._validate_data(x, y)
         return self._score(x, y)
 
     @abstractmethod
@@ -148,6 +151,7 @@ class BaseModel(ABC):
                 scope_logger.error(msg)
             raise RuntimeError(msg)
 
+    @_validate_params({"filepath": [str]})
     def save(self, filepath: str) -> None:
         """
         Save the model state.
@@ -163,6 +167,7 @@ class BaseModel(ABC):
             raise RuntimeError(msg)
         joblib.dump(state_dict, filepath, compress=3)
 
+    @_validate_params({"filepath": [str]})
     def load(self, filepath: str) -> None:
         """
         Load the model state.
@@ -173,6 +178,38 @@ class BaseModel(ABC):
         state_dict = joblib.load(filepath)
         for attr, val in state_dict.items():
             setattr(self, attr, val)
+
+    def _validate_data(
+        self, x: Any, y: Any = None, sample_weight: Any = None, reset: bool = False
+    ):
+        """
+        Validate input data.
+
+        Args:
+            x: features
+            y: optional target data
+            sample_weight: optional sample weights
+            reset: whether to reset n_features or check them
+        """
+        if y is not None:
+            x, y = _check_x_y(x, y, ensure_2d=True)
+        else:
+            x = _check_array(x, ensure_2d=True)
+
+        if sample_weight is not None:
+            n_samples = x.shape[0]
+            sample_weight = _check_sample_weight(sample_weight, n_samples)
+
+        n_features = x.shape[1]
+        if reset:
+            self.n_features_in_ = n_features
+        else:
+            if n_features != self.n_features_in_:
+                raise ValueError(
+                    f"Expected {self.n_features_in_} features, got {n_features} instead."
+                )
+
+        return x, y, sample_weight
 
 
 class BaseClassifier(BaseModel):
@@ -188,10 +225,10 @@ class BaseClassifier(BaseModel):
         super().__init__(verbose, random_state)
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         self._fit(x, y, sample_weight)
         return self
 
@@ -203,6 +240,7 @@ class BaseClassifier(BaseModel):
 
     def predict(self, x: Features) -> TargetLabels:
         self._check_is_fitted()
+        self._validate_data(x)
         return self._predict(x)
 
     @abstractmethod
@@ -211,6 +249,7 @@ class BaseClassifier(BaseModel):
 
     def predict_proba(self, x: Features) -> Probs2D:
         self._check_is_fitted()
+        self._validate_data(x)
         return self._predict_proba(x)
 
     @abstractmethod
@@ -219,6 +258,7 @@ class BaseClassifier(BaseModel):
 
     def predict_log_proba(self, x: Features) -> Probs2D:
         self._check_is_fitted()
+        self._validate_data(x)
         return self._predict_log_proba(x)
 
     @abstractmethod
@@ -248,10 +288,10 @@ class BaseRegressor(BaseModel):
         super().__init__(verbose, random_state)
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         self._fit(x, y, sample_weight)
         return self
 
@@ -263,6 +303,7 @@ class BaseRegressor(BaseModel):
 
     def predict(self, x: Features) -> TargetValues:
         self._check_is_fitted()
+        self._validate_data(x)
         return self._predict(x)
 
     @abstractmethod
@@ -292,13 +333,13 @@ class BaseClusterer(BaseModel):
         super().__init__(verbose, random_state)
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=True)
     def fit(
         self,
         x: Features,
         y: None = None,
         sample_weight: Samples1D | None = None,
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         self._fit(x, y, sample_weight)
         return self
 
@@ -341,8 +382,8 @@ class BaseProjection(BaseModel):
         super().__init__(verbose, random_state)
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
     def fit(self, x: Features, y: None = None) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         self._fit(x, y)
         return self
 
@@ -352,6 +393,7 @@ class BaseProjection(BaseModel):
 
     def transform(self, x: Features) -> ProjectedFeatures:
         self._check_is_fitted()
+        self._validate_data(x)
         return self._transform(x)
 
     def _transform(self, x: Features) -> ProjectedFeatures:
@@ -359,6 +401,7 @@ class BaseProjection(BaseModel):
 
     def inverse_transform(self, x: ProjectedFeatures) -> Features:
         self._check_is_fitted()
+        self._validate_data(x)
         return self._inverse_transform(x)
 
     def _inverse_transform(self, x: ProjectedFeatures) -> Features:
@@ -416,10 +459,10 @@ class DummyRegressor(BaseRegressor):
         return np.full(n_samples, fill_value=self.constant_)
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -492,10 +535,10 @@ class LinearRegression(BaseRegressor):
         return self.intercept_ + self.theta_ @ x.T
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Fitting using the normal equations.")
             try:
@@ -652,8 +695,8 @@ class LWLR(BaseRegressor):
         return y_pred
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=False)
     def fit(self, x: Features, y: TargetLabels) -> Self:
+        self._validate_data(x, y, reset=True)
         self.x_ = x
         self.y_ = y
         self.is_fitted_ = True
@@ -738,10 +781,10 @@ class SVR(BaseRegressor):
         return preds
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Setting prior statistics...")
             if callable(self.kernel):
@@ -1136,6 +1179,7 @@ class DecisionTreeRegressor(BaseRegressor):
         Return the index of the leaf that each sample is predicted as.
         """
         self._check_is_fitted()
+        self._validate_data(x)
         x_node_id, _ = self._traverse(x)
         return x_node_id
 
@@ -1144,6 +1188,7 @@ class DecisionTreeRegressor(BaseRegressor):
         Return the decision path in the tree.
         """
         self._check_is_fitted()
+        self._validate_data(x)
         _, x_node_path = self._traverse(x, record_path=True)
         n_samples, n_nodes = x.shape[0], self._node_id_last + 1
         csr_row, csr_col = [], []
@@ -1162,10 +1207,10 @@ class DecisionTreeRegressor(BaseRegressor):
         return preds
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -1521,10 +1566,13 @@ class DecisionTreeRegressor(BaseRegressor):
         """
         self._node_id_last = -1
 
+    @_validate_params({"precision": [Interval(int, 1, None, "left")]})
     def get_tree_view(self, precision: PositiveInt = 3) -> graphviz.Digraph:
         """
         Plots the tree structure onto a graph using graphviz.
         """
+        self._check_is_fitted()
+
         graph = graphviz.Digraph()
         graph.attr(size="8,6", margin="0.5")
         # node coloring
@@ -1671,10 +1719,10 @@ class BaggingRegressor(BaseRegressor):
         return result
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -1852,10 +1900,10 @@ class AdaBoostRegressor(BaseRegressor):
         return loss
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -2080,6 +2128,8 @@ class GradientBoostingRegressor(BaseRegressor):
             Node ids; shape (n_samples, n_estimators)
         """
         self._check_is_fitted()
+        self._validate_data(x)
+
         n_samples = x.shape[0]
         x_node_ids = np.zeros((n_samples, self.n_estimators_), dtype=np.int64)
         for i in range(self.n_estimators_):
@@ -2094,10 +2144,10 @@ class GradientBoostingRegressor(BaseRegressor):
         return preds
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -2452,10 +2502,10 @@ class DummyClassifier(BaseClassifier):
         return log_proba
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -2543,10 +2593,10 @@ class LogisticRegressionBinary(BaseClassifier):
         return log_proba
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Fitting using the Newton's method.")
             try:
@@ -2764,10 +2814,10 @@ class LogisticRegression(BaseClassifier):
         return log_proba
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Fitting using the Newton's method.")
             try:
@@ -3013,10 +3063,10 @@ class GDA(BaseClassifier):
         return log_proba
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Setting prior statistics.")
             self._set_stats(x, y, sample_weight)
@@ -3143,6 +3193,8 @@ class SVCBinary(BaseClassifier):
 
     def decision_function(self, x: Features) -> Samples1D:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self.model_._decision_function(x)
 
     def _decision_function(self, x: Features) -> Samples1D:
@@ -3153,6 +3205,8 @@ class SVCBinary(BaseClassifier):
 
     def predict(self, x: Features) -> TargetLabels:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self.model_.predict(x)
 
     def _predict(self, x: Features) -> TargetLabels:
@@ -3166,6 +3220,8 @@ class SVCBinary(BaseClassifier):
 
     def predict_proba(self, x: Features) -> Probs2D:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self.model_._predict_proba(x)
 
     def _predict_proba(self, x: Features) -> Probs2D:
@@ -3173,16 +3229,18 @@ class SVCBinary(BaseClassifier):
 
     def predict_log_proba(self, x: Features) -> Probs2D:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self.model_._predict_log_proba(x)
 
     def _predict_log_proba(self, x: Features) -> Probs2D:
         raise NotImplementedError()
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         if self.probability:
             model = copy.deepcopy(self)
             model.probability = False
@@ -3610,6 +3668,8 @@ class SVC(BaseClassifier):
 
     def decision_function(self, x: Features) -> Samples1D | Samples2D:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self.model_._decision_function(x)
 
     def _decision_function(self, x: Features) -> Samples1D | Samples2D:
@@ -3628,6 +3688,8 @@ class SVC(BaseClassifier):
 
     def predict(self, x: Features) -> TargetLabels:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self.model_._predict(x)
 
     def _predict(self, x: Features) -> TargetLabels:
@@ -3644,6 +3706,8 @@ class SVC(BaseClassifier):
 
     def predict_proba(self, x: Features) -> Probs2D:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self.model_._predict_proba(x)
 
     def _predict_proba(self, x: Features) -> Probs2D:
@@ -3651,16 +3715,18 @@ class SVC(BaseClassifier):
 
     def predict_log_proba(self, x: Features) -> Probs2D:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self.model_._predict_log_proba(x)
 
     def _predict_log_proba(self, x: Features) -> Probs2D:
         raise NotImplementedError()
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         if self.probability:
             model = copy.deepcopy(self)
             model.probability = False
@@ -3849,6 +3915,8 @@ class MultinomialNB(BaseClassifier):
 
     def predict_joint_log_proba(self, x: Features) -> Probs2D:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self._predict_joint_log_proba(x)
 
     def _predict_joint_log_proba(self, x: Features) -> Probs2D:
@@ -3865,10 +3933,10 @@ class MultinomialNB(BaseClassifier):
         return log_joint
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Setting prior statistics.")
             self.classes_ = np.unique(y)
@@ -4004,6 +4072,8 @@ class DecisionTreeClassifier(BaseClassifier):
         Return the index of the leaf that each sample is predicted as.
         """
         self._check_is_fitted()
+        self._validate_data(x)
+
         x_node_id, _ = self._traverse(x)
         return x_node_id
 
@@ -4012,6 +4082,8 @@ class DecisionTreeClassifier(BaseClassifier):
         Return the decision path in the tree.
         """
         self._check_is_fitted()
+        self._validate_data(x)
+
         _, x_node_path = self._traverse(x, record_path=True)
         n_samples, n_nodes = x.shape[0], self._node_id_last + 1
         csr_row, csr_col = [], []
@@ -4046,10 +4118,10 @@ class DecisionTreeClassifier(BaseClassifier):
         return log_proba
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -4381,6 +4453,12 @@ class DecisionTreeClassifier(BaseClassifier):
         """
         self._node_id_last = -1
 
+    @_validate_params(
+        {
+            "cmap": ["tab20", "plasma", "viridis"],
+            "precision": [Interval(int, 1, None, "left")],
+        }
+    )
     def get_tree_view(
         self,
         cmap: Literal["tab20", "plasma", "viridis"] = "tab20",
@@ -4389,6 +4467,8 @@ class DecisionTreeClassifier(BaseClassifier):
         """
         Plots the tree structure onto a graph using graphviz.
         """
+        self._check_is_fitted()
+
         graph = graphviz.Digraph()
         graph.attr(size="8,6", margin="0.5")
         # node coloring
@@ -4585,10 +4665,10 @@ class BaggingClassifier(BaseClassifier):
         return result
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -4765,10 +4845,10 @@ class AdaBoostClassifier(BaseClassifier):
         return log_proba
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -4983,6 +5063,8 @@ class GradientBoostingClassifier(BaseClassifier):
             Node ids; shape (n_samples, n_estimators, n_classes)
         """
         self._check_is_fitted()
+        self._validate_data(x)
+
         n_samples = x.shape[0]
         x_node_ids = np.zeros(
             (n_samples, self.n_estimators_, self.n_classes_), dtype=np.int64
@@ -4999,6 +5081,8 @@ class GradientBoostingClassifier(BaseClassifier):
             Scores of each estimator; shape (n_samples, n_classes)
         """
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self._decision_function(x)
 
     def _decision_function(self, x: Features) -> Float2D:
@@ -5028,10 +5112,10 @@ class GradientBoostingClassifier(BaseClassifier):
         return np.log(proba_clip)
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -5360,10 +5444,11 @@ class CalibratedClassifier(BaseClassifier):
         self.models_ = None
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=True, requires_sw=True)
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
+
         self.models_ = []
         kfold = KFold(n_splits=self.cv, shuffle=True)
         scores = np.zeros_like(y, dtype=np.float64)
@@ -5465,6 +5550,8 @@ class KMeans(BaseClusterer):
 
     def predict(self, x: Features) -> ClusterLabels:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self._predict(x)
 
     def _predict(self, x: Features) -> ClusterLabels:
@@ -5478,6 +5565,8 @@ class KMeans(BaseClusterer):
 
     def transform(self, x: Features) -> Float2D:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self._transform(x)
 
     def _transform(self, x: Features) -> Float2D:
@@ -5495,10 +5584,10 @@ class KMeans(BaseClusterer):
         return self._transform(x)
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=True)
     def fit(
         self, x: Features, y: None = None, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -5875,6 +5964,8 @@ class GaussianMixture(BaseClusterer):
 
     def predict(self, x: Features) -> ClusterLabels:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self._predict(x)
 
     def _predict(self, x: Features) -> ClusterLabels:
@@ -5885,6 +5976,8 @@ class GaussianMixture(BaseClusterer):
 
     def predict_proba(self, x: Features) -> Probs2D:
         self._check_is_fitted()
+        self._validate_data(x)
+
         return self._predict_proba(x)
 
     def _predict_proba(self, x: Features) -> Probs2D:
@@ -5908,7 +6001,8 @@ class GaussianMixture(BaseClusterer):
 
         return log_joint
 
-    def sample(self, n_samples: NonNegativeInt = 1) -> tuple[Features, ClusterLabels]:
+    @_validate_params({"n_samples": [Interval(1, None, "left")]})
+    def sample(self, n_samples: PositiveInt = 1) -> tuple[Features, ClusterLabels]:
         """
         Generate random samples from the fitted Gaussian distribution.
 
@@ -5916,8 +6010,9 @@ class GaussianMixture(BaseClusterer):
           x: randomly generated features
           labels: component labels (hard labels); shape (n_samples,)
         """
-        n_features = self.means_.shape[1]
+        self._check_is_fitted()
 
+        n_features = self.means_.shape[1]
         labels = self._rng.choice(
             np.arange(self.n_components), p=self.weights_, size=n_samples
         )
@@ -5931,13 +6026,13 @@ class GaussianMixture(BaseClusterer):
 
         return x, labels
 
-    def fit_predict(self, x: Features, y: None = None) -> Self:
+    def fit_predict(self, x: Features, y: None = None) -> ClusterLabels:
         self.fit(x, y)
-        self._predict(x)
+        return self._predict(x)
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
     def fit(self, x: Features, y: None = None) -> Self:
+        self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -6150,10 +6245,10 @@ class DBSCAN(BaseClusterer):
         return self.labels_
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=True)
     def fit(
         self, x: Features, y: None = None, sample_weight: Samples1D | None = None
     ) -> Self:
+        self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -6366,8 +6461,8 @@ class FactorAnalysis(BaseProjection):
         return means, psi, Lambda
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
     def fit(self, x: Features, y: None = None) -> Self:
+        self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -6492,6 +6587,7 @@ class FactorAnalysis(BaseProjection):
             Covariance; shape (n_features, n_features)
         """
         self._check_is_fitted()
+
         cov = self.components_.T @ self.components_ + np.diag(self.noise_variance_)
         return cov
 
@@ -6517,6 +6613,8 @@ class FactorAnalysis(BaseProjection):
             Log-likelihood of each sample under the current model; shape (n_samples,)
         """
         self._check_is_fitted()
+        self._validate_data(x)
+
         x_centered = x - self.mean_
         cov = self.get_covariance()
         cov = self._get_reg_matrix(cov)  # numerical stability
@@ -6531,6 +6629,8 @@ class FactorAnalysis(BaseProjection):
         Returns:
             Average log-likelihood of the samples under the current model
         """
+        self._check_is_fitted()
+        self._validate_data(x, y)
         return np.mean(self.score_samples(x))
 
     def _get_reg_matrix(self, matrix: Float2D) -> Float2D:
@@ -6608,8 +6708,8 @@ class PCA(BaseProjection):
         self.whiten = whiten
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
     def fit(self, x: Features, y: None = None) -> Self:
+        self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
             n_samples, n_features = x.shape
@@ -6738,6 +6838,8 @@ class PCA(BaseProjection):
         Returns:
             Covariance matrix; shape (n_features, n_features)
         """
+        self._check_is_fitted()
+
         cov = (
             self.components_.T * self.explained_variance_
         ) @ self.components_ + self.noise_variance_ * np.eye(self.n_features_in_)
@@ -6752,6 +6854,8 @@ class PCA(BaseProjection):
             Log-likelihood of each sample under the current model; shape (n_samples,)
         """
         self._check_is_fitted()
+        self._validate_data(x)
+
         x = self._process_data(x)
         cov = self.get_covariance()
         cov = self._get_reg_matrix(cov)  # numerical stability
@@ -6766,6 +6870,8 @@ class PCA(BaseProjection):
         Returns:
             Average log-likelihood of the samples under the current model
         """
+        self._check_is_fitted()
+        self._validate_data(x, y)
         return np.mean(self.score_samples(x))
 
     def _get_log_gaussian(self, x_centered: Features, cov: Features2D) -> Samples1D:
@@ -6849,8 +6955,8 @@ class ICA(BaseProjection):
         self.w_init = w_init
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
     def fit(self, x: Features, y: None = None) -> Self:
+        self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
             n_features = x.shape[1]
@@ -7030,8 +7136,8 @@ class FastICA(BaseProjection):
         self.whiten_solver = whiten_solver
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
     def fit(self, x: Features, y: None = None) -> Self:
+        self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -7371,8 +7477,8 @@ class TSNE(BaseProjection):
         self.init = init
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
     def fit(self, x: Features, y: None = None) -> Self:
+        self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -7581,8 +7687,8 @@ class UMAP(BaseProjection):
         self.init = init
 
     @_validate_params
-    @_validate_input(ensure_2d=True, requires_y=False, requires_sw=False)
     def fit(self, x: Features, y: None = None) -> Self:
+        self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
