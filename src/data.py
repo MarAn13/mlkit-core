@@ -442,27 +442,40 @@ class TFIDFVectorizer(BaseEstimator, TransformerMixin):
     TFIDF implementation.
     Inherits from sklearn to allow usage inside Pipeline objects.
     Inherits 'fit_transform' method.
+
+    Args:
+        max_features: maximum features allowed (only 'max_features' most common are processed)
     """
 
-    def __init__(self) -> None:
+    def __init__(self, max_features: PositiveInt | None = None) -> None:
+        self.max_features = max_features
+
+        self.valid_tokens_ = None
         self.vocab_size_ = None
-        self.idf_ = {}
+        self.idf_ = None
 
     def fit(self, x: list[list[NonNegativeInt]], y: None = None) -> Self:
         tokens_ids = x
-        # assign vocab size dynamically
-        if len(tokens_ids) > 0 and any(len(sample) > 0 for sample in tokens_ids):
-            max_token_id = max(max(sample) for sample in tokens_ids if len(sample) > 0)
-            self.vocab_size_ = max_token_id + 1
-        else:
-            self.vocab_size_ = 0
 
         # token appearance in documents
         tok_doc = collections.Counter()
-        for i, sample in enumerate(tokens_ids):
+        for sample in tokens_ids:
             tok_doc.update(set(sample))
+
+        # constrain features and remap token ids for compatibility
+        if self.max_features is not None:
+            most_common = tok_doc.most_common(self.max_features)
+            self.valid_tokens_ = {
+                token_id: i for i, (token_id, _) in enumerate(most_common)
+            }
+            self.vocab_size_ = len(self.valid_tokens_)
+        else:
+            valid_set = set(tok_doc.keys())
+            self.valid_tokens_ = {token_id: token_id for token_id in valid_set}
+            self.vocab_size_ = max(valid_set) + 1 if len(valid_set) > 0 else 0
+
         self.idf_ = {}
-        for token_id in tok_doc.keys():
+        for token_id in self.valid_tokens_:
             self.idf_[token_id] = np.log2(len(tokens_ids) / tok_doc[token_id])
 
         return self
@@ -470,15 +483,17 @@ class TFIDFVectorizer(BaseEstimator, TransformerMixin):
     def transform(self, x: list[list[NonNegativeInt]], y: None = None) -> np.ndarray:
         tokens_ids = x
         tfidf = np.zeros((len(tokens_ids), self.vocab_size_))
+
         for i, sample in enumerate(tokens_ids):
             if len(sample) == 0:
                 continue
 
             counts = collections.Counter(sample)
             for token_id in counts.keys():
-                if token_id < self.vocab_size_:
+                if token_id in self.valid_tokens_:
+                    new_idx = self.valid_tokens_[token_id]
                     tf = counts[token_id] / len(sample)
-                    tfidf[i, token_id] = tf * self.idf_.get(token_id, 0.0)
+                    tfidf[i, new_idx] = tf * self.idf_.get(token_id, 0.0)
         return tfidf
 
     def set_output(self, transform=None):
