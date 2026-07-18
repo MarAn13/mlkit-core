@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from typing_utils import (
     PositiveInt,
     NonNegativeInt,
@@ -19,6 +19,9 @@ import collections
 
 import nltk
 from transformers import AutoTokenizer
+from sklearn.base import BaseEstimator, TransformerMixin
+
+from helpers import zero_divide
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -33,9 +36,9 @@ def norm_data(
         case "min-max":
             min_val = data.min(axis=0)
             max_val = data.max(axis=0)
-            data = (data - min_val) / (max_val - min_val)
+            data = zero_divide(data - min_val, max_val - min_val)
         case "z-score":
-            data = (data - data.mean(axis=0)) / data.std(axis=0)
+            data = zero_divide(data - data.mean(axis=0), data.std(axis=0))
         case _:
             msg = "Invalid argument for the method parameter was passed. Allowed arguments: 'min-max', 'z-score'."
             logger.error(msg)
@@ -243,7 +246,6 @@ def fetch_data(
     Returns:
         A tuple of (train_df, test_df) for "titanic", or a single pd.DataFrame otherwise.
     """
-    data_path = Path(data_dir)
     dataset_configs = {
         "titanic": {
             "slug": "titanic",
@@ -276,7 +278,8 @@ def fetch_data(
     data_path = Path(data_dir)
 
     config = dataset_configs[dataset]
-    dataset_dir = data_path / config["dir"]
+    dir_raw = "raw"
+    dataset_dir = data_path / config["dir"] / dir_raw
     zip_file = dataset_dir / config["zip_name"]
     target_files = [dataset_dir / file for file in config["targets"]]
 
@@ -321,16 +324,26 @@ def fetch_data(
         raise RuntimeError(f"DataFrame reading went wrong for {dataset}") from e
 
 
-class Tokenizer:
+class Tokenizer(BaseEstimator, TransformerMixin):
     """
     Tokenizer implementation.
+    Inherits from sklearn to allow usage inside Pipeline objects.
+    Inherits 'fit_transform' method.
 
     Args:
         tokenizer: lemmatization + whitespace or pre-trained transformer-based tokenizer {"classic", "modern"}
+        max_len: maximum length of each sample for processing
     """
 
-    def __init__(self, tokenizer_type: str = "modern") -> None:
+    def __init__(
+        self, tokenizer_type: str = "modern", max_len: PositiveInt = 128
+    ) -> None:
         self.tokenizer_type = tokenizer_type
+        self.max_len = max_len
+
+    def fit(self, x: list[str] | pd.DataFrame, y: None = None) -> Self:
+        corpus = self._check_corpus(x)
+
         match self.tokenizer_type:
             case "classic":
                 nltk.download("stopwords", quiet=True)
@@ -340,18 +353,12 @@ class Tokenizer:
                 self.tokenizer = AutoTokenizer.from_pretrained("roberta-base")
             case _:
                 logger.critical(
-                    f"{self.__class__.__name__}: Incorrect tokenizer_type provided. Received {tokenizer_type}, expected one of {'classic', 'modern'}"
+                    f"{self.__class__.__name__}: Incorrect tokenizer_type provided. Received {self.tokenizer_type}, expected one of {'classic', 'modern'}"
                 )
                 raise ValueError(
-                    f"Incorrect tokenizer_type provided. Received {tokenizer_type}, expected one of {'classic', 'modern'}"
+                    f"Incorrect tokenizer_type provided. Received {self.tokenizer_type}, expected one of {'classic', 'modern'}"
                 )
 
-    def fit_transform(self, corpus: list[str], max_len=128) -> list:
-        self.fit(corpus)
-        return self.transform(corpus, max_len)
-
-    def fit(self, corpus: list[str]) -> None:
-        self._assert_corpus(corpus)
         match self.tokenizer_type:
             case "classic":
                 clean_tokens = self._normalize(self._pre_tokenizer(corpus))
@@ -364,8 +371,10 @@ class Tokenizer:
                 # pre-trained vocab
                 self.vocab = self.tokenizer.get_vocab()
 
-    def transform(self, corpus: list[str], max_len=128) -> list:
-        self._assert_corpus(corpus)
+        return self
+
+    def transform(self, x: list[str] | pd.DataFrame, y: None = None) -> list:
+        corpus = self._check_corpus(x)
         match self.tokenizer_type:
             case "classic":
                 clean_tokens = self._normalize(self._pre_tokenizer(corpus))
@@ -376,27 +385,30 @@ class Tokenizer:
                         self.vocab.get(token, self.vocab["[UNK]"]) for token in sample
                     ]
                     sample_length.append(len(tokens_id))
-                    if len(tokens_id) > max_len:
-                        tokens_id = tokens_id[:max_len]
+                    if len(tokens_id) > self.max_len:
+                        tokens_id = tokens_id[: self.max_len]
                     else:
                         tokens_id = tokens_id + [self.vocab["[PAD]"]] * (
-                            max_len - len(tokens_id)
+                            self.max_len - len(tokens_id)
                         )
                     tokens_ids.append(tokens_id)
                 sample_length = np.array(sample_length)
-                if abs(sample_length.mean() - max_len) > max_len * 0.2:
+                if abs(sample_length.mean() - self.max_len) > self.max_len * 0.2:
                     logger.warning(
-                        f"The average representation length differs by at least 20% ({max_len * 0.2:.2f}) relative to the defined max_len. \nConsider tweaking the parameter. \nMean: {sample_length.mean():.4f} | Min: {sample_length.min()} | Max: {sample_length.max()}"
+                        f"The average representation length differs by at least 20% ({self.max_len * 0.2:.2f}) relative to the defined max_len. \nConsider tweaking the parameter. \nMean: {sample_length.mean():.4f} | Min: {sample_length.min()} | Max: {sample_length.max()}"
                     )
             case "modern":
                 tokens_ids = self.tokenizer(
                     corpus,
                     padding="max_length",
                     truncation=True,
-                    max_length=max_len,
+                    max_length=self.max_len,
                     # return_tensors="pt",
                 )["input_ids"]
         return tokens_ids
+
+    def set_output(self, transform=None):
+        return self
 
     def _normalize(self, raw_tokens: list[list[str]]) -> list[list[str]]:
         clean_tokens = []
@@ -414,50 +426,60 @@ class Tokenizer:
     def _pre_tokenizer(self, corpus: list[str]) -> list[list[str]]:
         return [sample.split() for sample in corpus]
 
-    def _assert_corpus(self, corpus: list[str]) -> None:
-        try:
-            assert_check = isinstance(corpus, list) and all(
-                isinstance(text, str) for text in corpus
-            )
-            match assert_check:
-                case False:
-                    raise TypeError(
-                        "Expected 1D list with all elements being of type 'str'."
-                    )
-                case True:
-                    logger.debug(
-                        f"{self.__class__.__name__}: corpus assertion success."
-                    )
-        except Exception as e:
-            logger.critical("Expected 1D list with all elements being of type 'str'.")
-            raise RuntimeError(
-                "Expected 1D list with all elements being of type 'str'."
-            ) from e
+    def _check_corpus(self, x: Any) -> list[str]:
+        if isinstance(x, pd.DataFrame):
+            corpus = x.iloc[:, 0].astype(str).tolist()
+        elif isinstance(x, pd.Series):
+            corpus = x.astype(str).tolist()
+        else:
+            corpus = list(x)
+
+        return corpus
 
 
-class TFIDFVectorizer:
+class TFIDFVectorizer(BaseEstimator, TransformerMixin):
+    """
+    TFIDF implementation.
+    Inherits from sklearn to allow usage inside Pipeline objects.
+    Inherits 'fit_transform' method.
+    """
+
     def __init__(self) -> None:
-        pass
+        self.vocab_size_ = None
+        self.idf_ = {}
 
-    def fit_transform(self, tokens_ids: list[list[int]], vocab_size: int) -> np.ndarray:
-        self.fit(tokens_ids, vocab_size)
-        return self.transform(tokens_ids)
+    def fit(self, x: list[list[NonNegativeInt]], y: None = None) -> Self:
+        tokens_ids = x
+        # assign vocab size dynamically
+        if len(tokens_ids) > 0 and any(len(sample) > 0 for sample in tokens_ids):
+            max_token_id = max(max(sample) for sample in tokens_ids if len(sample) > 0)
+            self.vocab_size_ = max_token_id + 1
+        else:
+            self.vocab_size_ = 0
 
-    def fit(self, tokens_ids: list[list[int]], vocab_size: int) -> None:
-        self.vocab_size = vocab_size
         # token appearance in documents
         tok_doc = collections.Counter()
         for i, sample in enumerate(tokens_ids):
             tok_doc.update(set(sample))
-        self.idf = {}
+        self.idf_ = {}
         for token_id in tok_doc.keys():
-            self.idf[token_id] = np.log2(len(tokens_ids) / tok_doc[token_id])
+            self.idf_[token_id] = np.log2(len(tokens_ids) / tok_doc[token_id])
 
-    def transform(self, tokens_ids: list[list[int]]) -> np.ndarray:
-        tfidf = np.zeros((len(tokens_ids), self.vocab_size))
+        return self
+
+    def transform(self, x: list[list[NonNegativeInt]], y: None = None) -> np.ndarray:
+        tokens_ids = x
+        tfidf = np.zeros((len(tokens_ids), self.vocab_size_))
         for i, sample in enumerate(tokens_ids):
+            if len(sample) == 0:
+                continue
+
             counts = collections.Counter(sample)
             for token_id in counts.keys():
-                tf = counts[token_id] / len(sample)
-                tfidf[i, token_id] = tf * self.idf.get(token_id, 0.0)
+                if token_id < self.vocab_size_:
+                    tf = counts[token_id] / len(sample)
+                    tfidf[i, token_id] = tf * self.idf_.get(token_id, 0.0)
         return tfidf
+
+    def set_output(self, transform=None):
+        return self
