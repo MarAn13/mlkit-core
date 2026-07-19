@@ -3032,7 +3032,7 @@ class GDA(BaseClassifier):
         super().__init__(verbose)
         self.prior_ = None
         self.mean_ = None
-        self.det_ = None
+        self.log_det_ = None
         self.cov_inv_ = None
         self.is_cov_shared = is_cov_shared
 
@@ -3045,22 +3045,31 @@ class GDA(BaseClassifier):
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
-        p_xy = self._gaussian(x)
-        likelihood = (p_xy * self.prior_[:, np.newaxis]).T
+        log_p_xy = self._log_gaussian(x)
+        log_likelihood = log_p_xy + np.log(self.prior_)[:, np.newaxis]
 
-        p_x = likelihood.sum(axis=1)[:, np.newaxis]
+        # log-sum-exp trick (with max for stability)
+        max_ll = log_likelihood.max(axis=0, keepdims=True)
+        likelihood = np.exp(log_likelihood - max_ll)
+
+        p_x = likelihood.sum(axis=0, keepdims=True)
         proba = zero_divide(likelihood, p_x, fill_val=1.0 / self.prior_.shape[0])
-        return proba
+        return proba.T
 
     def _predict_log_proba(self, x: Features) -> Probs2D:
         """
-        Returns probabilities of shape (n_samples, n_classes)
+        Returns log-probabilities of shape (n_samples, n_classes)
         """
-        proba = self._predict_proba(x)
-        # to avoid log(0)
-        proba = np.clip(proba, 1e-15, None)
-        log_proba = np.log(proba)
-        return log_proba
+        log_p_xy = self._log_gaussian(x)
+        log_likelihood = log_p_xy + np.log(self.prior_)[:, np.newaxis]
+
+        # log-sum-exp trick (with max for stability)
+        max_ll = log_likelihood.max(axis=0, keepdims=True)
+        log_p_x = max_ll + np.log(
+            np.exp(log_likelihood - max_ll).sum(axis=0, keepdims=True)
+        )
+        log_proba = log_likelihood - log_p_x
+        return log_proba.T
 
     @_validate_params
     def fit(
@@ -3098,34 +3107,37 @@ class GDA(BaseClassifier):
                     for c in classes
                 ]
             )
+        self.cov_inv_ = np.linalg.pinv(cov_)
+
         self.prior_ = np.array(
             [sample_weight[y == c].sum() / sample_weight.sum() for c in classes]
         )
 
         # Using to avoid np.linalg.det error (when singular matrix is encountered)
         # Returns determinants of shape (n_classes,)
-        pdet = np.zeros(cov_.shape[0])
+        self.log_det_ = np.zeros(cov_.shape[0])
         epsilon = 1e-10
-        for i in range(pdet.shape[0]):
+        for i in range(cov_.shape[0]):
             # cov is a full symmetric matrix
             s = np.linalg.svd(
                 cov_[i], full_matrices=True, compute_uv=False, hermitian=True
             )
-            pdet[i] = np.prod(s[s > epsilon])
-        self.det_ = pdet
-        self.cov_inv_ = np.linalg.pinv(cov_)
+            valid_s = s[s > epsilon]
+            # use log for stability on high-dimensional datasets
+            self.log_det_[i] = np.log(valid_s).sum()
 
-    def _gaussian(self, x: Features):
+    def _log_gaussian(self, x: Features):
         """
-        Returns probabilities of shape (n_classes, n_samples)
+        Returns log-probabilities of shape (n_classes, n_samples)
+        Logarithm is used to prevent overflow for high-dimensional datasets.
         """
-        coeff = 1 / ((2 * np.pi) ** (x.shape[1] / 2) * self.det_**0.5)
+        n_features = x.shape[1]
+        log_coef = -n_features / 2.0 * np.log(2 * np.pi) - 0.5 * self.log_det_
+
         x_centered = x[np.newaxis, :, :] - self.mean_[:, np.newaxis, :]
-        exp_coeff = (
-            -0.5 * x_centered @ self.cov_inv_ @ np.transpose(x_centered, (0, 2, 1))
-        )
-        exp = np.exp(np.array([np.diag(sample) for sample in exp_coeff]))
-        gaussian = coeff[:, np.newaxis] * exp
+        # optimized Mahalanobis computation
+        log_exp = -0.5 * np.sum((x_centered @ self.cov_inv_) * x_centered, axis=-1)
+        gaussian = log_coef[:, np.newaxis] + log_exp
         return gaussian
 
 
@@ -3394,10 +3406,8 @@ class SVCBinary(BaseClassifier):
         return (self._gamma * x1 @ x2.T + self.coef0) ** self.degree
 
     def _kernel_rbf(self, x1: Features, x2: Features) -> Samples2D:
-        rbf = np.exp(
-            -self._gamma
-            * np.linalg.norm(x1[:, np.newaxis, :] - x2[np.newaxis, :, :], axis=2) ** 2
-        )
+        dists = pairwise_distances(x1, x2, metric="euclidean")
+        rbf = np.exp(-self._gamma * dists**2)
         return rbf
 
     def _kernel_sigmoid(self, x1: Features, x2: Features) -> Samples2D:
