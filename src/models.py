@@ -83,19 +83,22 @@ from scipy.sparse.linalg import eigsh
 
 class PrefixFilter(logging.Filter):
     def filter(self, record):
-        # fallback prefix when it's not provided
-        if not hasattr(record, "prefix"):
+        if hasattr(record, "prefix"):
+            record.prefix += " "
+        else:
+            # fallback prefix when it's not provided
             record.prefix = ""
         return True
 
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(prefix)s %(message)s",
+    format="%(asctime)s - %(levelname)s - %(prefix)s%(message)s",
     force=True,
 )
 root_logger = logging.getLogger()
-root_logger.addFilter(PrefixFilter())
+for handler in root_logger.handlers:
+    handler.addFilter(PrefixFilter())
 logger = logging.getLogger(__name__)
 
 
