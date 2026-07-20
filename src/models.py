@@ -561,10 +561,10 @@ class LinearRegression(BaseRegressor):
 
         batches = [
             (
-                x[i * self.batch_size : (i + 1) * self.batch_size],
-                y[i * self.batch_size : (i + 1) * self.batch_size],
+                x[i : i + self.batch_size],
+                y[i : i + self.batch_size],
             )
-            for i in range(len(x) // self.batch_size + 1)
+            for i in range(0, len(x), self.batch_size)
         ]
         best_cost = float("inf")
         stop_iter = 0
@@ -2619,10 +2619,10 @@ class LogisticRegressionBinary(BaseClassifier):
 
         batches = [
             (
-                x[i * self.batch_size : (i + 1) * self.batch_size],
-                y[i * self.batch_size : (i + 1) * self.batch_size],
+                x[i : i + self.batch_size],
+                y[i : i + self.batch_size],
             )
-            for i in range(len(x) // self.batch_size + 1)
+            for i in range(0, len(x), self.batch_size)
         ]
         best_cost = float("inf")
         stop_iter = 0
@@ -2647,6 +2647,7 @@ class LogisticRegressionBinary(BaseClassifier):
                 delta = self.alpha * self._cost_d(b_y_proba, b_y, b_x_i, sample_weight)
                 self.theta_ -= delta[:-1]
                 self.intercept_ -= delta[-1]
+
             # stopping creterion
             if cost < best_cost:
                 best_cost = cost
@@ -2842,10 +2843,10 @@ class LogisticRegression(BaseClassifier):
 
         batches = [
             (
-                x[i * self.batch_size : (i + 1) * self.batch_size],
-                y[i * self.batch_size : (i + 1) * self.batch_size],
+                x[i : i + self.batch_size],
+                y[i : i + self.batch_size],
             )
-            for i in range(len(x) // self.batch_size + 1)
+            for i in range(0, len(x), self.batch_size)
         ]
         best_cost = float("inf")
         stop_iter = 0
