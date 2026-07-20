@@ -25,6 +25,9 @@ from typing_utils import (
 import inspect
 import numpy as np
 from functools import wraps
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class Interval:
@@ -285,6 +288,17 @@ def _check_x_y(x: Any, y: Any, ensure_2d: bool = True) -> tuple[np.ndarray, np.n
     except (ValueError, TypeError) as e:
         msg = "Expected numeric array target variable."
         raise TypeError(msg) from e
+
+    if y_arr.ndim == 2 and y_arr.shape[1] == 1:
+        y_arr = y_arr.ravel()
+        logger.warning(
+            "A column-vector y was passed when a 1D array was expected. Converting to 1D..."
+        )
+
+    if y_arr.ndim != 1:
+        raise ValueError(
+            f"Expected a 1D array for y, but got an array with shape {y_arr.shape} instead."
+        )
 
     if not np.isfinite(y_arr).all():
         msg = "Target variable array contains nan or inf."
