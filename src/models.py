@@ -716,8 +716,12 @@ class LWLR(BaseRegressor):
             desc="Predicting weighted...",
             disable=self.verbose == VerboseLevel.SILENT,
         ):
-            distance = ((self.x_ - sample) ** 2).sum(axis=-1)
-            weights = np.exp(-distance / (2 * self.tau**2))
+            distance = (
+                pairwise_distances(self.x_, sample[np.newaxis, :], metric="euclidean")
+            ).ravel()
+            weights = np.exp(-(distance**2) / (2 * self.tau**2))
+            weights = np.clip(weights, a_min=1e-12, a_max=None)  # numerical stability
+
             self._fit_normal_equations(weights)
             y_pred[i] = (self.intercept_ + self.theta_ @ sample.T).item()
         return y_pred
