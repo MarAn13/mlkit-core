@@ -3751,8 +3751,8 @@ class SVC(BaseClassifier):
     def _decision_function(self, x: Features) -> Samples1D | Samples2D:
         """
         Returns scores of each model
-          the resulting shape is (n_samples, n_models)
-          in binary case (1 model) the shape is (n_samples)
+            the resulting shape is (n_samples, n_models)
+            in binary case (1 model) the shape is (n_samples)
         """
         scores = np.zeros((x.shape[0], len(self.models_)))
         for i, model in enumerate(self.models_):
@@ -3776,9 +3776,8 @@ class SVC(BaseClassifier):
         pos_labels = np.zeros((n_samples, n_classes), dtype=np.int64)
         for model, [c1, c2] in zip(self.models_, self.class_pairs_):
             preds = model.predict(x)
-            preds = np.where(preds == 0, c1, c2)
-            mask = np.array(list(map(lambda pred: self.classes_ == pred, preds)))
-            pos_labels[mask] += 1
+            map_preds = np.where(preds == 0, c1, c2)
+            pos_labels += (map_preds[:, np.newaxis] == self.classes_).astype(np.int64)
 
         labels = self.classes_[pos_labels.argmax(axis=1)]
         return labels
@@ -3821,26 +3820,20 @@ class SVC(BaseClassifier):
                 n_classes = len(self.classes_)
                 calibration_method = "temperature" if n_classes > 2 else "sigmoid"
 
-                model = copy.deepcopy(self)
-                model.probability = False
-                self.model_ = CalibratedClassifier(model, method=calibration_method)
+                self.model_ = CalibratedClassifier(
+                    self, method=calibration_method, cv=5, ensemble=False
+                )
                 self.model_.fit(x, y, sample_weight)
+                model_fitted = self.model_.models_[0]
 
                 # aggregate statistics
-                cv_models = self.model_.models_
-                self.classes_ = cv_models[0].classes_
-                self.class_pairs_ = cv_models[0].class_pairs_
-
-                all_support = []
-                all_sv = []
-                for model in cv_models:
-                    all_support.append(model.support_)
-                    all_sv.append(model.support_vectors_)
-
-                self.support_vectors_ = np.unique(np.vstack(all_sv), axis=0)
-                self.support_ = all_support
-                self.intercept_ = np.mean([model.intercept_ for model in cv_models])
-                self.dual_coef_ = [model.dual_coef_ for model in cv_models]
+                self.classes_ = model_fitted.classes_
+                self.class_pairs_ = model_fitted.class_pairs_
+                self.models_ = model_fitted.models_
+                self.support_vectors_ = model_fitted.support_vectors_
+                self.support_ = model_fitted.support_
+                self.intercept_ = model_fitted.intercept_
+                self.dual_coef_ = model_fitted.dual_coef_
             else:
                 scope_logger.info("Configuring parameters...")
                 self.model_ = self
@@ -3850,6 +3843,7 @@ class SVC(BaseClassifier):
                 self.dual_coef_ = []
                 self.support_ = []
                 self.support_vectors_ = []
+
                 pairs = self._get_pairs(x, y)
                 self.models_, self.class_pairs_ = (
                     np.zeros(len(pairs), dtype=object),
@@ -3858,6 +3852,7 @@ class SVC(BaseClassifier):
                 pbar = tqdm(
                     desc="Training binary SVCs...",
                     total=len(pairs),
+                    mininterval=0.5,
                     disable=self.verbose == VerboseLevel.SILENT,
                 )
                 for i, [[c1, c2], [x_c, y_c]] in enumerate(pairs):
@@ -3869,7 +3864,7 @@ class SVC(BaseClassifier):
                         degree=self.degree,
                         gamma=self.gamma,
                         probability=False,
-                        verbose=self.verbose,
+                        verbose=VerboseLevel.SILENT,
                     )
                     weights = None
                     if sample_weight is not None:
