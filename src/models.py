@@ -79,6 +79,7 @@ import time
 from scipy.optimize import curve_fit
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import eigsh
+import scipy.optimize as opt
 
 
 class PrefixFilter(logging.Filter):
@@ -583,57 +584,61 @@ class LinearRegression(BaseRegressor):
     def _fit_gradient(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None
     ) -> None:
-        # params init
-        self.intercept_ = 0
-        self.theta_ = np.zeros((x.shape[1],))
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            # params init
+            self.intercept_ = 0
+            self.theta_ = np.zeros((x.shape[1],))
 
-        batches = [
-            (
-                x[i : i + self.batch_size],
-                y[i : i + self.batch_size],
+            batches = [
+                (
+                    x[i : i + self.batch_size],
+                    y[i : i + self.batch_size],
+                )
+                for i in range(0, len(x), self.batch_size)
+            ]
+            best_cost = float("inf")
+            stop_iter = 0
+            max_stop_iter = 1000
+            epoch = 0
+            max_epoch = 10000
+            logging_iter = 250
+            pbar = tqdm(
+                desc="Running gradient descent...",
+                total=max_epoch,
+                mininterval=0.5,
+                disable=self.verbose == VerboseLevel.SILENT,
             )
-            for i in range(0, len(x), self.batch_size)
-        ]
-        best_cost = float("inf")
-        stop_iter = 0
-        max_stop_iter = 1000
-        epoch = 0
-        max_epoch = 10000
-        logging_iter = 250
-        pbar = tqdm(
-            desc="Running gradient descent...",
-            disable=self.verbose == VerboseLevel.SILENT,
-        )
-        while stop_iter < max_stop_iter and epoch < max_epoch:
-            random.shuffle(batches)
-            cost = 0
-            for b_x, b_y in batches:
-                b_y_pred = self.predict(b_x)
-                # prior cost division to avoid overflow
-                cost += self._cost_fn(b_y_pred, b_y, sample_weight) / len(batches)
-                # add dummy for intercept
-                b_x_i = np.concat([b_x, np.ones((b_x.shape[0], 1))], axis=1)
-                delta = self.alpha * self._cost_d(b_y_pred, b_y, b_x_i, sample_weight)
-                self.theta_ -= delta[:-1]
-                self.intercept_ -= delta[-1]
-            # stopping creterion
-            if cost < best_cost:
-                best_cost = cost
-                stop_iter = 0
-            else:
-                stop_iter += 1
-            epoch += 1
+            while stop_iter < max_stop_iter and epoch < max_epoch:
+                random.shuffle(batches)
+                cost = 0
+                for b_x, b_y in batches:
+                    b_y_pred = self.predict(b_x)
+                    # prior cost division to avoid overflow
+                    cost += self._cost_fn(b_y_pred, b_y, sample_weight) / len(batches)
+                    # add dummy for intercept
+                    b_x_i = np.concat([b_x, np.ones((b_x.shape[0], 1))], axis=1)
+                    delta = self.alpha * self._cost_d(
+                        b_y_pred, b_y, b_x_i, sample_weight
+                    )
+                    self.theta_ -= delta[:-1]
+                    self.intercept_ -= delta[-1]
 
-            if epoch % logging_iter == 0:
-                with scope_logger_level(
-                    self.__class__.__name__, self.verbose
-                ) as scope_logger:
+                # stopping creterion
+                if cost < best_cost:
+                    best_cost = cost
+                    stop_iter = 0
+                else:
+                    stop_iter += 1
+                epoch += 1
+
+                if epoch % logging_iter == 0:
                     scope_logger.debug(
                         f"Epoch: {epoch} | Best cost: {best_cost:.4f} | Cost: {cost:.4f}"
                     )
-            pbar.update(1)
-        pbar.close()
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+                pbar.update(1)
+
+            pbar.close()
+
             scope_logger.info(f"Epochs: {epoch} | Best cost: {best_cost:.4f}")
 
     def _fit_normal_equations(
@@ -714,6 +719,7 @@ class LWLR(BaseRegressor):
             enumerate(x),
             total=len(x),
             desc="Predicting weighted...",
+            mininterval=0.5,
             disable=self.verbose == VerboseLevel.SILENT,
         ):
             distance = (
@@ -724,17 +730,19 @@ class LWLR(BaseRegressor):
 
             self._fit_normal_equations(weights)
             y_pred[i] = (self.intercept_ + self.theta_ @ sample.T).item()
+
         return y_pred
 
     @_validate_params
     def fit(self, x: Features, y: TargetLabels) -> Self:
-        x, y, _ = self._validate_data(x, y, reset=True)
-        self.x_ = x
-        self.y_ = y
-        self.is_fitted_ = True
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            x, y, _ = self._validate_data(x, y, reset=True)
+            self.x_ = x
+            self.y_ = y
+            self.is_fitted_ = True
             scope_logger.info("Model training completed successfully.")
-        return self
+
+            return self
 
     def _fit_normal_equations(self, weights: Samples1D) -> None:
         # add intercept term
@@ -842,73 +850,81 @@ class SVR(BaseRegressor):
             self.support_vectors_ = x[self.support_]
             self.dual_coef_ = alphas[self.support_]
             self.intercept_ = intercept
-        self.is_fitted_ = True
-        return self
+
+            self.is_fitted_ = True
+
+            return self
 
     def _fit_smo(
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None
     ) -> tuple[Samples1D, float]:
-        # init params
-        n_samples = x.shape[0]
-        alphas = np.zeros(n_samples)
-        intercept = 0.0
-        if sample_weight is not None:
-            weights = sample_weight / sample_weight.mean()
-            C = weights * self.C
-        else:
-            C = np.full((n_samples), self.C)
-
-        cached_kernel = self._kernel_fn(x, x)
-        E = self._get_error(cached_kernel, y, alphas, intercept)
-        pbar = tqdm(
-            desc="Running SMO..",
-            total=self.max_iter,
-            disable=self.verbose == VerboseLevel.SILENT,
-        )
-        iter = 0
-        iter_steps = np.inf  # optimization steps performed at iteration
-        while iter < self.max_iter and iter_steps > 0:
-            iter_steps = 0
-            for i in range(n_samples):
-                status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
-                    i, cached_kernel, alphas, intercept, C, E
-                )
-                if status:
-                    E += (
-                        (alpha_i - alphas[i]) * cached_kernel[:, i]
-                        + (alpha_j - alphas[j]) * cached_kernel[:, j]
-                        + (intercept_ - intercept)
-                    )
-                    alphas[i], alphas[j] = alpha_i, alpha_j
-                    intercept = intercept_
-                    iter_steps += 1
-            # iterate over non-bound one time (avoiding endless loop)
-            non_bound_steps = 0
-            mask_non_bound = (alphas != 0) & (alphas < C) & (alphas > -C)
-            non_bound_indices = np.arange(n_samples)[mask_non_bound]
-            for i in non_bound_indices:
-                status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
-                    i, cached_kernel, alphas, intercept, C, E
-                )
-                if status:
-                    E += (
-                        (alpha_i - alphas[i]) * cached_kernel[:, i]
-                        + (alpha_j - alphas[j]) * cached_kernel[:, j]
-                        + (intercept_ - intercept)
-                    )
-                    alphas[i], alphas[j] = alpha_i, alpha_j
-                    intercept = intercept_
-                    non_bound_steps += 1
-            iter_steps += non_bound_steps
-            iter += 1
-            pbar.update(1)
-        pbar.close()
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            # init params
+            n_samples = x.shape[0]
+            alphas = np.zeros(n_samples)
+            intercept = 0.0
+            if sample_weight is not None:
+                weights = sample_weight / sample_weight.mean()
+                C = weights * self.C
+            else:
+                C = np.full((n_samples), self.C)
+
+            cached_kernel = self._kernel_fn(x, x)
+            E = self._get_error(cached_kernel, y, alphas, intercept)
+
+            pbar = tqdm(
+                desc="Running SMO..",
+                total=self.max_iter,
+                mininterval=0.5,
+                disable=self.verbose == VerboseLevel.SILENT,
+            )
+            iter = 0
+            iter_steps = np.inf  # optimization steps performed at iteration
+            while iter < self.max_iter and iter_steps > 0:
+                iter_steps = 0
+                for i in range(n_samples):
+                    status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
+                        i, cached_kernel, alphas, intercept, C, E
+                    )
+                    if status:
+                        E += (
+                            (alpha_i - alphas[i]) * cached_kernel[:, i]
+                            + (alpha_j - alphas[j]) * cached_kernel[:, j]
+                            + (intercept_ - intercept)
+                        )
+                        alphas[i], alphas[j] = alpha_i, alpha_j
+                        intercept = intercept_
+                        iter_steps += 1
+
+                # iterate over non-bound one time (avoiding endless loop)
+                non_bound_steps = 0
+                mask_non_bound = (alphas != 0) & (alphas < C) & (alphas > -C)
+                non_bound_indices = np.arange(n_samples)[mask_non_bound]
+                for i in non_bound_indices:
+                    status, [j, [alpha_i, alpha_j], intercept_] = self._optimize_loop(
+                        i, cached_kernel, alphas, intercept, C, E
+                    )
+                    if status:
+                        E += (
+                            (alpha_i - alphas[i]) * cached_kernel[:, i]
+                            + (alpha_j - alphas[j]) * cached_kernel[:, j]
+                            + (intercept_ - intercept)
+                        )
+                        alphas[i], alphas[j] = alpha_i, alpha_j
+                        intercept = intercept_
+                        non_bound_steps += 1
+                iter_steps += non_bound_steps
+                iter += 1
+                pbar.update(1)
+
+            pbar.close()
+
             if iter_steps != 0:
                 scope_logger.warning(
                     "SMO failed to converge within the iteration limit."
                 )
-        return alphas, intercept
+
+            return alphas, intercept
 
     def _get_kernel_fn(
         self, kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable
@@ -916,19 +932,17 @@ class SVR(BaseRegressor):
         """
         Computes similarity scores of shape (x1_samples, x2_samples).
         """
-        match kernel:
-            case "linear":
-                return self._kernel_linear
-            case "rbf":
-                return self._kernel_rbf
-            case "poly":
-                return self._kernel_poly
-            case "sigmoid":
-                return self._kernel_sigmoid
-            case _:
-                with scope_logger_level(
-                    self.__class__.__name__, self.verbose
-                ) as scope_logger:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            match kernel:
+                case "linear":
+                    return self._kernel_linear
+                case "rbf":
+                    return self._kernel_rbf
+                case "poly":
+                    return self._kernel_poly
+                case "sigmoid":
+                    return self._kernel_sigmoid
+                case _:
                     msg = f"Unsupported kernel: {kernel}"
                     scope_logger.error(msg)
                     raise ValueError(msg)
@@ -972,6 +986,7 @@ class SVR(BaseRegressor):
             and self.epsilon - self.tol <= abs(error) <= self.epsilon + self.tol
         )
         cond3 = abs(alpha) == C_i and abs(error) > self.epsilon - self.tol
+
         return cond1 or cond2 or cond3
 
     def _select_indices_j(
@@ -985,6 +1000,7 @@ class SVR(BaseRegressor):
         n_samples = alphas.shape[0]
         all_indices = np.arange(n_samples)
         indices_j = []
+
         if method == "random":
             choices = np.delete(all_indices, i)
             indices_j = [np.random.choice(choices)]
@@ -1006,6 +1022,7 @@ class SVR(BaseRegressor):
                     # append non-bound indices in random order
                     candidates = np.random.permutation(candidates)
                     indices_j.extend(candidates.tolist())
+
             # append all other indices as a fallback
             mask_used = np.zeros(n_samples, dtype=bool)
             mask_used[indices_j] = True
@@ -1013,6 +1030,7 @@ class SVR(BaseRegressor):
             if candidates.size > 0:
                 candidates = np.random.permutation(candidates)
                 indices_j.extend(candidates.tolist())
+
         return indices_j
 
     def _optimize_step(
@@ -1030,6 +1048,7 @@ class SVR(BaseRegressor):
         i, j = indices
         if i == j:
             return bad_condition
+
         alpha_i_new, alpha_j_new = None, None
         alpha_i, alpha_j = alphas
         E_i, E_j = E
@@ -1039,6 +1058,7 @@ class SVR(BaseRegressor):
         H = min(C_i, s + C_j)
         if L == H:
             return bad_condition
+
         K_ii = cached_kernel[i][i]
         K_ij = cached_kernel[i][j]
         K_jj = cached_kernel[j][j]
@@ -1048,6 +1068,7 @@ class SVR(BaseRegressor):
             # same input x or kernel does not obey Mercer's condition
             # can't make progress
             return bad_condition
+
         delta = 2 * self.epsilon / eta
         alpha_j_new = alpha_j + (E_i - E_j) / eta
         alpha_i_new = s - alpha_j_new
@@ -1056,11 +1077,13 @@ class SVR(BaseRegressor):
                 alpha_j_new = alpha_j_new - np.sign(alpha_j_new) * delta
             else:
                 alpha_j_new = np.heaviside(abs(alpha_j_new) - abs(alpha_i_new), 1) * s
+
         alpha_j_new = np.clip(alpha_j_new, L, H)
         # if abs(alpha_j_new - alpha_j) < self.eps:
         if abs(alpha_j_new - alpha_j) < self.eps * (alpha_j_new + alpha_j + self.eps):
             # step is too small
             return bad_condition
+
         alpha_i_new = alpha_i + alpha_j - alpha_j_new
         b_1 = (
             intercept
@@ -1079,6 +1102,7 @@ class SVR(BaseRegressor):
         )
         b_2 -= np.sign(alpha_j_new) * self.epsilon
         b_2 = b_2.item()
+
         if -C_i < alpha_i_new < C_i and alpha_i_new != 0:
             intercept = b_1
         elif -C_j < alpha_j_new < C_j and alpha_j_new != 0:
@@ -1086,6 +1110,7 @@ class SVR(BaseRegressor):
         else:
             intercept = (b_1 + b_2) / 2
         status = True
+
         return [status, [alpha_i_new, alpha_j_new, intercept]]
 
     def _optimize_loop(
@@ -1103,9 +1128,11 @@ class SVR(BaseRegressor):
         # i needs to violate KKT to be eligible for optimization
         if self._check_kkt(alphas[i], E[i], C[i]):
             return bad_condition
+
         indices_j = self._select_indices_j(i, alphas, E, C, method="hierarchy")
         if len(indices_j) == 0:
             return bad_condition
+
         for j in indices_j:
             step_status, [alpha_i, alpha_j, intercept_] = self._optimize_step(
                 cached_kernel,
@@ -1118,6 +1145,7 @@ class SVR(BaseRegressor):
             if step_status:
                 status = True
                 return [status, [j, [alpha_i, alpha_j], intercept_]]
+
         return bad_condition
 
 
@@ -1212,6 +1240,7 @@ class DecisionTreeRegressor(BaseRegressor):
         """
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
+
         x_node_id, _ = self._traverse(x)
         return x_node_id
 
@@ -1221,6 +1250,7 @@ class DecisionTreeRegressor(BaseRegressor):
         """
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
+
         _, x_node_path = self._traverse(x, record_path=True)
         n_samples, n_nodes = x.shape[0], self._node_id_last + 1
         csr_row, csr_col = [], []
@@ -3713,7 +3743,10 @@ class SVC(BaseClassifier):
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
-        return self.model_._decision_function(x)
+        if self.probability:
+            return self.model_.decision_function(x)
+
+        return self._decision_function(x)
 
     def _decision_function(self, x: Features) -> Samples1D | Samples2D:
         """
@@ -3733,7 +3766,10 @@ class SVC(BaseClassifier):
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
-        return self.model_._predict(x)
+        if self.probability:
+            return self.model_.predict(x)
+
+        return self._predict(x)
 
     def _predict(self, x: Features) -> TargetLabels:
         n_samples, n_classes = x.shape[0], self.classes_.shape[0]
@@ -3751,50 +3787,61 @@ class SVC(BaseClassifier):
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
-        return self.model_._predict_proba(x)
+        if not self.probability:
+            raise RuntimeError("probability=True must be set to call predict_proba")
+        return self.model_.predict_proba(x)
 
     def _predict_proba(self, x: Features) -> Probs2D:
-        raise NotImplementedError()
+        raise NotImplementedError(
+            "Base uncalibrated OvO model does not produce native probabilities."
+        )
 
     def predict_log_proba(self, x: Features) -> Probs2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
-        return self.model_._predict_log_proba(x)
+        if not self.probability:
+            raise RuntimeError("probability=True must be set to call predict_log_proba")
+        return self.model_.predict_log_proba(x)
 
     def _predict_log_proba(self, x: Features) -> Probs2D:
-        raise NotImplementedError()
+        raise NotImplementedError(
+            "Base uncalibrated OvO model does not produce native log-probabilities."
+        )
 
     @_validate_params
     def fit(
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        if self.probability:
-            model = copy.deepcopy(self)
-            model.probability = False
-            self.model_ = CalibratedClassifier(model, "sigmoid")
-            self.model_.fit(x, y, sample_weight)
 
-            # aggregate statistics
-            cv_models = self.model_.models_
-            self.classes_ = cv_models[0].classes_
-            self.class_pairs_ = cv_models[0].class_pairs_
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            if self.probability:
+                self.classes_ = np.unique(y)
+                n_classes = len(self.classes_)
+                calibration_method = "temperature" if n_classes > 2 else "sigmoid"
 
-            all_support = []
-            all_sv = []
-            for model in cv_models:
-                all_support.append(model.support_)
-                all_sv.append(model.support_vectors_)
+                model = copy.deepcopy(self)
+                model.probability = False
+                self.model_ = CalibratedClassifier(model, method=calibration_method)
+                self.model_.fit(x, y, sample_weight)
 
-            self.support_vectors_ = np.unique(np.vstack(all_sv), axis=0)
-            self.support_ = all_support
-            self.intercept_ = np.mean([model.intercept_ for model in cv_models])
-            self.dual_coef_ = [model.dual_coef_ for model in cv_models]
-        else:
-            with scope_logger_level(
-                self.__class__.__name__, self.verbose
-            ) as scope_logger:
+                # aggregate statistics
+                cv_models = self.model_.models_
+                self.classes_ = cv_models[0].classes_
+                self.class_pairs_ = cv_models[0].class_pairs_
+
+                all_support = []
+                all_sv = []
+                for model in cv_models:
+                    all_support.append(model.support_)
+                    all_sv.append(model.support_vectors_)
+
+                self.support_vectors_ = np.unique(np.vstack(all_sv), axis=0)
+                self.support_ = all_support
+                self.intercept_ = np.mean([model.intercept_ for model in cv_models])
+                self.dual_coef_ = [model.dual_coef_ for model in cv_models]
+            else:
                 scope_logger.info("Configuring parameters...")
                 self.model_ = self
                 self.classes_ = np.unique(y)
@@ -3836,10 +3883,12 @@ class SVC(BaseClassifier):
                     self.support_.append(model.support_)
                     self.support_vectors_.append(model.support_vectors_)
                     pbar.update(1)
+
                 pbar.close()
                 self._transform_sklearn()
-        self.is_fitted_ = True
-        return self
+
+            self.is_fitted_ = True
+            return self
 
     def _transform_sklearn(self) -> None:
         """
@@ -3869,9 +3918,8 @@ class SVC(BaseClassifier):
         for i, c1 in enumerate(self.classes_):
             for c2 in self.classes_[i + 1 :]:
                 mask_c = (y == c1) | (y == c2)
-                x_c, y_c = x[mask_c], y[mask_c]
-                y_c[y_c == c1] = 0
-                y_c[y_c == c2] = 1
+                x_c = x[mask_c]
+                y_c = np.where(y[mask_c] == c1, 0, 1)
                 pairs.append([(c1, c2), (x_c, y_c)])
         return pairs
 
@@ -5457,11 +5505,11 @@ class GradientBoostingClassifier(BaseClassifier):
 
 class CalibratedClassifier(BaseClassifier):
     """
-    Model calibration implementation.
+    Model calibration implementation supporting both binary (Platt) and multi-class (Temperature).
 
     Args:
         model: BaseClassifier model
-        method: Platt's scaling for binary and temperature for multi-class
+        method: Platt's scaling for binary and Temperature for multi-class
         cv: the number of folds in KFold
     """
 
@@ -5484,7 +5532,9 @@ class CalibratedClassifier(BaseClassifier):
         self.cv = cv
         # internal
         self.logistic_ = None
+        self.temperature_ = 1.0
         self.models_ = None
+        self.classes_ = None
 
     @_validate_params
     def fit(
@@ -5492,38 +5542,120 @@ class CalibratedClassifier(BaseClassifier):
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
 
-        self.models_ = []
-        kfold = KFold(n_splits=self.cv, shuffle=True)
-        scores = np.zeros_like(y, dtype=np.float64)
-        for train_index, test_index in kfold.split(x):
-            model = copy.deepcopy(self.model)
-            weights = sample_weight[train_index] if sample_weight is not None else None
-            model.fit(x[train_index], y[train_index], weights)
-            scores[test_index] = model.decision_function(x[test_index])
-            self.models_.append(model)
-        self.logistic_ = LogisticRegressionBinary(verbose=VerboseLevel.SILENT)
-        self.logistic_.fit(scores[:, np.newaxis], y, sample_weight)
-        self.is_fitted_ = True
-        return self
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            n_samples = x.shape[0]
+            self.classes_ = np.unique(y)
+            n_classes = len(self.classes_)
+            n_models = int(n_classes * (n_classes - 1) / 2)
+            is_multiclass = n_classes > 2
+
+            if (is_multiclass and self.method == "sigmoid") or (
+                not is_multiclass and self.method == "temperature"
+            ):
+                msg = (
+                    f"'{self.method}' was specified, but y with {n_classes} was passed."
+                )
+                scope_logger.critical(msg)
+                raise RuntimeError(msg)
+
+            self.models_ = []
+            kfold = KFold(n_splits=self.cv, shuffle=True)
+
+            # out-of-fold scores
+            scores = np.zeros((n_samples, n_models))
+            for train_index, test_index in kfold.split(x):
+                model = copy.deepcopy(self.model)
+                weights = (
+                    sample_weight[train_index] if sample_weight is not None else None
+                )
+                model.fit(x[train_index], y[train_index], weights)
+
+                fold_scores = model.decision_function(x[test_index])
+                if fold_scores.ndim == 1:
+                    scores[test_index, 0] = fold_scores
+                else:
+                    scores[test_index, :] = fold_scores
+
+                self.models_.append(model)
+
+            if is_multiclass or self.method == "temperature":
+                self.temperature_ = self._optimize_temperature(scores, y)
+            else:
+                self.logistic_ = LogisticRegressionBinary(verbose=VerboseLevel.SILENT)
+                self.logistic_.fit(scores[:, 0:1], y, sample_weight)
+
+            self.is_fitted_ = True
+
+            return self
+
+    def _optimize_temperature(self, scores: np.ndarray, y: np.ndarray) -> float:
+        """
+        Optimizes the temperature T by minimizing Negative Log-Likelihood (NLL).
+        """
+        logits = self._convert_ovo_to_logits(scores)
+
+        def nll_loss(t):
+            scaled_logits = logits / t[0]
+            proba = self._softmax(scaled_logits)
+            # to avoid log(0)
+            true_proba = proba[np.arange(len(y)), y]
+            true_proba = np.clip(true_proba, 1e-15, 1.0 - 1e-15)
+            return -np.log(true_proba).mean()
+
+        # optimize T starting from 1.0
+        res = opt.minimize(nll_loss, x0=[1.0], bounds=[(1e-2, 10.0)], method="L-BFGS-B")
+        return float(res.x.item())
+
+    def _softmax(self, z: Logits1D) -> Probs2D:
+        """
+        Numerically stable softmax function to prevent overflow.
+        """
+        exp_z = np.exp(z - np.max(z, axis=1, keepdims=True))
+        proba = exp_z / exp_z.sum(axis=1, keepdims=True)
+        return proba
+
+    def _convert_ovo_to_logits(self, scores: np.ndarray) -> np.ndarray:
+        """
+        Aggregates One-vs-One decision scores into a logit-like matrix for Softmax.
+        Each OvO score (i vs j) contributes positively to class i and negatively to class j.
+        """
+        n_samples = scores.shape[0]
+        n_classes = len(self.classes_)
+
+        logits = np.zeros((n_samples, n_classes))
+        col_idx = 0
+        for i in range(n_classes):
+            for j in range(i + 1, n_classes):
+                # boundary for class i vs class j
+                boundary_scores = scores[:, col_idx]
+                logits[:, i] -= boundary_scores
+                logits[:, j] += boundary_scores
+                col_idx += 1
+        return logits
 
     def _decision_function(self, x: Features) -> Samples1D:
-        scores = np.zeros((x.shape[0]), dtype=np.float64)
-        for model in self.models_:
-            scores += model.decision_function(x)
-        scores /= len(self.models_)
-        return scores
+        """
+        Returns the average decision function across all CV folds.
+        """
+        return np.mean([model.decision_function(x) for model in self.models_], axis=0)
 
     def _predict(self, x: Features) -> TargetLabels:
         proba = self._predict_proba(x)
-        return np.argmax(proba, axis=-1)
+        return self.classes_[np.argmax(proba, axis=-1)]
 
     def _predict_proba(self, x: Features) -> Probs2D:
         scores = self._decision_function(x)
-        return self.logistic_.predict_proba(scores[:, np.newaxis])
+
+        if len(self.classes_) > 2 or self.method == "temperature":
+            logits = self._convert_ovo_to_logits(scores)
+            return self._softmax(logits / self.temperature_)
+        else:
+            return self.logistic_.predict_proba(scores[:, np.newaxis])
 
     def _predict_log_proba(self, x: Features) -> Probs2D:
         proba = self._predict_proba(x)
-        return np.log(proba)
+        proba = np.log(np.clip(proba, 1e-15, 1.0 - 1e-15))
+        return proba
 
 
 # ====================================================
