@@ -5508,15 +5508,19 @@ class CalibratedClassifier(BaseClassifier):
     Model calibration implementation supporting both binary (Platt) and multi-class (Temperature).
 
     Args:
-        model: BaseClassifier model
-        method: Platt's scaling for binary and Temperature for multi-class
-        cv: the number of folds in KFold
+        model: The underlying classifier instance whose raw output margins need to be calibrated to provide reliable 'predict_proba' outputs.
+        method: The calibration technique to apply. Platt's scaling for binary and Temperature for multi-class
+        cv: The number of splits used by KFold cross-validation
+        ensemble: Determines the prediction architecture after fitting.
+            If True, preserves all 'cv' sub-models trained on cross-validation folds.
+            If False, discards the cross-validation fold sub-models after finding the optimal calibration weights. A single final model is instead cloned and fully trained on 100% of the input data.
     """
 
     _parameter_constraints = {
         "model": [BaseClassifier],
         "method": ["sigmoid", "temperature"],
         "cv": [Interval(int, 2, None, "left")],
+        "ensemble": [bool],
     }
 
     def __init__(
@@ -5524,12 +5528,14 @@ class CalibratedClassifier(BaseClassifier):
         model: BaseClassifier,
         method: Literal["sigmoid", "temperature"],
         cv: PositiveInt = 5,
+        ensemble: bool = False,
     ) -> None:
         super().__init__(verbose=VerboseLevel.SILENT)
         # ui
         self.model = model
         self.method = method
         self.cv = cv
+        self.ensemble = ensemble
         # internal
         self.logistic_ = None
         self.temperature_ = 1.0
@@ -5546,25 +5552,27 @@ class CalibratedClassifier(BaseClassifier):
             n_samples = x.shape[0]
             self.classes_ = np.unique(y)
             n_classes = len(self.classes_)
-            n_models = int(n_classes * (n_classes - 1) / 2)
             is_multiclass = n_classes > 2
 
             if (is_multiclass and self.method == "sigmoid") or (
                 not is_multiclass and self.method == "temperature"
             ):
-                msg = (
-                    f"'{self.method}' was specified, but y with {n_classes} was passed."
-                )
+                msg = f"'{self.method}' was specified, but y with {n_classes} classes was passed."
                 scope_logger.critical(msg)
                 raise RuntimeError(msg)
 
+            n_models = int(n_classes * (n_classes - 1) / 2) if is_multiclass else 1
             self.models_ = []
             kfold = KFold(n_splits=self.cv, shuffle=True)
 
             # out-of-fold scores
             scores = np.zeros((n_samples, n_models))
+            fold_models = []
             for train_index, test_index in kfold.split(x):
                 model = copy.deepcopy(self.model)
+                if hasattr(model, "probability"):
+                    model.probability = False
+
                 weights = (
                     sample_weight[train_index] if sample_weight is not None else None
                 )
@@ -5576,16 +5584,25 @@ class CalibratedClassifier(BaseClassifier):
                 else:
                     scores[test_index, :] = fold_scores
 
-                self.models_.append(model)
+                fold_models.append(model)
 
-            if is_multiclass or self.method == "temperature":
+            if is_multiclass:
                 self.temperature_ = self._optimize_temperature(scores, y)
             else:
                 self.logistic_ = LogisticRegressionBinary(verbose=VerboseLevel.SILENT)
                 self.logistic_.fit(scores[:, 0:1], y, sample_weight)
 
-            self.is_fitted_ = True
+            if self.ensemble:
+                self.models_ = fold_models
+            else:
+                model = copy.deepcopy(self.model)
+                if hasattr(model, "probability"):
+                    model.probability = False
 
+                model.fit(x, y, sample_weight)
+                self.models_ = [model]
+
+            self.is_fitted_ = True
             return self
 
     def _optimize_temperature(self, scores: np.ndarray, y: np.ndarray) -> float:
@@ -5593,12 +5610,13 @@ class CalibratedClassifier(BaseClassifier):
         Optimizes the temperature T by minimizing Negative Log-Likelihood (NLL).
         """
         logits = self._convert_ovo_to_logits(scores)
+        _, y_indices = np.where(y[:, np.newaxis] == self.classes_)
 
         def nll_loss(t):
             scaled_logits = logits / t[0]
             proba = self._softmax(scaled_logits)
             # to avoid log(0)
-            true_proba = proba[np.arange(len(y)), y]
+            true_proba = proba[np.arange(len(y)), y_indices]
             true_proba = np.clip(true_proba, 1e-15, 1.0 - 1e-15)
             return -np.log(true_proba).mean()
 
@@ -5637,7 +5655,12 @@ class CalibratedClassifier(BaseClassifier):
         """
         Returns the average decision function across all CV folds.
         """
-        return np.mean([model.decision_function(x) for model in self.models_], axis=0)
+        if self.ensemble:
+            return np.mean(
+                [model.decision_function(x) for model in self.models_], axis=0
+            )
+        else:
+            return self.models_[0].decision_function(x)
 
     def _predict(self, x: Features) -> TargetLabels:
         proba = self._predict_proba(x)
@@ -5646,11 +5669,13 @@ class CalibratedClassifier(BaseClassifier):
     def _predict_proba(self, x: Features) -> Probs2D:
         scores = self._decision_function(x)
 
-        if len(self.classes_) > 2 or self.method == "temperature":
+        if len(self.classes_) > 2:
             logits = self._convert_ovo_to_logits(scores)
             return self._softmax(logits / self.temperature_)
         else:
-            return self.logistic_.predict_proba(scores[:, np.newaxis])
+            if scores.ndim == 1:
+                scores = scores[:, np.newaxis]
+            return self.logistic_.predict_proba(scores[:, 0:1])
 
     def _predict_log_proba(self, x: Features) -> Probs2D:
         proba = self._predict_proba(x)
