@@ -4160,7 +4160,7 @@ class DecisionTreeClassifier(BaseClassifier):
         mask_child_right: np.ndarray | None = None
 
     _parameter_constraints = {
-        "criterion": ["gini", "entropy"],
+        "criterion": ["gini", "entropy", "log_loss"],
         "splitter": ["best", "random"],
         "max_depth": [Interval(int, 1, None, "left"), None],
         "max_features": ["sqrt", "log2", Features1D, None],
@@ -4180,7 +4180,7 @@ class DecisionTreeClassifier(BaseClassifier):
 
     def __init__(
         self,
-        criterion: Literal["gini", "entropy"] = "gini",
+        criterion: Literal["gini", "entropy", "log_loss"] = "gini",
         splitter: Literal["best", "random"] = "best",
         max_depth: PositiveInt | None = None,
         max_features: Literal["sqrt", "log2"] | Features1D | None = None,
@@ -4292,7 +4292,7 @@ class DecisionTreeClassifier(BaseClassifier):
             match self.criterion:
                 case "gini":
                     self.impurity_fn_ = self._impurity_gini
-                case "entropy":
+                case "entropy" | "log_loss":
                     self.impurity_fn_ = self._impurity_entropy
 
             self._fit_cart(x, y, sample_weight)
@@ -4385,66 +4385,130 @@ class DecisionTreeClassifier(BaseClassifier):
         )
         best_split = self.Split()
         for feature in features_chosen:
-            thresholds = None
+            x_feat = x[:, feature]
+
+            # sort values for convenient threshold processing in the future
+            sort_idx = np.argsort(x_feat)
+            x_sorted = x_feat[sort_idx]
+            y_sorted = y[sort_idx]
+            w_sorted = sample_weight[sort_idx]
+
+            # filter for unique values (avoid splits between identical values)
+            split_mask = x_sorted[1:] != x_sorted[:-1]
+            if not split_mask.any():
+                continue
+
+            thresholds = (x_sorted[1:] + x_sorted[:-1]) / 2.0
+
             match self.splitter:
                 case "best":
-                    unique_vals = np.unique(x[:, feature])
-                    thresholds = (unique_vals[1:] + unique_vals[:-1]) / 2
+                    condition_mask = split_mask
                 case "random":
-                    min_val = x[:, feature].min()
-                    max_val = x[:, feature].max()
-                    thresholds = self._rng.uniform(min_val, max_val, size=1)
+                    min_val, max_val = x_feat.min(), x_feat.max()
+                    if min_val == max_val:
+                        continue
 
-            # evaluate potential thresholds and select the best one
-            for threshold in thresholds:
-                mask_child_l = x[:, feature] <= threshold
-                mask_child_r = ~mask_child_l
+                    rand_val = self._rng.uniform(min_val, max_val, size=1)[0]
+                    # threshold position
+                    pos = np.searchsorted(x_sorted, rand_val)
+                    if pos == 0 or pos == len(x_sorted):
+                        continue
 
-                # check if each split has at least self.min_samples_leaf samples
-                if (
-                    mask_child_l.sum() < self.min_samples_leaf
-                    or mask_child_r.sum() < self.min_samples_leaf
-                ):
-                    continue
+                    # get the threshold position
+                    # discard if not unique
+                    condition_mask = (
+                        np.arange(len(x_sorted) - 1) == (pos - 1)
+                    ) & split_mask
+                    if not condition_mask.any():
+                        continue
 
-                weight_l = sample_weight[mask_child_l].sum()
-                weight_r = sample_weight[mask_child_r].sum()
+            # pre-compute left/right samples/weights for a possible split
+            cum_samples_l = np.arange(1, len(x_sorted))
+            cum_samples_r = len(x_sorted) - cum_samples_l
+            cum_weight = np.cumsum(w_sorted)
+            cum_weight_l = cum_weight[:-1]
+            cum_weight_r = node_weight - cum_weight_l
 
-                if (
-                    weight_l / self.weighted_n_node_samples[0]
-                    < self.min_weight_fraction_leaf
-                    or weight_r / self.weighted_n_node_samples[0]
-                    < self.min_weight_fraction_leaf
-                ):
-                    continue
-
-                samples_children = np.zeros((2, self.n_classes_), dtype=np.float64)
-                for i, mask_child in enumerate([mask_child_l, mask_child_r]):
-                    y_child = y[mask_child]
-                    w_child = sample_weight[mask_child]
-                    if y_child.size > 0:
-                        samples_children[i] = np.bincount(
-                            y_child, weights=w_child, minlength=self.n_classes_
-                        )
-
-                value_children = zero_divide(
-                    samples_children, samples_children.sum(axis=1)[:, np.newaxis]
+            # filter based on stopping criteria
+            final_splits_mask = (
+                condition_mask
+                & (cum_samples_l >= self.min_samples_leaf)
+                & (cum_samples_r >= self.min_samples_leaf)
+                & (
+                    cum_weight_l / self.weighted_n_node_samples[0]
+                    >= self.min_weight_fraction_leaf
                 )
-                split_impurity = self._get_impurity(samples_children, value_children)
+                & (
+                    cum_weight_r / self.weighted_n_node_samples[0]
+                    >= self.min_weight_fraction_leaf
+                )
+            )
 
-                # check if split produces at least self.min_impurity_decrease decrease in impurity
-                # weighting is done to adhere to sklearn implementation
-                weighted_impurity_decrease = (
-                    self.impurity[node_id] - split_impurity
-                ) * (node_weight / self.weighted_n_node_samples[0])
+            if not np.any(final_splits_mask):
+                continue
 
-                if weighted_impurity_decrease < self.min_impurity_decrease:
-                    continue
+            w_l = cum_weight_l[final_splits_mask]
+            w_r = cum_weight_r[final_splits_mask]
 
-                if split_impurity < best_split.impurity:
-                    best_split = self.Split(
-                        split_impurity, feature, threshold, mask_child_l, mask_child_r
+            all_indices = np.arange(len(x_sorted) - 1)
+
+            # vectorized class-wise approach
+            one_hot_y = np.eye(self.n_classes_)[y_sorted]
+            weighted_one_hot = one_hot_y * w_sorted[:, np.newaxis]
+            cum_bincount = np.cumsum(weighted_one_hot, axis=0)
+
+            class_counts_l = cum_bincount[:-1][final_splits_mask]
+            class_counts_r = cum_bincount[-1] - class_counts_l
+
+            props_l = class_counts_l / w_l[:, np.newaxis]
+            props_r = class_counts_r / w_r[:, np.newaxis]
+
+            match self.criterion:
+                case "gini":
+                    # maximization of gain is proportional to
+                    # minimization of Gini impurity
+                    gain = w_l * np.sum(props_l**2, axis=1) + w_r * np.sum(
+                        props_r**2, axis=1
                     )
+                    best_idx = np.argmax(gain)
+
+                case "entropy" | "log_loss":
+                    # equivalent to entropy impurity function
+                    # but with vectorized split-wise computations
+                    p_l_clipped = np.clip(props_l, 1e-10, None)
+                    p_r_clipped = np.clip(props_r, 1e-10, None)
+
+                    entropy_l = -np.sum(props_l * np.log2(p_l_clipped), axis=1)
+                    entropy_r = -np.sum(props_r * np.log2(p_r_clipped), axis=1)
+
+                    total_entropy = w_l * entropy_l + w_r * entropy_r
+                    best_idx = np.argmin(total_entropy)
+
+            # process the best split selected
+            best_global_idx = all_indices[final_splits_mask][best_idx]
+            best_threshold = thresholds[best_global_idx]
+
+            mask_child_l = x_feat <= best_threshold
+            mask_child_r = ~mask_child_l
+
+            samples_children = np.array(
+                [class_counts_l[best_idx], class_counts_r[best_idx]]
+            )
+            value_children = np.array([props_l[best_idx], props_r[best_idx]])
+
+            split_impurity = self._get_impurity(samples_children, value_children)
+
+            weighted_impurity_decrease = (self.impurity[node_id] - split_impurity) * (
+                node_weight / self.weighted_n_node_samples[0]
+            )
+
+            if weighted_impurity_decrease < self.min_impurity_decrease:
+                continue
+
+            if split_impurity < best_split.impurity:
+                best_split = self.Split(
+                    split_impurity, feature, best_threshold, mask_child_l, mask_child_r
+                )
 
         # check if any split was produced
         if best_split.impurity == np.inf:
