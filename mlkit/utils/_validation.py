@@ -1,33 +1,33 @@
-from typing import Any, Callable, Literal, get_origin, get_args
-from typing_utils import (
-    Samples1D,
-    Features1D,
-    TargetValues,
-    Logits1D,
-    Probs1D,
-    Gradient1D,
-    Float1D,
-    Features,
-    PositiveInt,
-    Features2D,
-    Samples2D,
-    ProjectedFeatures,
-    Logits2D,
-    Probs2D,
-    Gradient2D,
-    Float2D,
-    TargetLabels,
+import inspect
+import warnings
+from collections.abc import Callable
+from functools import wraps
+from typing import Any, Literal, get_args, get_origin
+
+import numpy as np
+
+from ._typing import (
     ClusterLabels,
+    Features,
+    Features1D,
+    Features2D,
+    Float1D,
+    Float2D,
+    Gradient1D,
+    Gradient2D,
     Int1D,
     Int2D,
+    Logits1D,
+    Logits2D,
+    PositiveInt,
+    Probs1D,
+    Probs2D,
+    ProjectedFeatures,
+    Samples1D,
+    Samples2D,
+    TargetLabels,
+    TargetValues,
 )
-
-import inspect
-import numpy as np
-from functools import wraps
-import logging
-
-logger = logging.getLogger(__name__)
 
 
 class Interval:
@@ -134,6 +134,7 @@ def _check_type_alias(val: Any, alias: Any) -> bool:
             return True
         if hasattr(val, "value") and val.value in allowed_values:
             return True
+
         return False
 
     actual_type = getattr(alias, "__value__", alias)
@@ -291,8 +292,10 @@ def _check_x_y(x: Any, y: Any, ensure_2d: bool = True) -> tuple[np.ndarray, np.n
 
     if y_arr.ndim == 2 and y_arr.shape[1] == 1:
         y_arr = y_arr.ravel()
-        logger.warning(
-            "A column-vector y was passed when a 1D array was expected. Converting to 1D..."
+        warnings.warn(
+            "A column-vector y was passed when a 1D array was expected. "
+            "Converting to 1D array...",
+            stacklevel=2,
         )
 
     if y_arr.ndim != 1:

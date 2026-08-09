@@ -1,5 +1,7 @@
-from typing import Any, Annotated, Literal, Callable
+from collections.abc import Callable
 from enum import IntEnum, auto
+from typing import Annotated, Any, Literal
+
 import numpy as np
 
 type Int1D = np.ndarray[tuple[int], np.dtype[np.integer[Any]]]

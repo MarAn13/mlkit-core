@@ -1,0 +1,33 @@
+from . import (
+    base,
+    calibration,
+    cluster,
+    data,
+    decomposition,
+    dummy,
+    ensemble,
+    gda,
+    linear_model,
+    manifold,
+    metrics,
+    naive_bayes,
+    svm,
+    tree,
+)
+
+__all__ = [
+    "base",
+    "calibration",
+    "cluster",
+    "data",
+    "decomposition",
+    "dummy",
+    "ensemble",
+    "gda",
+    "linear_model",
+    "manifold",
+    "metrics",
+    "naive_bayes",
+    "svm",
+    "tree",
+]

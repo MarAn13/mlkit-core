@@ -1,34 +1,28 @@
-from typing import Literal, Callable
-from typing_utils import (
-    Int2D,
+import logging
+import math
+from typing import Literal
+
+import numpy as np
+import pandas as pd
+from numba import njit, prange
+from scipy.stats import spearmanr
+
+from .utils._ops import dijkstra, safe_divide
+from .utils._typing import (
+    ClusterLabels,
     Features,
+    Float1D,
+    Float2D,
+    Int2D,
+    MetricType,
+    NonNegativeFloat,
+    PositiveInt,
     ProjectedFeatures,
     Samples1D,
     Samples2D,
     TargetLabels,
     TargetValues,
-    ClusterLabels,
-    NonNegativeInt,
-    PositiveInt,
-    NonNegativeFloat,
-    PositiveFloat,
-    MetricType,
-    Float1D,
-    Float2D,
 )
-from helpers import zero_divide
-import numpy as np
-from numpy import typing as npt
-import pandas as pd
-import math
-
-from scipy.stats import spearmanr
-
-from helpers import dijkstra
-
-from numba import njit, prange
-
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +67,7 @@ def accuracy(
     numerator = (sample_weight * (y_true == y_pred)).sum()
     denominator = sample_weight.sum()
 
-    return zero_divide(numerator, denominator).item()
+    return safe_divide(numerator, denominator).item()
 
 
 def _get_classification_metrics(
@@ -111,12 +105,12 @@ def _get_classification_metrics(
     support = cm.sum(axis=1)
     total_support = len(y_true) if sample_weight is None else sample_weight.sum()
 
-    precision = zero_divide(TP, TP + FP)
-    recall = zero_divide(TP, TP + FN)
-    f_score = zero_divide(
+    precision = safe_divide(TP, TP + FP)
+    recall = safe_divide(TP, TP + FN)
+    f_score = safe_divide(
         (1 + beta**2) * precision * recall, beta**2 * precision + recall
     )
-    fpr = zero_divide(FP, FP + TN)
+    fpr = safe_divide(FP, FP + TN)
     # global accuracy
     acc = accuracy(y_true, y_pred)
     match average:
@@ -138,12 +132,12 @@ def _get_classification_metrics(
             )
         case "micro":
             TP_sum, FP_sum, FN_sum, TN_sum = TP.sum(), FP.sum(), FN.sum(), TN.sum()
-            p_micro = zero_divide(TP_sum, TP_sum + FP_sum)
-            r_micro = zero_divide(TP_sum, TP_sum + FN_sum)
-            f_micro = zero_divide(
+            p_micro = safe_divide(TP_sum, TP_sum + FP_sum)
+            r_micro = safe_divide(TP_sum, TP_sum + FN_sum)
+            f_micro = safe_divide(
                 (1 + beta**2) * p_micro * r_micro, beta**2 * p_micro + r_micro
             )
-            fpr_micro = zero_divide(FP_sum, FP_sum + TN_sum)
+            fpr_micro = safe_divide(FP_sum, FP_sum + TN_sum)
             return acc, p_micro, r_micro, f_micro, fpr_micro, total_support
         case "macro":
             return (
@@ -255,7 +249,7 @@ def mean_squared_error(
 
     res_sq = (y_true - y_pred) ** 2
     weighted_sum = (sample_weight * res_sq).sum()
-    return zero_divide(weighted_sum, sample_weight.sum()).item()
+    return safe_divide(weighted_sum, sample_weight.sum()).item()
 
 
 def root_mean_squared_error(
@@ -273,7 +267,7 @@ def mean_absolute_error(
 
     res_abs = np.abs(y_true - y_pred)
     weighted_sum = (sample_weight * res_abs).sum()
-    return zero_divide(weighted_sum, sample_weight.sum()).item()
+    return safe_divide(weighted_sum, sample_weight.sum()).item()
 
 
 def mean_absolute_percentage_error(
@@ -287,9 +281,9 @@ def mean_absolute_percentage_error(
     if sample_weight is None:
         sample_weight = np.ones(n_samples)
 
-    res_no_scale = np.abs(zero_divide(y_true - y_pred, y_true))
+    res_no_scale = np.abs(safe_divide(y_true - y_pred, y_true))
     weighted_sum = (sample_weight * res_no_scale).sum()
-    return zero_divide(weighted_sum, sample_weight.sum()).item()
+    return safe_divide(weighted_sum, sample_weight.sum()).item()
 
 
 def coefficient_of_determination(
@@ -302,10 +296,10 @@ def coefficient_of_determination(
     if sample_weight is None:
         sample_weight = np.ones(n_samples)
 
-    y_true_mean = zero_divide((sample_weight * y_true).sum(), sample_weight.sum())
+    y_true_mean = safe_divide((sample_weight * y_true).sum(), sample_weight.sum())
     rss = np.sum(sample_weight * ((y_true - y_pred) ** 2))
     tss = np.sum(sample_weight * ((y_true - y_true_mean) ** 2))
-    return (1 - zero_divide(rss, tss)).item()
+    return (1 - safe_divide(rss, tss)).item()
 
 
 def coefficient_of_determination_adjusted(
@@ -319,7 +313,7 @@ def coefficient_of_determination_adjusted(
     """
     coeff = coefficient_of_determination(y_true, y_pred, sample_weight)
     n, p = len(y_true), x.shape[1]
-    penalty = zero_divide((1 - coeff) * (n - 1), n - p - 1)
+    penalty = safe_divide((1 - coeff) * (n - 1), n - p - 1)
     return (1 - penalty).item()
 
 
@@ -553,7 +547,7 @@ def adjusted_mutual_information(
     max_h = max(h_t, h_p)
 
     mi = mutual_information(labels_true, labels_pred)
-    ami = zero_divide(mi - emi, max_h - emi, fill_val=1e-15)
+    ami = safe_divide(mi - emi, max_h - emi, fill_val=1e-15)
     return ami
 
 

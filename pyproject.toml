@@ -5,16 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ml-algorithms"
 version = "0.1.0"
-description = "ML algorithms and some datasets"
+description = "Custom implementation of CS229 (and more) ML algorithms with adherence to sklearn API"
 readme = "README.md"
 requires-python = "==3.13"
 dependencies = []
 
 [tool.setuptools]
-package-dir = {"" = "src"}
-
-[tool.setuptools.packages.find]
-where = ["src"]
+packages = ["mlkit"]
 
 [tool.ruff]
 exclude = [
@@ -26,7 +23,7 @@ exclude = [
 ]
 
 [tool.pyright]
-include = ["src"]
+include = ["mlkit"]
 exclude = [
     "**/node_modules",
     "**/__pycache__",
@@ -36,7 +33,7 @@ exclude = [
     "**/*.ipynb"
 ]
 ignore = ["**/*.ipynb"] 
-typeCheckingMode = "standard"
+typeCheckingMode = "basic"
 reportMissingImports = true
 venvPath = "."
 venv = ".pixi/envs/default"

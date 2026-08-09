@@ -10,6 +10,7 @@ __pycache__/
 
 # user-defined
 data/
+models/
 neural_network.ipynb
 
 # secrets
@@ -19,7 +20,10 @@ neural_network.ipynb
 .vscode/
 
 # pixi
-.pixi/*
+.pixi/
 !.pixi/config.toml
 pixi.toml.user
 conda_pypi_map.json
+
+# package
+*.egg-info/

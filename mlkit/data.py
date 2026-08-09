@@ -1,27 +1,26 @@
+import collections
+import logging
+import warnings
+import zipfile
+from pathlib import Path
 from typing import Any, Literal, Self
-from typing_utils import (
-    PositiveInt,
-    NonNegativeInt,
-    NonNegativeFloat,
+
+import nltk
+import numpy as np
+import pandas as pd
+from kaggle.api.kaggle_api_extended import KaggleApi
+from sklearn.base import BaseEstimator, TransformerMixin
+from transformers import AutoTokenizer
+
+from .utils._ops import safe_divide
+from .utils._typing import (
     Features,
+    NonNegativeFloat,
+    NonNegativeInt,
+    PositiveInt,
     TargetLabels,
     TargetValues,
 )
-
-import pandas as pd
-import numpy as np
-import logging
-from pathlib import Path
-import zipfile
-from kaggle.api.kaggle_api_extended import KaggleApi
-
-import collections
-
-import nltk
-from transformers import AutoTokenizer
-from sklearn.base import BaseEstimator, TransformerMixin
-
-from helpers import zero_divide
 
 logger = logging.getLogger(__name__)
 
@@ -33,12 +32,11 @@ def norm_data(
         case "min-max":
             min_val = data.min(axis=0)
             max_val = data.max(axis=0)
-            data = zero_divide(data - min_val, max_val - min_val)
+            data = safe_divide(data - min_val, max_val - min_val)
         case "z-score":
-            data = zero_divide(data - data.mean(axis=0), data.std(axis=0))
+            data = safe_divide(data - data.mean(axis=0), data.std(axis=0))
         case _:
             msg = "Invalid argument for the method parameter was passed. Allowed arguments: 'min-max', 'z-score'."
-            logger.error(msg)
             raise ValueError(msg)
     return data
 
@@ -224,13 +222,13 @@ def gen_data(
                 y = norm_data(y)
         case _:
             msg = "Wrong argument for the problem parameter was passed. Allowed arguments: 'regression', 'classification', 'clustering', 'projection'."
-            logger.error(msg)
             raise ValueError(msg)
     return x, y
 
 
 def fetch_data(
-    dataset: str = "titanic", data_dir: str = "../data"
+    dataset: Literal["titanic", "spam", "obesity", "car-price"] = "titanic",
+    data_dir: str = "../data",
 ) -> tuple[pd.DataFrame, pd.DataFrame] | pd.DataFrame | None:
     """
     Fetches one of the provided datasets. Downloads if it doesn't exist.
@@ -257,6 +255,13 @@ def fetch_data(
             "dir": "sms",
             "zip_name": "sms-spam-collection-dataset.zip",
             "targets": ["spam.csv"],
+        },
+        "obesity": {
+            "slug": "fatemehmehrparvar/obesity-levels",
+            "is_competition": False,
+            "dir": "obesity",
+            "zip_name": "obesity-levels.zip",
+            "targets": ["ObesityDataSet_raw_and_data_sinthetic.csv"],
         },
         "car-price": {
             "slug": "nehalbirla/vehicle-dataset-from-cardekho",
@@ -314,10 +319,11 @@ def fetch_data(
                 return pd.read_csv(target_files[0]), pd.read_csv(target_files[1])
             case "spam":
                 return pd.read_csv(target_files[0], encoding="ISO-8859-1")
+            case "obesity":
+                return pd.read_csv(target_files[0])
             case "car-price":
                 return pd.read_csv(target_files[0])
     except Exception as e:
-        logger.critical(f"Failed to read DataFrames for dataset '{dataset}': {e}")
         raise RuntimeError(f"DataFrame reading went wrong for {dataset}") from e
 
 
@@ -349,9 +355,6 @@ class Tokenizer(BaseEstimator, TransformerMixin):
                 # RoBERTa tokenizer
                 self.tokenizer = AutoTokenizer.from_pretrained("roberta-base")
             case _:
-                logger.critical(
-                    f"{self.__class__.__name__}: Incorrect tokenizer_type provided. Received {self.tokenizer_type}, expected one of {'classic', 'modern'}"
-                )
                 raise ValueError(
                     f"Incorrect tokenizer_type provided. Received {self.tokenizer_type}, expected one of {'classic', 'modern'}"
                 )
@@ -391,8 +394,9 @@ class Tokenizer(BaseEstimator, TransformerMixin):
                     tokens_ids.append(tokens_id)
                 sample_length = np.array(sample_length)
                 if abs(sample_length.mean() - self.max_len) > self.max_len * 0.2:
-                    logger.warning(
-                        f"The average representation length differs by at least 20% ({self.max_len * 0.2:.2f}) relative to the defined max_len. \nConsider tweaking the parameter. \nMean: {sample_length.mean():.4f} | Min: {sample_length.min()} | Max: {sample_length.max()}"
+                    warnings.warn(
+                        f"The average representation length differs by at least 20% ({self.max_len * 0.2:.2f}) relative to the defined max_len. \nConsider tweaking the parameter. \nMean: {sample_length.mean():.4f} | Min: {sample_length.min()} | Max: {sample_length.max()}",
+                        stacklevel=2,
                     )
             case "modern":
                 tokens_ids = self.tokenizer(

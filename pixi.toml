@@ -8,18 +8,21 @@ platforms = ["win-64"]
 [dependencies]
 python = "3.13.*"
 pandas = "*"
-numpy = "2.*"
+numpy = "2.4.*"
 scikit-learn = "*"
 matplotlib = "*"
 python-dotenv = "*"
 ipykernel = "<7"
 kaggle = ">=2.2.0,<3"
 wordcloud = ">=1.9.6,<2"
-transformers = ">=5.9.0,<6"
+transformers = "*"
 nltk = ">=3.9.4,<4"
 ipywidgets = ">=8.1.8,<9"
 graphviz = ">=14.1.2,<15"
 python-graphviz = ">=0.21,<0.22"
+pip = ">=26.1.2,<27"
+numba = "*"
+pyarrow = ">=24.0.0,<25"
 
 [pypi-dependencies]
 ml-algorithms = { path = ".", editable = true }
