@@ -1,4 +1,5 @@
 import copy
+from collections.abc import Callable
 from typing import Literal, Self
 
 import numpy as np
@@ -8,8 +9,10 @@ from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.metrics import accuracy, coefficient_of_determination
 from mlkit.tree import DecisionTreeClassifier, DecisionTreeRegressor
+from mlkit.tree._grower import HistTreeGrower
 from mlkit.utils._logging import scope_logger_level
-from mlkit.utils._ops import weighted_median
+from mlkit.utils._loss import _LOSSES, HalfGammaLoss, HalfPoissonLoss
+from mlkit.utils._ops import Binarizer, weighted_median
 from mlkit.utils._typing import (
     Features,
     Float2D,
@@ -31,6 +34,14 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval, _validate_params
 
 from ._base import BaseGradientBoosting
+
+_LOSSES = _LOSSES.copy()
+_LOSSES.update(
+    {
+        "gamma": HalfGammaLoss,
+        "poisson": HalfPoissonLoss,
+    }
+)
 
 
 class BaggingRegressor(BaseRegressor):
@@ -1280,3 +1291,438 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         exp_z = np.exp(z - np.max(z, axis=1, keepdims=True))
         proba = exp_z / exp_z.sum(axis=1, keepdims=True)
         return proba
+
+
+class HistGradientBoostingRegressor(BaseRegressor):
+    """
+    Histogram Gradient Boosting Regressor implementation.
+
+    UI is similar to sklearn's.
+
+    Args:
+        loss: The loss function to use in the boosting process. Note that the "squared error", "gamma" and "poisson" losses actually implement "half least squares loss", "half gamma deviance" and "half poisson deviance" to simplify the computation of the gradient. Furthermore, "gamma" and "poisson" losses internally use a log-link.
+        quantile: Not Implemented.
+        learning_rate: The learning rate, also known as shrinkage. This is used as a multiplicative factor for the leaves values. Use 1 for no shrinkage.
+        max_iter: The number of boosting stages to perform.
+        max_leaf_nodes: Not implemented.
+        max_depth: The maximum depth of each tree. The depth of a tree is the number of edges to go from the root to the deepest leaf. Depth isn't constrained by default.
+        min_samples_leaf: The minimum number of samples per leaf. For small datasets with less than a few hundred samples, it is recommended to lower this value since only very shallow trees would be built.
+        l2_regularization: The L2 regularization parameter penalizing leaves with small hessians. Use 0 for no regularization (default).
+        max_features: Proportion of randomly chosen features in each and every node split. This is a form of regularization, smaller values make the trees weaker learners and might prevent overfitting.
+        max_bins: The maximum number of bins to use for non-missing values. Before training, each feature of the input array x is binned into integer-valued bins, which allows for a much faster training stage. Features with a small number of unique values may use less than max_bins bins.
+        categorical_features: Not Implemented
+        monotonic_cst: Not Implemented
+        interaction_cst: Not Implemented
+        warm_start: When set to True, reuse the solution of the previous call to fit and add more estimators to the ensemble. For results to be valid, the estimator should be re-trained on the same data only.
+        early_stopping: If 'auto', early stopping is enabled if the sample size is larger than 10000 or if x_val and y_val are passed to fit. If True, early stopping is enabled, otherwise early stopping is disabled.
+        scoring: Not Implemented
+        validation_fraction: Proportion (or absolute size) of training data to set aside as validation data for early stopping. If None, early stopping is done on the training data. The value is ignored if either early stopping is not performed, e.g. early_stopping=False, or if x_val and y_val are passed to fit.
+        n_iter_no_change: Used to determine when to "early stop". The fitting process is stopped when none of the last n_iter_no_change scores are better than the n_iter_no_change - 1 -th-to-last one, up to some tolerance. Only used if early stopping is performed.
+        tol: The absolute tolerance to use when comparing scores during early stopping. The higher the tolerance, the more likely we are to early stop: higher tolerance means that it will be harder for subsequent iterations to be considered an improvement upon the reference score.
+        verbose: The verbosity level. If not zero, print some information about the fitting process. 1 prints only summary info, 2 prints info per iteration.
+        random_state: controls the randomness of the estimator
+
+
+    TO-DO:
+        scoring
+        categorical-features
+        NaN handling
+        max_leaf_nodes
+        quantile (and loss="quantile")
+    """
+
+    _parameter_constraints = {
+        "loss": ["squared_error", "absolute_error", "gamma", "poisson"],
+        "learning_rate": [
+            Interval(float, 0.0, None, "neither"),
+        ],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "max_depth": [Interval(int, 1, None, "left"), None],
+        "min_samples_leaf": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "l2_regularization": [Interval(float, 0.0, None, "left")],
+        "max_features": [
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "max_bins": [Interval(int, 1, 255, "both")],
+        "warm_start": [bool],
+        "early_stopping": ["auto", bool],
+        "scoring": [str, Callable, None],
+        "validation_fraction": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "neither"),
+            None,
+        ],
+        "n_iter_no_change": [Interval(int, 1, None, "left"), None],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
+    }
+
+    def __init__(
+        self,
+        loss: Literal[
+            "squared_error", "absolute_error", "gamma", "poisson"
+        ] = "squared_error",
+        learning_rate: PositiveFloat = 0.1,
+        max_iter: PositiveInt = 100,
+        max_depth: PositiveInt | None = None,
+        min_samples_leaf: PositiveInt | PositiveFloat = 20,
+        l2_regularization: NonNegativeFloat = 0.0,
+        max_features: PositiveFloat = 1.0,
+        max_bins: PositiveInt = 255,
+        categorical_features: np.ndarray | str = "from_dtype",
+        warm_start: bool = False,
+        early_stopping: Literal["auto"] | bool = "auto",
+        scoring: str | Callable | None = "loss",
+        validation_fraction: PositiveFloat = 0.1,
+        n_iter_no_change: PositiveInt | None = None,
+        tol: NonNegativeFloat = 1e-4,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.INFO,
+    ):
+        super().__init__(verbose, random_state)
+
+        # internal
+        self.loss_ = None
+        self.binarizer_ = None
+
+        self.n_iter_ = None
+        self.estimators_ = None
+        self.init_ = None
+
+        # internal ui
+        self.do_early_stopping_ = None
+        self.n_iter_ = None
+        self.n_trees_per_iteration_ = None
+        self.train_score_ = None
+        self.validation_score_ = None
+        self.is_categorical_ = None
+
+        # ui
+        self.loss = loss
+        self.learning_rate = learning_rate
+        self.max_iter = max_iter
+        self.max_depth = max_depth
+        self.min_samples_leaf = min_samples_leaf
+        self.l2_regularization = l2_regularization
+        self.max_features = max_features
+        self.max_bins = max_bins
+        self.categorical_features = categorical_features
+        self.warm_start = warm_start
+        self.early_stopping = early_stopping
+        self.scoring = scoring
+        self.validation_fraction = validation_fraction
+        self.n_iter_no_change = n_iter_no_change
+        self.tol = tol
+        self.random_state = random_state
+        self.verbose = verbose
+
+    def apply(self, x: Features) -> Int2D:
+        """
+        Return the index of the leaf that each sample is predicted as.
+        Applies to the ensemble of trees.
+
+        Returns:
+            Node ids; shape (n_samples, n_estimators)
+        """
+        self._check_is_fitted()
+        x, _, _ = self._validate_data(x)
+
+        n_samples = x.shape[0]
+        x_node_ids = np.zeros((n_samples, self.n_iter_), dtype=np.int64)
+        x_binned = self.binarizer_.transform(x)
+        for i in range(self.n_iter_):
+            x_node_id = self.estimators_[i].apply(x_binned)
+            x_node_ids[:, i] = x_node_id
+        return x_node_ids
+
+    def _predict(self, x: Features) -> TargetValues:
+        preds = self.init_.predict(x)
+        # ensure np.log for gamma/poisson losses
+        preds = self.loss_.link.link(preds)
+
+        x_binned = self.binarizer_.transform(x)
+        for i in range(self.n_iter_):
+            x_node_id, _ = self.estimators_[i]._traverse(x_binned)
+            weak_preds = self.estimators_[i].value[x_node_id]
+            preds += self.learning_rate * weak_preds
+
+        preds = self.loss_.link.inverse(preds)
+
+        return preds
+
+    def fit_predict(
+        self,
+        x: Features,
+        y: TargetValues,
+        sample_weight: Samples1D | None = None,
+        *,
+        x_val: Features | None = None,
+        y_val: TargetValues | None = None,
+        sample_weight_val: Samples1D | None = None,
+    ) -> TargetValues:
+        self.fit(
+            x,
+            y,
+            sample_weight,
+            x_val=x_val,
+            y_val=y_val,
+            sample_weight_val=sample_weight_val,
+        )
+        return self._predict(x)
+
+    @_validate_params
+    def fit(
+        self,
+        x: Features,
+        y: TargetValues,
+        sample_weight: Samples1D | None = None,
+        *,
+        x_val: Features | None = None,
+        y_val: TargetValues | None = None,
+        sample_weight_val: Samples1D | None = None,
+    ) -> Self:
+        reset = True
+        if self.warm_start and self.estimators_ is None:
+            reset = False
+
+        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=reset)
+
+        if x_val is not None or y_val is not None or sample_weight is not None:
+            if x_val is None or y_val is None:
+                raise RuntimeError(
+                    "Both x_val and y_val are expected to be passed for early stopping validation."
+                )
+
+            x_val, y_val, sample_weight_val = self._validate_data(
+                x_val, y_val, sample_weight_val
+            )
+
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            n_samples = x.shape[0]
+
+            if sample_weight is None:
+                sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
+            self.loss_ = _LOSSES[self.loss]()
+            match self.loss:
+                case "squared_error" | "gamma" | "poisson":
+                    self.init_ = DummyRegressor("mean", verbose=VerboseLevel.SILENT)
+                case "absolute_error":
+                    self.init_ = DummyRegressor("median", verbose=VerboseLevel.SILENT)
+
+            if self.warm_start:
+                if self.n_iter_ is None:
+                    msg = "The number of currently fitted estimators is zero. Fit the ensemble before running with 'warm_start'."
+                    scope_logger.critical(msg)
+                    raise ValueError(msg)
+                if self.n_iter_ > self.max_iter:
+                    msg = "The number of currently fitted estimators exceeds the specified number of estimators."
+                    scope_logger.critical(msg)
+                    raise ValueError(msg)
+
+            if self.early_stopping == "auto":
+                self.do_early_stopping_ = n_samples > 10000 or (
+                    x_val is not None and y_val is not None
+                )
+            else:
+                self.do_early_stopping_ = self.early_stopping
+
+            self._fit(x, y, sample_weight, x_val, y_val, sample_weight_val)
+
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+
+            return self
+
+    def _fit(
+        self,
+        x: Features,
+        y: TargetValues,
+        sample_weight: Samples1D,
+        x_val: Features | None,
+        y_val: TargetValues | None,
+        sample_weight_val: Samples1D | None,
+    ) -> None:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            n_samples = x.shape[0]
+
+            indices = np.arange(n_samples)
+            self._rng.shuffle(indices)
+            if self.do_early_stopping_:
+                if x_val is not None:
+                    x_train = x
+                    y_train = y
+                    sample_weight_train = sample_weight
+                else:
+                    match self.validation_fraction:
+                        case int():
+                            val_n_samples = self.validation_fraction
+                            train_indices, val_indices = (
+                                indices[val_n_samples:],
+                                indices[:val_n_samples],
+                            )
+                        case float():
+                            val_n_samples = int(self.validation_fraction * n_samples)
+                            train_indices, val_indices = (
+                                indices[val_n_samples:],
+                                indices[:val_n_samples],
+                            )
+                        case None:
+                            train_indices, val_indices = indices, indices
+            else:
+                train_indices, val_indices = indices, []
+
+            x_train, x_val = x[train_indices], x[val_indices]
+            y_train, y_val = y[train_indices], y[val_indices]
+            sample_weight_train, sample_weight_val = (
+                sample_weight[train_indices],
+                sample_weight[val_indices],
+            )
+
+            self.binarizer_ = Binarizer(self.max_bins, method="quantile")
+            self.binarizer_.fit(x_train)
+            n_bins = max(self.binarizer_.n_bins_per_feature_)
+            x_train_binned = self.binarizer_.transform(x_train)
+            x_val_binned = self.binarizer_.transform(x_val)
+
+            MAX_TRAIN_COST_SAMPLES = 10000
+
+            if not self.warm_start or self.estimators_ is None:
+                self.estimators_ = []
+                y_pred_train = self.init_.fit_predict(
+                    x_train, y_train, sample_weight_train
+                )
+                # ensure np.log for gamma/poisson losses
+                y_pred_train = self.loss_.link.link(y_pred_train)
+
+                if self.n_iter_no_change is not None:
+                    y_pred_val = self.init_.predict(x_val)
+                    # ensure np.log for gamma/poisson losses
+                    y_pred_val = self.loss_.link.link(y_pred_val)
+                    cost_val = self.loss_(y_val, y_pred_val, sample_weight_val)
+
+                cost_train_indices = self._rng.choice(
+                    np.arange(y_train.size),
+                    replace=False,
+                    size=min(y_train.size, MAX_TRAIN_COST_SAMPLES),
+                )
+                cost_train = self.loss_(
+                    y_train[cost_train_indices],
+                    y_pred_train[cost_train_indices],
+                    sample_weight_train[cost_train_indices],
+                )
+
+                self.n_iter_ = 0
+                self.train_score_ = [cost_train]
+
+            if not self.do_early_stopping_ or self.validation_fraction is None:
+                self.validation_score_ = []
+            else:
+                self.validation_score_ = [cost_val]
+
+            if self.warm_start and self.estimators_ is not None:
+                y_pred_train = self._predict(x_train)
+
+                if self.n_iter_no_change is not None:
+                    y_pred_val = self._predict(x_val)
+
+                self.train_score_ = self.train_score_.tolist()
+                self.validation_score_ = self.validation_score_.tolist()
+
+            if self.n_iter_no_change is not None:
+                best_cost = self.loss_(y_val, y_pred_val, sample_weight_val)
+            else:
+                best_cost = np.inf
+
+            n_iter_no_change = 0
+
+            pbar = tqdm(
+                desc="Training regressors...",
+                total=self.max_iter,
+                mininterval=0.5,
+                disable=self.verbose == VerboseLevel.SILENT,
+            )
+
+            start_idx = self.n_iter_
+            for i in range(start_idx, self.max_iter):
+                grad, hessian = self.loss_.gradient_hessian(y_train, y_pred_train)
+
+                weak_ = HistTreeGrower(
+                    max_depth=self.max_depth,
+                    min_samples_leaf=self.min_samples_leaf,
+                    l2_regularization=self.l2_regularization,
+                    max_features=self.max_features,
+                    n_bins=n_bins,
+                    categorical_features=self.categorical_features,
+                    random_state=self._rng,
+                    verbose=VerboseLevel.SILENT,
+                )
+                weak_.fit(x_train_binned, grad, hessian, sample_weight_train)
+
+                y_pred_train += self.learning_rate * self._estimator_predict(
+                    weak_, x_train_binned
+                )
+                self.estimators_.append(weak_)
+
+                self.n_iter_ += 1
+                pbar.update(1)
+
+                # debug
+                if i % 10 == 0:
+                    scope_logger.debug(
+                        f"Estimator: {i} | Loss: {self.loss_(y_train, y_pred_train, sample_weight_train)}"
+                    )
+
+                # stopping criterion
+                if self.do_early_stopping_:
+                    cost_train_indices = self._rng.choice(
+                        np.arange(y_train.size),
+                        replace=False,
+                        size=MAX_TRAIN_COST_SAMPLES,
+                    )
+                    cost_train = self.loss_(
+                        y_train[cost_train_indices],
+                        y_pred_train[cost_train_indices],
+                        sample_weight_train[cost_train_indices],
+                    )
+                    self.train_score_.append(cost_train)
+
+                    y_pred_val += self.learning_rate * self._estimator_predict(
+                        weak_, x_val_binned
+                    )
+                    cost_val = self.loss_(y_val, y_pred_val, sample_weight_val)
+
+                    if self.validation_fraction is not None:
+                        self.validation_score_.append(cost_val)
+
+                    if best_cost - cost_val > self.tol:
+                        best_cost = cost_val
+                        n_iter_no_change = 0
+                    else:
+                        n_iter_no_change += 1
+
+                    if n_iter_no_change == self.n_iter_no_change:
+                        msg = f"Stopping criterion reached. Loss failed to improve for {self.n_iter_no_change} iterations. Stopping the training..."
+                        scope_logger.warning(msg)
+                        break
+
+            pbar.close()
+
+            # statistics
+            self.train_score_ = np.array(self.train_score_)
+            self.validation_score_ = np.array(self.validation_score_)
+            self.is_categorical_ = self.categorical_features is not None
+            self.n_trees_per_iteration_ = 1
+
+    def _estimator_predict(
+        self, estimator: HistTreeGrower, x_binned: Int2D
+    ) -> TargetValues:
+        """Weak estimator prediction interface."""
+        x_node_id, _ = estimator._traverse(x_binned)
+        return estimator.value[x_node_id]

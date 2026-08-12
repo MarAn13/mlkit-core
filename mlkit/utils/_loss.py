@@ -238,8 +238,8 @@ class BaseLoss(ABC):
             Gradient of shape (n_samples,)
             Hessian of shape (n_samples,)
         """
-        self.gradient(y_true, raw_prediction, gradient_out)
-        self.hessian(y_true, raw_prediction, hessian_out)
+        gradient_out = self.gradient(y_true, raw_prediction, gradient_out)
+        hessian_out = self.hessian(y_true, raw_prediction, hessian_out)
         return gradient_out, hessian_out
 
     def hessian(

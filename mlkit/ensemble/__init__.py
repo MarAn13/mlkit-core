@@ -5,6 +5,7 @@ from .ensemble import (
     BaggingRegressor,
     GradientBoostingClassifier,
     GradientBoostingRegressor,
+    HistGradientBoostingRegressor,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "BaggingRegressor",
     "GradientBoostingClassifier",
     "GradientBoostingRegressor",
+    "HistGradientBoostingRegressor",
 ]
