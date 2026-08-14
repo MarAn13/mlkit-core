@@ -180,6 +180,7 @@ class Binarizer:
         self.bins_edges_ = None
         self.bins_values_ = None
         self.n_bins_per_feature_ = None
+        self.n_features_in_ = None
 
         # ui
         self.max_bins = max_bins
@@ -212,14 +213,8 @@ class Binarizer:
         self.n_bins_per_feature_ = []
         for i in range(n_features):
             edges = self.bins_edges_[i]
-            unique_vals_count = len(edges)
-
-            if unique_vals_count <= self.max_bins:
-                # avoid loosing information by unnecessarily squeezing bins
-                n_bins = unique_vals_count
-            else:
-                n_bins = unique_vals_count - 1
-
+            available_intervals = max(1, len(edges) - 1)
+            n_bins = min(available_intervals, self.max_bins)
             self.n_bins_per_feature_.append(max(1, n_bins))
 
         bins_indices = self._transform(x)

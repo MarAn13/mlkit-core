@@ -188,7 +188,7 @@ class BaseLoss(ABC):
         self,
         y_true: Samples1D,
         raw_prediction: Samples1D | Int2D,
-        gradient_out: Samples1D | None = None,
+        gradient_out: Gradient1D | Gradient2D | None = None,
     ) -> Gradient1D:
         """Compute the pointwise gradient value for each input.
 
@@ -201,7 +201,15 @@ class BaseLoss(ABC):
             Gradient of shape (n_samples,)
         """
         if gradient_out is None:
-            gradient_out = np.empty_like(y_true, dtype=np.float64)
+            if self.n_classes is not None:
+                # classification case
+                if self.n_classes == 2:
+                    gradient_out = np.empty_like(y_true, dtype=np.float64)
+                else:
+                    gradient_out = np.empty((len(y_true), self.n_classes))
+            else:
+                # regression case
+                gradient_out = np.empty_like(y_true, dtype=np.float64)
 
         if raw_prediction.ndim == 2 and raw_prediction.shape[1] == 1:
             raw_prediction = raw_prediction.squeeze(1)
@@ -214,7 +222,7 @@ class BaseLoss(ABC):
         self,
         y_true: Samples1D,
         raw_prediction: Samples1D | Int2D,
-        gradient_out: Samples1D,
+        gradient_out: Gradient1D | Gradient2D,
     ) -> Gradient1D:
         """Internal gradient calculation that is implemented in inheritors."""
         ...
@@ -246,7 +254,7 @@ class BaseLoss(ABC):
         self,
         y_true: Samples1D,
         raw_prediction: Samples1D | Int2D,
-        hessian_out: Samples1D | None = None,
+        hessian_out: Float1D | Float2D | None = None,
     ) -> Float1D:
         """Compute the pointwise gradient value for each input.
 
@@ -259,7 +267,15 @@ class BaseLoss(ABC):
             Hessian of shape (n_samples,)
         """
         if hessian_out is None:
-            hessian_out = np.empty_like(y_true, dtype=np.float64)
+            if self.n_classes is not None:
+                # classification case
+                if self.n_classes == 2:
+                    hessian_out = np.empty_like(y_true, dtype=np.float64)
+                else:
+                    hessian_out = np.empty((len(y_true), self.n_classes))
+            else:
+                # regression case
+                hessian_out = np.empty_like(y_true, dtype=np.float64)
 
         if raw_prediction.ndim == 2 and raw_prediction.shape[1] == 1:
             raw_prediction = raw_prediction.squeeze(1)
@@ -272,7 +288,7 @@ class BaseLoss(ABC):
         self,
         y_true: Samples1D,
         raw_prediction: Samples1D | Int2D,
-        hessian_out: Samples1D,
+        hessian_out: Float1D | Float2D,
     ) -> Float1D:
         """Internal hessian calculation that is implemented in inheritors."""
         ...
