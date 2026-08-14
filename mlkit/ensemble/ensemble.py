@@ -1,4 +1,5 @@
 import copy
+import warnings
 from collections.abc import Callable
 from typing import Literal, Self
 
@@ -1314,14 +1315,6 @@ class HistGradientBoostingRegressor(BaseRegressor):
         tol: The absolute tolerance to use when comparing scores during early stopping. The higher the tolerance, the more likely we are to early stop: higher tolerance means that it will be harder for subsequent iterations to be considered an improvement upon the reference score.
         verbose: The verbosity level. If not zero, print some information about the fitting process. 1 prints only summary info, 2 prints info per iteration.
         random_state: controls the randomness of the estimator
-
-
-    TO-DO:
-        scoring
-        categorical-features
-        NaN handling
-        max_leaf_nodes
-        quantile (and loss="quantile")
     """
 
     _parameter_constraints = {
@@ -1342,7 +1335,6 @@ class HistGradientBoostingRegressor(BaseRegressor):
         "max_bins": [Interval(int, 1, 255, "both")],
         "warm_start": [bool],
         "early_stopping": ["auto", bool],
-        "scoring": [str, Callable, None],
         "validation_fraction": [
             Interval(int, 1, None, "left"),
             Interval(float, 0.0, 1.0, "neither"),
@@ -1366,11 +1358,9 @@ class HistGradientBoostingRegressor(BaseRegressor):
         l2_regularization: NonNegativeFloat = 0.0,
         max_features: PositiveFloat = 1.0,
         max_bins: PositiveInt = 255,
-        categorical_features: np.ndarray | str = "from_dtype",
         warm_start: bool = False,
         early_stopping: Literal["auto"] | bool = "auto",
-        scoring: str | Callable | None = "loss",
-        validation_fraction: PositiveFloat = 0.1,
+        validation_fraction: PositiveInt | PositiveFloat | None = 0.1,
         n_iter_no_change: PositiveInt = 10,
         tol: NonNegativeFloat = 1e-7,
         random_state: RandomStateType = None,
@@ -1381,8 +1371,6 @@ class HistGradientBoostingRegressor(BaseRegressor):
         # internal
         self.loss_ = None
         self.binarizer_ = None
-
-        self.n_iter_ = None
         self.estimators_ = None
         self.init_ = None
 
@@ -1403,10 +1391,8 @@ class HistGradientBoostingRegressor(BaseRegressor):
         self.l2_regularization = l2_regularization
         self.max_features = max_features
         self.max_bins = max_bins
-        self.categorical_features = categorical_features
         self.warm_start = warm_start
         self.early_stopping = early_stopping
-        self.scoring = scoring
         self.validation_fraction = validation_fraction
         self.n_iter_no_change = n_iter_no_change
         self.tol = tol
@@ -1482,9 +1468,13 @@ class HistGradientBoostingRegressor(BaseRegressor):
             scope_logger.info("Configuring parameters...")
 
             n_samples = x.shape[0]
+            n_samples_val = x_val.shape[0] if x_val is not None else None
 
             if sample_weight is None:
                 sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
+            if n_samples_val is not None and sample_weight_val is None:
+                sample_weight_val = np.ones(x_val.shape[0], dtype=np.float64)
 
             self.loss_ = _LOSSES[self.loss]()
             match self.loss:
@@ -1495,13 +1485,12 @@ class HistGradientBoostingRegressor(BaseRegressor):
 
             if self.warm_start:
                 if self.n_iter_ is None:
-                    msg = "The number of currently fitted estimators is zero. Fit the ensemble before running with 'warm_start'."
-                    scope_logger.critical(msg)
-                    raise ValueError(msg)
-                if self.n_iter_ > self.max_iter:
-                    msg = "The number of currently fitted estimators exceeds the specified number of estimators."
-                    scope_logger.critical(msg)
-                    raise ValueError(msg)
+                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
+                    warnings.warn(msg)
+                elif self.n_iter_ >= self.max_iter:
+                    msg = f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified max_iter ({self.max_iter}). Training skipped."
+                    warnings.warn(msg)
+                    return self
 
             if self.early_stopping == "auto":
                 self.do_early_stopping_ = n_samples > 10000 or (
@@ -1509,6 +1498,8 @@ class HistGradientBoostingRegressor(BaseRegressor):
                 )
             else:
                 self.do_early_stopping_ = self.early_stopping
+
+            self.n_trees_per_iteration_ = 1
 
             self._fit(x, y, sample_weight, x_val, y_val, sample_weight_val)
 
@@ -1552,15 +1543,22 @@ class HistGradientBoostingRegressor(BaseRegressor):
                             )
                         case None:
                             train_indices, val_indices = indices, indices
+
+                    x_train, x_val = x[train_indices], x[val_indices]
+                    y_train, y_val = y[train_indices], y[val_indices]
+                    sample_weight_train, sample_weight_val = (
+                        sample_weight[train_indices],
+                        sample_weight[val_indices],
+                    )
             else:
                 train_indices, val_indices = indices, []
 
-            x_train, x_val = x[train_indices], x[val_indices]
-            y_train, y_val = y[train_indices], y[val_indices]
-            sample_weight_train, sample_weight_val = (
-                sample_weight[train_indices],
-                sample_weight[val_indices],
-            )
+                x_train, x_val = x[train_indices], x[val_indices]
+                y_train, y_val = y[train_indices], y[val_indices]
+                sample_weight_train, sample_weight_val = (
+                    sample_weight[train_indices],
+                    sample_weight[val_indices],
+                )
 
             self.binarizer_ = Binarizer(self.max_bins, method="quantile")
             self.binarizer_.fit(x_train)
@@ -1575,12 +1573,14 @@ class HistGradientBoostingRegressor(BaseRegressor):
                 y_pred_train = self.init_.fit_predict(
                     x_train, y_train, sample_weight_train
                 )
-                # ensure np.log for gamma/poisson losses
+                # convert to link space
+                # ensure training stability and scale correctness
                 y_pred_train = self.loss_.link.link(y_pred_train)
 
-                if self.n_iter_no_change is not None:
+                if self.do_early_stopping_:
                     y_pred_val = self.init_.predict(x_val)
-                    # ensure np.log for gamma/poisson losses
+                    # convert to link space
+                    # ensure training stability and scale correctness
                     y_pred_val = self.loss_.link.link(y_pred_val)
                     cost_val = self.loss_(y_val, y_pred_val, sample_weight_val)
 
@@ -1606,18 +1606,27 @@ class HistGradientBoostingRegressor(BaseRegressor):
             if self.warm_start and self.estimators_ is not None:
                 y_pred_train = self._predict(x_train)
 
-                if self.n_iter_no_change is not None:
+                if self.do_early_stopping_:
                     y_pred_val = self._predict(x_val)
 
                 self.train_score_ = self.train_score_.tolist()
                 self.validation_score_ = self.validation_score_.tolist()
 
-            if self.n_iter_no_change is not None:
+            if self.do_early_stopping_ and self.warm_start:
+                # check for empty history
+                if self.validation_score_:
+                    best_cost_iter = np.argmin(self.validation_score_)
+                    best_cost = self.validation_score_[best_cost_iter]
+                    n_iter_no_change = len(self.validation_score_) - 1 - best_cost_iter
+                else:
+                    best_cost = np.inf
+                    n_iter_no_change = 0
+            elif self.do_early_stopping_:
                 best_cost = self.loss_(y_val, y_pred_val, sample_weight_val)
+                n_iter_no_change = 0
             else:
                 best_cost = np.inf
-
-            n_iter_no_change = 0
+                n_iter_no_change = 0
 
             pbar = tqdm(
                 desc="Training regressors...",
@@ -1636,7 +1645,6 @@ class HistGradientBoostingRegressor(BaseRegressor):
                     l2_regularization=self.l2_regularization,
                     max_features=self.max_features,
                     n_bins=n_bins,
-                    categorical_features=self.categorical_features,
                     random_state=self._rng,
                     verbose=VerboseLevel.SILENT,
                 )
@@ -1647,13 +1655,18 @@ class HistGradientBoostingRegressor(BaseRegressor):
                 )
                 self.estimators_.append(weak_)
 
+                if self.do_early_stopping_:
+                    y_pred_val += self.learning_rate * self._estimator_predict(
+                        weak_, x_val_binned
+                    )
+
                 self.n_iter_ += 1
                 pbar.update(1)
 
                 # debug
                 if i % 10 == 0:
                     scope_logger.debug(
-                        f"Estimator: {i} | Loss: {self.loss_(y_train, y_pred_train, sample_weight_train)}"
+                        f"Estimator: {i} | Loss: {self.loss_(y_train, y_pred_train, sample_weight_train):.7f}"
                     )
 
                 # stopping criterion
@@ -1670,15 +1683,12 @@ class HistGradientBoostingRegressor(BaseRegressor):
                     )
                     self.train_score_.append(cost_train)
 
-                    y_pred_val += self.learning_rate * self._estimator_predict(
-                        weak_, x_val_binned
-                    )
                     cost_val = self.loss_(y_val, y_pred_val, sample_weight_val)
 
                     if self.validation_fraction is not None:
                         self.validation_score_.append(cost_val)
 
-                    if best_cost - cost_val > self.tol:
+                    if cost_val + self.tol < best_cost:
                         best_cost = cost_val
                         n_iter_no_change = 0
                     else:
@@ -1694,8 +1704,7 @@ class HistGradientBoostingRegressor(BaseRegressor):
             # statistics
             self.train_score_ = np.array(self.train_score_)
             self.validation_score_ = np.array(self.validation_score_)
-            self.is_categorical_ = self.categorical_features is not None
-            self.n_trees_per_iteration_ = 1
+            self.is_categorical_ = None
 
     def _estimator_predict(
         self, estimator: HistTreeGrower, x_binned: Int2D
@@ -1753,7 +1762,6 @@ class HistGradientBoostingClassifier(BaseClassifier):
         "max_bins": [Interval(int, 1, 255, "both")],
         "warm_start": [bool],
         "early_stopping": ["auto", bool],
-        "scoring": [str, Callable, None],
         "validation_fraction": [
             Interval(int, 1, None, "left"),
             Interval(float, 0.0, 1.0, "neither"),
@@ -1776,11 +1784,9 @@ class HistGradientBoostingClassifier(BaseClassifier):
         l2_regularization: NonNegativeFloat = 0.0,
         max_features: PositiveFloat = 1.0,
         max_bins: PositiveInt = 255,
-        categorical_features: np.ndarray | str = "from_dtype",
         warm_start: bool = False,
         early_stopping: Literal["auto"] | bool = "auto",
-        scoring: str | Callable | None = "loss",
-        validation_fraction: PositiveFloat = 0.1,
+        validation_fraction: PositiveInt | PositiveFloat | None = 0.1,
         n_iter_no_change: PositiveInt = 10,
         tol: NonNegativeFloat = 1e-7,
         random_state: RandomStateType = None,
@@ -1792,8 +1798,6 @@ class HistGradientBoostingClassifier(BaseClassifier):
         # internal
         self.loss_ = None
         self.binarizer_ = None
-
-        self.n_iter_ = None
         self.estimators_ = None
         self.init_ = None
 
@@ -1816,10 +1820,8 @@ class HistGradientBoostingClassifier(BaseClassifier):
         self.l2_regularization = l2_regularization
         self.max_features = max_features
         self.max_bins = max_bins
-        self.categorical_features = categorical_features
         self.warm_start = warm_start
         self.early_stopping = early_stopping
-        self.scoring = scoring
         self.validation_fraction = validation_fraction
         self.n_iter_no_change = n_iter_no_change
         self.tol = tol
@@ -1997,13 +1999,12 @@ class HistGradientBoostingClassifier(BaseClassifier):
 
             if self.warm_start:
                 if self.n_iter_ is None:
-                    msg = "The number of currently fitted estimators is zero. Fit the ensemble before running with 'warm_start'."
-                    scope_logger.critical(msg)
-                    raise ValueError(msg)
-                if self.n_iter_ > self.max_iter:
-                    msg = "The number of currently fitted estimators exceeds the specified number of estimators."
-                    scope_logger.critical(msg)
-                    raise ValueError(msg)
+                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
+                    warnings.warn(msg)
+                elif self.n_iter_ >= self.max_iter:
+                    msg = f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified max_iter ({self.max_iter}). Training skipped."
+                    warnings.warn(msg)
+                    return self
 
             if self.early_stopping == "auto":
                 self.do_early_stopping_ = n_samples > 10000 or (
@@ -2090,14 +2091,17 @@ class HistGradientBoostingClassifier(BaseClassifier):
                 y_pred_train = self.init_.predict_proba(x_train)
                 if self.n_trees_per_iteration_ == 1 and y_pred_train.ndim == 2:
                     y_pred_train = y_pred_train[:, 1]
-                # ensure np.log for gamma/poisson losses
+                # convert to link space
+                # ensure training stability and scale correctness
                 y_pred_train = self.loss_.link.link(y_pred_train)
 
                 if self.do_early_stopping_:
                     y_pred_val = self.init_.predict_proba(x_val)
                     if self.n_trees_per_iteration_ == 1 and y_pred_val.ndim == 2:
                         y_pred_val = y_pred_val[:, 1]
-                    # ensure np.log for gamma/poisson losses
+
+                    # convert to link space
+                    # ensure training stability and scale correctness
                     y_pred_val = self.loss_.link.link(y_pred_val)
                     cost_val = self.loss_(y_val, y_pred_val, sample_weight_val)
 
@@ -2163,7 +2167,6 @@ class HistGradientBoostingClassifier(BaseClassifier):
                         l2_regularization=self.l2_regularization,
                         max_features=self.max_features,
                         n_bins=n_bins,
-                        categorical_features=self.categorical_features,
                         random_state=self._rng,
                         verbose=VerboseLevel.SILENT,
                     )
@@ -2206,7 +2209,7 @@ class HistGradientBoostingClassifier(BaseClassifier):
                 # debug
                 if i % 10 == 0:
                     scope_logger.debug(
-                        f"Estimator: {i} | Loss: {self.loss_(y_train, y_pred_train, sample_weight_train)}"
+                        f"Estimator: {i} | Loss: {self.loss_(y_train, y_pred_train, sample_weight_train):.7f}"
                     )
 
                 # stopping criterion
@@ -2250,7 +2253,7 @@ class HistGradientBoostingClassifier(BaseClassifier):
             # statistics
             self.train_score_ = np.array(self.train_score_)
             self.validation_score_ = np.array(self.validation_score_)
-            self.is_categorical_ = self.categorical_features is not None
+            self.is_categorical_ = None
 
     def _estimator_predict(
         self, estimator: HistTreeGrower, x_binned: Int2D
