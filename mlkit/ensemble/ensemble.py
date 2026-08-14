@@ -1348,7 +1348,7 @@ class HistGradientBoostingRegressor(BaseRegressor):
             Interval(float, 0.0, 1.0, "neither"),
             None,
         ],
-        "n_iter_no_change": [Interval(int, 1, None, "left"), None],
+        "n_iter_no_change": [Interval(int, 1, None, "left")],
         "tol": [Interval(float, 0.0, None, "left")],
         "_rng": [RandomStateType],
         "verbose": [VerboseType],
@@ -1371,10 +1371,10 @@ class HistGradientBoostingRegressor(BaseRegressor):
         early_stopping: Literal["auto"] | bool = "auto",
         scoring: str | Callable | None = "loss",
         validation_fraction: PositiveFloat = 0.1,
-        n_iter_no_change: PositiveInt | None = None,
-        tol: NonNegativeFloat = 1e-4,
+        n_iter_no_change: PositiveInt = 10,
+        tol: NonNegativeFloat = 1e-7,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ):
         super().__init__(verbose, random_state)
 
@@ -1759,7 +1759,7 @@ class HistGradientBoostingClassifier(BaseClassifier):
             Interval(float, 0.0, 1.0, "neither"),
             None,
         ],
-        "n_iter_no_change": [Interval(int, 1, None, "left"), None],
+        "n_iter_no_change": [Interval(int, 1, None, "left")],
         "tol": [Interval(float, 0.0, None, "left")],
         "_rng": [RandomStateType],
         "verbose": [VerboseType],
@@ -1781,10 +1781,10 @@ class HistGradientBoostingClassifier(BaseClassifier):
         early_stopping: Literal["auto"] | bool = "auto",
         scoring: str | Callable | None = "loss",
         validation_fraction: PositiveFloat = 0.1,
-        n_iter_no_change: PositiveInt | None = None,
-        tol: NonNegativeFloat = 1e-4,
+        n_iter_no_change: PositiveInt = 10,
+        tol: NonNegativeFloat = 1e-7,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
         class_weight: dict | Literal["balanced"] | None = None,
     ):
         super().__init__(verbose, random_state)
