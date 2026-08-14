@@ -93,13 +93,13 @@ class MultinomialLogit(BaseLink):
     is_multiclass = True
     interval_y_pred = Interval(float, 0.0, 1.0, "neither")
 
-    def link(self, y_pred: Samples1D) -> Samples1D:
+    def link(self, y_pred: Probs2D) -> Float2D:
         y_pred_clip = np.clip(y_pred, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
         # geometric mean using exp(mean(log(.))) trick
         log_gm = np.mean(np.log(y_pred_clip), axis=-1, keepdims=True)
         return np.log(y_pred_clip) - log_gm
 
-    def inverse(self, raw_prediction: Samples1D) -> Samples1D:
+    def inverse(self, raw_prediction: Float2D) -> Probs2D:
         return softmax(raw_prediction)
 
 
@@ -144,7 +144,7 @@ class BaseLoss(ABC):
             Loss of shape (n_samples,)
         """
         if loss_out is None:
-            loss_out = np.empty_like(y_true)
+            loss_out = np.empty_like(y_true, dtype=np.float64)
 
         if raw_prediction.ndim == 2 and raw_prediction.shape[1] == 1:
             raw_prediction = raw_prediction.squeeze(1)
@@ -156,7 +156,7 @@ class BaseLoss(ABC):
         self,
         y_true: Samples1D,
         raw_prediction: Samples1D | Int2D,
-        loss_out: Samples1D | None = None,
+        loss_out: Samples1D,
     ) -> Samples1D:
         """Internal loss calculation that is implemented in inheritors."""
         ...
@@ -180,8 +180,8 @@ class BaseLoss(ABC):
             Loss of shape (n_samples,)
             Gradient of shape (n_samples,)
         """
-        self.loss(y_true, raw_prediction, loss_out)
-        self.gradient(y_true, raw_prediction, gradient_out)
+        loss_out = self.loss(y_true, raw_prediction, loss_out)
+        gradient_out = self.gradient(y_true, raw_prediction, gradient_out)
         return loss_out, gradient_out
 
     def gradient(
@@ -201,7 +201,7 @@ class BaseLoss(ABC):
             Gradient of shape (n_samples,)
         """
         if gradient_out is None:
-            gradient_out = np.empty_like(y_true)
+            gradient_out = np.empty_like(y_true, dtype=np.float64)
 
         if raw_prediction.ndim == 2 and raw_prediction.shape[1] == 1:
             raw_prediction = raw_prediction.squeeze(1)
@@ -214,7 +214,7 @@ class BaseLoss(ABC):
         self,
         y_true: Samples1D,
         raw_prediction: Samples1D | Int2D,
-        gradient_out: Samples1D | None = None,
+        gradient_out: Samples1D,
     ) -> Gradient1D:
         """Internal gradient calculation that is implemented in inheritors."""
         ...
@@ -259,7 +259,7 @@ class BaseLoss(ABC):
             Hessian of shape (n_samples,)
         """
         if hessian_out is None:
-            hessian_out = np.empty_like(y_true)
+            hessian_out = np.empty_like(y_true, dtype=np.float64)
 
         if raw_prediction.ndim == 2 and raw_prediction.shape[1] == 1:
             raw_prediction = raw_prediction.squeeze(1)
@@ -272,7 +272,7 @@ class BaseLoss(ABC):
         self,
         y_true: Samples1D,
         raw_prediction: Samples1D | Int2D,
-        hessian_out: Samples1D | None = None,
+        hessian_out: Samples1D,
     ) -> Float1D:
         """Internal hessian calculation that is implemented in inheritors."""
         ...
@@ -585,7 +585,7 @@ class HalfPoissonLoss(BaseLoss):
 
 
 class BCELoss(BaseLoss):
-    """Binary cross-entropy loss, for binary classification.
+    """Binary cross-entropy loss (equivalent to half Binomial deviance), for binary classification.
 
     Domain:
     y_true in [0, 1]
@@ -600,43 +600,47 @@ class BCELoss(BaseLoss):
 
     is_multiclass = False
 
-    def __init__(self, n_classes: PositiveInt = 2) -> None:
-        super().__init__(link=LogitLink(), n_classes=n_classes)
+    def __init__(self) -> None:
+        super().__init__(link=LogitLink(), n_classes=2)
 
-    def predict_proba(self, raw_prediction: Samples1D) -> Probs2D:
-        """Predict probabilities.
+    def predict_proba(self, raw_prediction: Samples1D | Float2D) -> Probs2D:
+        """Compute class probabilities from raw predictions.
 
         Args:
-            raw_prediction: raw prediction values (in link space) of shape (n_samples, n_classes)
+            raw_prediction: raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1)
 
         Returns:
-            Element-wise class probabilities of shape (n_samples, n_classes)
+            Element-wise class probabilities of shape (n_samples, 2)
         """
-        return self.link.inverse(raw_prediction)
+        if raw_prediction.ndim == 2:
+            raw_prediction = raw_prediction.ravel()
+
+        proba_pos = self.link.inverse(raw_prediction)
+        return np.stack([1.0 - proba_pos, proba_pos], axis=1)
 
     def gradient_proba(
         self,
         y_true: Samples1D,
-        raw_prediction: Probs2D,
-        gradient_out: Float2D | None = None,
+        raw_prediction: Samples1D,
+        gradient_out: Float1D | None = None,
         proba_out: Float2D | None = None,
-    ) -> tuple[Gradient2D, Probs2D]:
+    ) -> tuple[Gradient1D, Probs2D]:
         """Compute gradient and class probabilities fow raw_prediction.
 
         Args:
             y_true: true target values of shape (n_samples,)
-            raw_prediction: raw prediction values (in link space) of shape (n_samples, n_classes)
-            gradient_out: ndarray to store the gradients of shape (n_samples, n_classes)
-            proba_out: ndarray to store the probabilities of shape (n_samples, n_classes)
+            raw_prediction: raw prediction values (in link space) of shape (n_samples,)
+            gradient_out: ndarray to store the gradients of shape (n_samples,)
+            proba_out: ndarray to store the probabilities of shape (n_samples, 2)
 
         Returns:
-            Gradient of shape (n_samples, n_classes)
-            Probabilities of shape (n_samples, n_classes)
+            Gradient of shape (n_samples,)
+            Probabilities of shape (n_samples, 2)
         """
-        self.gradient(y_true, raw_prediction, gradient_out)
+        gradient_out = self.gradient(y_true, raw_prediction, gradient_out)
         if proba_out is None:
-            proba_out = np.empty_like(raw_prediction)
-        proba_out[:] = self.predict_proba(raw_prediction)
+            proba_out = np.empty((len(raw_prediction), 2))
+        proba_out = self.predict_proba(raw_prediction)
         return gradient_out, proba_out
 
     def _loss(
@@ -657,7 +661,7 @@ class BCELoss(BaseLoss):
         y_true: Samples1D,
         raw_prediction: Samples1D,
         gradient_out: Samples1D,
-    ) -> Gradient2D:
+    ) -> Gradient1D:
         y_pred = self.link.inverse(raw_prediction)
         gradient_out[:] = y_pred - y_true
         return gradient_out
@@ -674,7 +678,7 @@ class BCELoss(BaseLoss):
 
 
 class CrossEntropyLoss(BaseLoss):
-    """Categorical cross-entropy loss, for multiclass classification.
+    """Categorical cross-entropy loss (equivalent to half Multinomial deviance), for multiclass classification.
 
     Domain:
     y_true in {0, 1, 2, 3, .., n_classes - 1}
@@ -689,10 +693,10 @@ class CrossEntropyLoss(BaseLoss):
 
     is_multiclass = True
 
-    def __init__(self, n_classes=3):
+    def __init__(self, n_classes: PositiveInt = 3) -> None:
         super().__init__(link=MultinomialLogit(), n_classes=n_classes)
 
-    def predict_proba(self, raw_prediction: Samples1D):
+    def predict_proba(self, raw_prediction: Float2D) -> Probs2D:
         """Predict probabilities.
 
         Args:
@@ -705,11 +709,11 @@ class CrossEntropyLoss(BaseLoss):
 
     def gradient_proba(
         self,
-        y_true,
-        raw_prediction,
-        gradient_out=None,
-        proba_out=None,
-    ):
+        y_true: Samples1D,
+        raw_prediction: Float2D,
+        gradient_out: Gradient2D | None = None,
+        proba_out: Probs2D | None = None,
+    ) -> tuple[Gradient2D, Probs2D]:
         """Compute gradient and class probabilities fow raw_prediction.
 
         Args:
@@ -722,7 +726,7 @@ class CrossEntropyLoss(BaseLoss):
             Gradient of shape (n_samples, n_classes)
             Probabilities of shape (n_samples, n_classes)
         """
-        self.gradient(y_true, raw_prediction, gradient_out)
+        gradient_out = self.gradient(y_true, raw_prediction, gradient_out)
         if proba_out is None:
             proba_out = np.empty_like(raw_prediction)
         proba_out[:] = self.predict_proba(raw_prediction)
@@ -731,9 +735,9 @@ class CrossEntropyLoss(BaseLoss):
     def _loss(
         self,
         y_true: Samples1D,
-        raw_prediction: Samples1D,
+        raw_prediction: Float2D,
         loss_out: Samples1D,
-    ):
+    ) -> Samples1D:
         y_pred = self.link.inverse(raw_prediction)
         y_pred_clip = np.clip(y_pred, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
         y_true_proba = y_pred_clip[np.arange(len(y_true)), y_true]
@@ -743,9 +747,9 @@ class CrossEntropyLoss(BaseLoss):
     def _gradient(
         self,
         y_true: Samples1D,
-        raw_prediction: Samples1D,
-        gradient_out: Samples1D,
-    ):
+        raw_prediction: Float2D,
+        gradient_out: Gradient2D,
+    ) -> Gradient2D:
         y_pred = self.link.inverse(raw_prediction)
         gradient_out[:] = y_pred
         gradient_out[np.arange(len(y_true)), y_true] -= 1.0
@@ -754,9 +758,9 @@ class CrossEntropyLoss(BaseLoss):
     def _hessian(
         self,
         y_true: Samples1D,
-        raw_prediction: Samples1D,
-        hessian_out: Samples1D,
-    ):
+        raw_prediction: Float2D,
+        hessian_out: Float2D,
+    ) -> Float2D:
         y_pred = self.link.inverse(raw_prediction)
         hessian_out[:] = y_pred * (1.0 - y_pred) + EPS.REG
         return hessian_out
@@ -765,9 +769,9 @@ class CrossEntropyLoss(BaseLoss):
 _LOSSES = {
     "squared_error": HalfSquaredError,
     "absolute_error": AbsoluteError,
-    "huber_loss": HuberLoss,
-    "poisson_loss": HalfPoissonLoss,
-    "gamma_loss": HalfGammaLoss,
-    "bce_loss": BCELoss,
-    "crossentropy_loss": CrossEntropyLoss,
+    "huber": HuberLoss,
+    "poisson": HalfPoissonLoss,
+    "gamma": HalfGammaLoss,
+    "bce": BCELoss,
+    "categorical_crossentropy": CrossEntropyLoss,
 }

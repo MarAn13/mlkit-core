@@ -155,8 +155,10 @@ class HistTreeGrower:
         node_samples = len(indices)
         node_weight = sample_weight[indices].sum()
         # Newton-Raphson step
-        node_value = -np.sum(grad[indices]) / (
-            np.sum(hessian[indices]) + self.l2_regularization
+        node_value = safe_divide(
+            -np.sum(grad[indices]),
+            np.sum(hessian[indices]) + self.l2_regularization,
+            fill_val=0.0,
         )
 
         self.n_node_samples.append(node_samples)
