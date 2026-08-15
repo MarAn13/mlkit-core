@@ -196,55 +196,61 @@ class HistTreeGrower:
         all_h_left = cum_hist_h[:, :-1]
         all_samples_left = cum_hist_count[:, :-1]
 
-        best_split = self.Split()
-        for feature in features_chosen:
-            samples_left = all_samples_left[feature]
-            samples_right = cum_hist_count[feature, -1] - samples_left
+        samples_left = all_samples_left[features_chosen]
+        samples_right = cum_hist_count[features_chosen, -1:] - samples_left
 
-            valid_mask = (samples_left >= self.min_samples_leaf) & (
-                samples_right >= self.min_samples_leaf
-            )
+        valid_mask = (samples_left >= self.min_samples_leaf) & (
+            samples_right >= self.min_samples_leaf
+        )
 
-            if not valid_mask.any():
-                continue
-
-            g_left = all_g_left[feature]
-            g_right = cum_hist_g[feature, -1] - g_left
-
-            h_left = all_h_left[feature]
-            h_right = cum_hist_h[feature, -1] - h_left
-
-            gain = np.full_like(samples_left, fill_value=-np.inf, dtype=np.float64)
-            # gain formula from impurity reduction with Newton-Raphson as a step
-            # don't include the constant parent gain for optimization
-            gain[valid_mask] = safe_divide(
-                g_left[valid_mask] ** 2, h_left[valid_mask] + self.l2_regularization
-            ) + safe_divide(
-                g_right[valid_mask] ** 2, h_right[valid_mask] + self.l2_regularization
-            )
-
-            best_bin_idx = np.argmax(gain)
-            best_feat_gain = gain[best_bin_idx]
-
-            # avoid zero gain / invalid splits
-            if best_feat_gain <= 0.0:
-                continue
-
-            if best_feat_gain > best_split.gain:
-                best_split = self.Split(best_feat_gain, feature, best_bin_idx)
-
-        # check if any split was produced
-        if best_split.gain == -np.inf:
+        if not valid_mask.any():
             self.feature.append(-2)
             self.threshold.append(-2)
             self.children_left.append(-1)
             self.children_right.append(-1)
             return
 
-        self.feature.append(best_split.feature)
-        self.threshold.append(best_split.bin_idx)
+        g_left = all_g_left[features_chosen]
+        g_right = cum_hist_g[features_chosen, -1:] - g_left
 
-        mask_child_l = x_binned[indices, best_split.feature] <= best_split.bin_idx
+        h_left = all_h_left[features_chosen]
+        h_right = cum_hist_h[features_chosen, -1:] - h_left
+
+        denom_l = h_left + self.l2_regularization
+        denom_r = h_right + self.l2_regularization
+        denom_l_safe = np.where(denom_l == 0, 1.0, denom_l)
+        denom_r_safe = np.where(denom_r == 0, 1.0, denom_r)
+
+        # gain formula from impurity reduction with Newton-Raphson as a step
+        # don't include the constant parent gain for optimization
+        gain = np.where(
+            valid_mask,
+            (g_left**2) / denom_l_safe + (g_right**2) / denom_r_safe,
+            -np.inf,
+        )
+
+        best_bin_idx_per_feature = np.argmax(gain, axis=-1)
+        gain_per_feature = gain[
+            np.arange(len(features_chosen)), best_bin_idx_per_feature
+        ]
+        best_feat_idx = np.argmax(gain_per_feature)
+        best_feat_gain = gain_per_feature[best_feat_idx]
+
+        # check if any split was produced
+        if best_feat_gain <= 0.0 or best_feat_gain == -np.inf:
+            self.feature.append(-2)
+            self.threshold.append(-2)
+            self.children_left.append(-1)
+            self.children_right.append(-1)
+            return
+
+        best_feature = features_chosen[best_feat_idx]
+        best_bin_idx = best_bin_idx_per_feature[best_feat_idx]
+
+        self.feature.append(best_feature)
+        self.threshold.append(best_bin_idx)
+
+        mask_child_l = x_binned[indices, best_feature] <= best_bin_idx
         mask_child_r = ~mask_child_l
 
         # artificially expand arrays (will be populated later)
