@@ -19,6 +19,8 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 
+from ._ops import _numba_make_histogram
+
 
 class HistTreeGrower:
     """Histogram-based tree grower.
@@ -331,19 +333,8 @@ class HistTreeGrower:
             hessian: hessian array of shape (n_samples,)
             indices: current region indices (used in _split) of arbitrary shape
         """
-        n_features = x_binned.shape[1]
-
         x_b = x_binned[indices]
         g = grad[indices]
         h = hessian[indices]
 
-        feature_indices = np.arange(n_features)
-        hist_g = np.zeros((n_features, self.n_bins))
-        hist_h = np.zeros((n_features, self.n_bins))
-        hist_count = np.zeros((n_features, self.n_bins), dtype=np.int64)
-        for i, sample_bins_indices in enumerate(x_b):
-            hist_g[feature_indices, sample_bins_indices] += g[i]
-            hist_h[feature_indices, sample_bins_indices] += h[i]
-            hist_count[feature_indices, sample_bins_indices] += 1
-
-        return hist_g, hist_h, hist_count
+        return _numba_make_histogram(x_b, g, h, self.n_bins)
