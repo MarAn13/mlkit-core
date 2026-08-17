@@ -1,12 +1,9 @@
-from .ensemble import (
-    AdaBoostClassifier,
-    AdaBoostRegressor,
-    BaggingClassifier,
-    BaggingRegressor,
-    GradientBoostingClassifier,
-    GradientBoostingRegressor,
-    HistGradientBoostingRegressor,
+from .adaboost import AdaBoostClassifier, AdaBoostRegressor
+from .bagging import BaggingClassifier, BaggingRegressor
+from .gradient_boosting import GradientBoostingClassifier, GradientBoostingRegressor
+from .hist_gradient_boosting import (
     HistGradientBoostingClassifier,
+    HistGradientBoostingRegressor,
 )
 
 __all__ = [
@@ -16,6 +13,6 @@ __all__ = [
     "BaggingRegressor",
     "GradientBoostingClassifier",
     "GradientBoostingRegressor",
-    "HistGradientBoostingRegressor",
     "HistGradientBoostingClassifier",
+    "HistGradientBoostingRegressor",
 ]
