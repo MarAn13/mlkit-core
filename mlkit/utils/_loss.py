@@ -628,8 +628,8 @@ class BCELoss(BaseLoss):
         Returns:
             Element-wise class probabilities of shape (n_samples, 2)
         """
-        if raw_prediction.ndim == 2:
-            raw_prediction = raw_prediction.ravel()
+        if raw_prediction.ndim == 2 and raw_prediction.shape[1] == 1:
+            raw_prediction = raw_prediction.squeeze(1)
 
         proba_pos = self.link.inverse(raw_prediction)
         return np.stack([1.0 - proba_pos, proba_pos], axis=1)
@@ -782,6 +782,103 @@ class CrossEntropyLoss(BaseLoss):
         return hessian_out
 
 
+class ExponentialLoss(BaseLoss):
+    """Exponential loss with half logit link, for binary classification.
+
+    Domain:
+    y_true in [0, 1] or {0, 1}
+    y_pred in (0, 1)
+
+    Link:
+    y_pred = expit(2 * raw_prediction)
+
+    For a given sample x_i, the exponential loss is defined as:
+        loss(x_i) = y_true_i * exp(-raw_prediction_i) + (1.0 - y_true_i) * exp(raw_prediction_i)
+    """
+
+    is_multiclass = False
+
+    def __init__(self) -> None:
+        super().__init__(link=HalfLogitLink(), n_classes=2)
+
+    def predict_proba(self, raw_prediction: Samples1D | Float2D) -> Probs2D:
+        """Compute class probabilities from raw predictions.
+
+        Args:
+            raw_prediction: raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1)
+
+        Returns:
+            Element-wise class probabilities of shape (n_samples, 2)
+        """
+        if raw_prediction.ndim == 2 and raw_prediction.shape[1] == 1:
+            raw_prediction = raw_prediction.squeeze(1)
+
+        proba_pos = self.link.inverse(raw_prediction)
+        return np.stack([1.0 - proba_pos, proba_pos], axis=1)
+
+    def gradient_proba(
+        self,
+        y_true: Samples1D,
+        raw_prediction: Samples1D,
+        gradient_out: Float1D | None = None,
+        proba_out: Float2D | None = None,
+    ) -> tuple[Gradient1D, Probs2D]:
+        """Compute gradient and class probabilities fow raw_prediction.
+
+        Args:
+            y_true: true target values of shape (n_samples,)
+            raw_prediction: raw prediction values (in link space) of shape (n_samples,)
+            gradient_out: ndarray to store the gradients of shape (n_samples,)
+            proba_out: ndarray to store the probabilities of shape (n_samples, 2)
+
+        Returns:
+            Gradient of shape (n_samples,)
+            Probabilities of shape (n_samples, 2)
+        """
+        gradient_out = self.gradient(y_true, raw_prediction, gradient_out)
+        if proba_out is None:
+            proba_out = np.empty((len(raw_prediction), 2))
+        proba_out = self.predict_proba(raw_prediction)
+        return gradient_out, proba_out
+
+    def _loss(
+        self,
+        y_true: Samples1D,
+        raw_prediction: Samples1D,
+        loss_out: Samples1D,
+    ) -> Samples1D:
+        """loss(x_i) = y_true_i * exp(-raw_prediction_i) + (1.0 - y_true_i) * exp(raw_prediction_i)"""
+        raw_pred_clip = np.clip(raw_prediction, EPS.EXP_MIN, EPS.EXP_MAX)
+        loss_out[:] = y_true * np.exp(-raw_pred_clip) + (1.0 - y_true) * np.exp(
+            raw_pred_clip
+        )
+        return loss_out
+
+    def _gradient(
+        self,
+        y_true: Samples1D,
+        raw_prediction: Samples1D,
+        gradient_out: Samples1D,
+    ) -> Gradient1D:
+        raw_pred_clip = np.clip(raw_prediction, EPS.EXP_MIN, EPS.EXP_MAX)
+        gradient_out[:] = -y_true * np.exp(-raw_pred_clip) + (1.0 - y_true) * np.exp(
+            raw_pred_clip
+        )
+        return gradient_out
+
+    def _hessian(
+        self,
+        y_true: Samples1D,
+        raw_prediction: Samples1D,
+        hessian_out: Samples1D,
+    ):
+        raw_pred_clip = np.clip(raw_prediction, EPS.EXP_MIN, EPS.EXP_MAX)
+        hessian_out[:] = y_true * np.exp(-raw_pred_clip) + (1.0 - y_true) * np.exp(
+            raw_pred_clip
+        )
+        return hessian_out
+
+
 _LOSSES = {
     "squared_error": HalfSquaredError,
     "absolute_error": AbsoluteError,
@@ -790,4 +887,5 @@ _LOSSES = {
     "gamma": HalfGammaLoss,
     "bce": BCELoss,
     "categorical_crossentropy": CrossEntropyLoss,
+    "exponential": ExponentialLoss,
 }

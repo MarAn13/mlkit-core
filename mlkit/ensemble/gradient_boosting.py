@@ -1,3 +1,4 @@
+import warnings
 from typing import Literal, Self
 
 import numpy as np
@@ -5,12 +6,12 @@ import numpy as np
 from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._loss import _LOSSES
 from mlkit.utils._ops import weighted_median
 from mlkit.utils._typing import (
     Features,
+    Float1D,
     Float2D,
-    Gradient1D,
-    Gradient2D,
     Int2D,
     NonNegativeFloat,
     NonNegativeInt,
@@ -26,6 +27,7 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import _validate_params
 
 from ._base import BaseGradientBoosting
+from mlkit.utils._ops import EPS
 
 
 class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
@@ -130,14 +132,14 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         n_samples = x.shape[0]
         x_node_ids = np.zeros((n_samples, self.n_estimators_), dtype=np.int64)
         for i in range(self.n_estimators_):
-            x_node_id = self.estimators_[i].apply(x)
+            x_node_id = self.estimators_[i][0].apply(x)
             x_node_ids[:, i] = x_node_id
         return x_node_ids
 
     def _predict(self, x: Features) -> TargetValues:
         preds = self.init_.predict(x)
         for i in range(self.n_estimators_):
-            preds += self.learning_rate * self.estimators_[i].predict(x)
+            preds += self.learning_rate * self.estimators_[i][0].predict(x)
         return preds
 
     @_validate_params
@@ -151,18 +153,13 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
             if sample_weight is None:
                 sample_weight = np.ones(x.shape[0], dtype=np.float64)
 
+            self.loss_ = _LOSSES[self.loss]()
             match self.loss:
                 case "squared_error":
-                    self.loss_fn_ = self._loss_squared_error
-                    self.grad_fn_ = self._grad_squared_error
                     self.gamma_fn_ = self._gamma_squared_error
                 case "absolute_error":
-                    self.loss_fn_ = self._loss_absolute_error
-                    self.grad_fn_ = self._grad_absolute_error
                     self.gamma_fn_ = self._gamma_absolute_error
                 case "huber":
-                    self.loss_fn_ = self._loss_huber
-                    self.grad_fn_ = self._grad_huber
                     self.gamma_fn_ = self._gamma_huber
 
             match self.init:
@@ -183,13 +180,13 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
 
             if self.warm_start:
                 if self.n_estimators_ is None:
-                    msg = "The number of currently fitted estimators is zero. Fit the ensemble before running with 'warm_start'."
-                    scope_logger.critical(msg)
-                    raise ValueError(msg)
-                if self.n_estimators_ > self.n_estimators:
-                    msg = "The number of currently fitted estimators exceeds the specified number of estimators."
-                    scope_logger.critical(msg)
-                    raise ValueError(msg)
+                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
+                    warnings.warn(msg)
+                elif self.n_estimators_ >= self.n_estimators:
+                    msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified n_estimators ({self.n_estimators}). Training skipped."
+                    warnings.warn(msg)
+
+            self.n_trees_per_iteration_ = 1
 
             self._fit(x, y, sample_weight)
 
@@ -197,34 +194,6 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
             scope_logger.info("Model training completed successfully.")
 
             return self
-
-    def _loss_squared_error(self, y: TargetValues, y_pred: TargetValues) -> float:
-        return ((y - y_pred) ** 2).mean()
-
-    def _loss_absolute_error(self, y: TargetValues, y_pred: TargetValues) -> float:
-        return np.abs(y - y_pred).mean()
-
-    def _loss_huber(self, y: TargetValues, y_pred: TargetValues) -> float:
-        a = y - y_pred
-        mask = np.abs(a) <= self.alpha
-        loss = np.full_like(y, fill_value=np.inf)
-        loss[mask] = 0.5 * a[mask] ** 2
-        loss[~mask] = self.alpha * (np.abs(a[~mask]) - 0.5 * self.alpha)
-        return loss.mean()
-
-    def _grad_squared_error(self, y: TargetValues, y_pred: TargetValues) -> Gradient1D:
-        return y_pred - y
-
-    def _grad_absolute_error(self, y: TargetValues, y_pred: TargetValues) -> Gradient1D:
-        return np.sign(y_pred - y)
-
-    def _grad_huber(self, y: TargetValues, y_pred: TargetValues) -> Gradient1D:
-        a = y - y_pred
-        mask = np.abs(a) <= self.alpha
-        grad = np.full_like(y, fill_value=np.inf)
-        grad[mask] = y_pred[mask] - y[mask]
-        grad[~mask] = self.alpha * np.sign(y_pred[~mask] - y[~mask])
-        return grad
 
     def _gamma_squared_error(
         self, y: TargetValues, y_pred: TargetValues, w: Samples1D
@@ -373,9 +342,9 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
             (n_samples, self.n_estimators_, self.n_classes_), dtype=np.int64
         )
         for i in range(self.n_estimators_):
-            for c in range(self.n_classes_):
-                x_node_id = self.estimators_[i][c].apply(x)
-                x_node_ids[:, i, c] = x_node_id
+            for tree_idx in range(self.n_trees_per_iteration_):
+                x_node_id = self.estimators_[i][tree_idx].apply(x)
+                x_node_ids[:, i, tree_idx] = x_node_id
         return x_node_ids
 
     def decision_function(self, x: Features) -> Float2D:
@@ -389,29 +358,43 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         return self._decision_function(x)
 
     def _decision_function(self, x: Features) -> Float2D:
-        scores = self.init_.predict_log_proba(x)
+        proba = self.init_.predict_proba(x)
 
+        # take positive class for binary case
+        if self.n_trees_per_iteration_ == 1 and proba.ndim == 2:
+            proba = proba[:, 1]
+
+        logits = self.loss_.link.link(proba)
         for i in range(self.n_estimators_):
             step_pred = np.stack(
                 [tree.predict(x) for tree in self.estimators_[i]], axis=1
             )
 
-            scores += self.learning_rate * step_pred
+            if step_pred.shape[1] == 1:
+                step_pred = step_pred.squeeze(1)
 
-        return scores
+            logits += self.learning_rate * step_pred
+
+        return logits
 
     def _predict(self, x: Features) -> TargetValues:
-        raw = self._decision_function(x)
-        class_indices = np.argmax(raw, axis=1)
+        proba = self._predict_proba(x)
+        class_indices = proba.argmax(axis=-1)
         return self.classes_[class_indices]
 
     def _predict_proba(self, x: Features) -> Probs2D:
-        raw = self._decision_function(x)
-        return self._softmax(raw)
+        logits = self._decision_function(x)
+        proba = self.loss_.link.inverse(logits)
+
+        # populate negative class in binary case
+        if proba.ndim == 1:
+            proba = np.stack([1.0 - proba, proba], axis=1)
+
+        return proba
 
     def _predict_log_proba(self, x: Features) -> Probs2D:
         proba = self._predict_proba(x)
-        proba_clip = np.clip(proba, 1e-15, 1.0 - 1e-15)
+        proba_clip = np.clip(proba, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
         return np.log(proba_clip)
 
     @_validate_params
@@ -422,17 +405,26 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
+            self.classes_ = np.unique(y)
+            self.n_classes_ = self.classes_.size
+
             if sample_weight is None:
                 sample_weight = np.ones(x.shape[0], dtype=np.float64)
 
             match self.loss:
                 case "log_loss":
-                    self.loss_fn_ = self._loss_log_loss
-                    self.grad_fn_ = self._grad_log_loss
+                    if self.n_classes_ == 2:
+                        self.loss_ = _LOSSES["bce"]()
+                    else:
+                        self.loss_ = _LOSSES["categorical_crossentropy"]()
+
                     self.gamma_fn_ = self._gamma_log_loss
                 case "exponential":
-                    self.loss_fn_ = self._loss_exponential
-                    self.grad_fn_ = self._grad_exponential
+                    if self.n_classes_ != 2:
+                        msg = f"The 'exponential' loss function can only be used for binary classification. Detected {self.n_classes_} classes in your dataset. Please change your loss parameter to 'log_loss'."
+                        raise ValueError(msg)
+
+                    self.loss_ = _LOSSES["exponential"]()
                     self.gamma_fn_ = self._gamma_exponential
 
             match self.init:
@@ -447,16 +439,16 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
 
             if self.warm_start:
                 if self.n_estimators_ is None:
-                    msg = "The number of currently fitted estimators is zero. Fit the ensemble before running with 'warm_start'."
-                    scope_logger.critical(msg)
-                    raise ValueError(msg)
-                if self.n_estimators_ > self.n_estimators:
-                    msg = "The number of currently fitted estimators exceeds the specified number of estimators."
-                    scope_logger.critical(msg)
-                    raise ValueError(msg)
+                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
+                    warnings.warn(msg)
+                elif self.n_estimators_ >= self.n_estimators:
+                    msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified n_estimators ({self.n_estimators}). Training skipped."
+                    warnings.warn(msg)
 
-            self.classes_ = np.unique(y)
-            self.n_classes_ = self.classes_.size
+            if self.n_classes_ > 2:
+                self.n_trees_per_iteration_ = self.n_classes_
+            else:
+                self.n_trees_per_iteration_ = 1
 
             self._fit(x, y, sample_weight)
 
@@ -465,44 +457,18 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
 
             return self
 
-    def _loss_log_loss(self, y: TargetValues, y_pred: Float2D) -> float:
-        n_samples = len(y)
-        proba = self._softmax(y_pred)
-        proba_clip = np.clip(proba[np.arange(n_samples), y], 1e-15, 1.0 - 1e-15)
-        return -np.log(proba_clip).mean()
-
-    def _loss_exponential(self, y: TargetValues, y_pred: Float2D) -> float:
-        n_samples = len(y)
-        y_one_hot = np.full_like(y_pred, fill_value=-1.0 / (self.n_classes_ - 1))
-        y_one_hot[np.arange(n_samples), y] = 1.0
-        return np.mean(
-            np.exp(-1.0 / self.n_classes_ * np.sum(y_one_hot * y_pred, axis=1))
-        )
-
-    def _grad_log_loss(self, y: TargetValues, y_pred: Float2D) -> Gradient2D:
-        n_samples = len(y)
-        proba = self._softmax(y_pred)
-        y_one_hot = np.zeros_like(y_pred)
-        y_one_hot[np.arange(n_samples), y] = 1.0
-        return proba - y_one_hot
-
-    def _grad_exponential(self, y: TargetValues, y_pred: Float2D) -> Gradient2D:
-        n_samples = len(y)
-        y_one_hot = np.full_like(y_pred, fill_value=-1.0 / (self.n_classes_ - 1))
-        y_one_hot[np.arange(n_samples), y] = 1.0
-
-        weights = np.exp(
-            -1.0 / self.n_classes_ * np.sum(y_one_hot * y_pred, axis=1, keepdims=True)
-        )
-        return -1.0 / self.n_classes_ * y_one_hot * weights
-
     def _gamma_log_loss(
-        self, y: TargetValues, y_pred: Float2D, w: Samples1D, c: NonNegativeInt
+        self,
+        y: TargetValues,
+        y_pred: Float1D | Float2D,
+        w: Samples1D,
+        c: NonNegativeInt,
     ) -> float:
-        proba = self._softmax(y_pred)
+        proba = self.loss_.predict_proba(y_pred)
         p_c = proba[:, c]
         y_c = (y == c).astype(np.float64)
         numerator = np.sum(w * (y_c - p_c))
+
         denominator = np.sum(w * p_c * (1.0 - p_c))
         if denominator < 1e-10:
             return 0.0
@@ -523,11 +489,3 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
             return 0.0
 
         return (self.n_classes_ - 1) / self.n_classes_ * np.log(numerator / denominator)
-
-    def _softmax(self, z: Float2D) -> Probs2D:
-        """
-        Numerically stable softmax function to prevent overflow.
-        """
-        exp_z = np.exp(z - np.max(z, axis=1, keepdims=True))
-        proba = exp_z / exp_z.sum(axis=1, keepdims=True)
-        return proba
