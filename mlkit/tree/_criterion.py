@@ -54,7 +54,7 @@ class BaseClassificationCriterion(BaseCriterion):
         return np.max(node_value) >= (1.0 - EPS.SMOOTH)
 
     @abstractmethod
-    def impurity(self, weighted_props: Float1D) -> float:
+    def impurity(self, weighted_props: Float1D) -> float | Float1D:
         """Calculate the impurity of a node."""
 
 
@@ -121,15 +121,30 @@ class GiniCriterion(BaseClassificationCriterion):
     """Gini criterion."""
 
     @override
-    def impurity(self, weighted_props: Float1D, /) -> float:
-        return float(1.0 - np.sum(weighted_props**2))
+    def impurity(self, weighted_props: Float1D, /) -> float | Float1D:
+        return 1.0 - np.sum(weighted_props**2, axis=-1)
 
 
 class EntropyCriterion(BaseClassificationCriterion):
-    """Entropy (cross-entropy) criterion."""
+    """Entropy (cross-entropy) criterion.
+
+    Impurity scale: [0.0, log2(n_classes)]
+        0.0: ideal node purity
+        log2(n_classes): maximum node impurity (each class has equal proportion)
+    """
 
     @override
-    def impurity(self, weighted_props: Float1D, /) -> float:
-        # to avoid log(0)
-        weighted_props_clip = np.clip(weighted_props, a_min=EPS.SMOOTH, a_max=None)
-        return -(weighted_props_clip * np.log2(weighted_props_clip)).sum()
+    def impurity(self, weighted_props: Float1D, /) -> float | Float1D:
+        logs = np.log2(np.where(weighted_props > 0, weighted_props, 1.0))
+        res = -np.sum(weighted_props * logs, axis=-1)
+
+        return res
+
+
+_CRITERIONS = {
+    "squared_error": SquaredErrorCriterion,
+    "absolute_error": AbsoluteErrorCriterion,
+    "poisson": PoissonCriterion,
+    "gini": GiniCriterion,
+    "entropy": EntropyCriterion,
+}

@@ -27,7 +27,11 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 
-from ._criterion import BaseCriterion
+from ._criterion import (
+    BaseCriterion,
+    BaseRegressionCriterion,
+    BaseClassificationCriterion,
+)
 from ._ops import _numba_make_histogram
 
 
@@ -60,11 +64,13 @@ class TreeGrower:
         criterion: BaseCriterion,
         splitter: Literal["best", "random"],
         max_depth: PositiveInt | None,
-        max_features: Literal["sqrt", "log2"] | Features1D | None,
+        max_features: PositiveInt,
         min_samples_split: PositiveInt | PositiveFloat,
         min_samples_leaf: PositiveInt | PositiveFloat,
         min_weight_fraction_leaf: NonNegativeFloat,
         min_impurity_decrease: NonNegativeFloat,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ):
         # internally created
         self.max_features_ = None
@@ -79,6 +85,12 @@ class TreeGrower:
         self.feature = None
         self.threshold = None
 
+        self._rng = None
+        self._verbose = None
+        self._max_depth = None  # track actual max_depth of the tree
+        self.n_leaves = 0
+        self.is_classification_ = None
+
         # ui
         self.criterion = criterion
         self.splitter = splitter
@@ -88,15 +100,12 @@ class TreeGrower:
         self.min_samples_leaf = min_samples_leaf
         self.min_weight_fraction_leaf = min_weight_fraction_leaf
         self.min_impurity_decrease = min_impurity_decrease
-
-    def apply(self, x: Features) -> Int1D:
-        """Return the index of the leaf that each sample is predicted as."""
-        x_node_id, _ = self._traverse(x)
-        return x_node_id
+        self.random_state = random_state
+        self.verbose = verbose
 
     def decision_path(self, x: Features) -> scipy.sparse.csr_matrix:
         """Return the decision path in the tree."""
-        _, x_node_path = self._traverse(x, record_path=True)
+        _, x_node_path = self.traverse(x, record_path=True)
         n_samples, n_nodes = x.shape[0], self._node_id_last + 1
         csr_row, csr_col = [], []
         for i, node_path in enumerate(x_node_path):
@@ -109,13 +118,31 @@ class TreeGrower:
         )
         return csr_path
 
-    def _fit_cart(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
-    ) -> None:
+    def fit(
+        self, x: Features, y: TargetLabels | TargetValues, sample_weight: Samples1D
+    ) -> Self:
+        self._verbose = VerboseLevel(self.verbose)
+        self._rng = np.random.default_rng(self.random_state)
+
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            if isinstance(self.criterion, BaseClassificationCriterion):
+                self.is_classification_ = True
+            else:
+                self.is_classification_ = False
+
+            self._fit_cart(x, y, sample_weight)
+
+            return self
+
+    def _fit_cart(self, x: Features, y: TargetLabels, sample_weight: Samples1D) -> None:
         """Fit using CART algorithm."""
         n_features = x.shape[1]
 
         # reset params
+        self._max_depth = 0
+        self.n_leaves = 0
         self.n_node_samples = []
         self.weighted_n_node_samples = []
         self.value = []
@@ -125,9 +152,6 @@ class TreeGrower:
         self.feature = []
         self.threshold = []
         self._reset_node_id()
-
-        if sample_weight is None:
-            sample_weight = np.ones(x.shape[0], dtype=np.float64)
 
         self._split(x, y, sample_weight, None, 0)
         # per node statistics
@@ -151,7 +175,9 @@ class TreeGrower:
         parent_id: NonNegativeInt | None,
         depth: NonNegativeInt,
     ) -> None:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
+            self._max_depth = max(self._max_depth, depth)
+
             # identify node
             node_id = self._get_node_id()
             if parent_id is not None and self.children_left[parent_id] is None:
@@ -163,7 +189,11 @@ class TreeGrower:
             node_weight = sample_weight.sum()
             node_value = self.criterion.node_value(y, sample_weight)
 
-            node_impurity = self.criterion.impurity(node_value)
+            if self.is_classification_:
+                node_impurity = self.criterion.impurity(node_value)
+            else:
+                node_impurity = self.criterion.impurity(y, node_value, sample_weight)
+
             is_pure_node = self.criterion.is_pure_node(node_value, node_impurity)
 
             self.n_node_samples.append(node_samples)
@@ -181,12 +211,13 @@ class TreeGrower:
                 self.threshold.append(-2)
                 self.children_left.append(-1)
                 self.children_right.append(-1)
+                self.n_leaves += 1
                 return
 
             # select split
             features_all = np.arange(x.shape[1])
             features_chosen = self._rng.choice(
-                features_all, replace=False, size=self.max_features_
+                features_all, replace=False, size=self.max_features
             )
             best_split = self.Split()
             for feature in features_chosen:
@@ -284,7 +315,7 @@ class TreeGrower:
                     )
 
                 scope_logger.debug(
-                    f"Split checked | Feature: {feature} | Children impurity: {split_impurity} | Threshold: {best_threshold}"
+                    f"Split checked | Feature: {feature} | Children impurity: {split_impurity:.6f} | Threshold: {best_threshold:.6f}"
                 )
 
             # check if any split was produced
@@ -293,10 +324,11 @@ class TreeGrower:
                 self.threshold.append(-2)
                 self.children_left.append(-1)
                 self.children_right.append(-1)
+                self.n_leaves += 1
                 return
 
             scope_logger.info(
-                f"Best Split | Feature: {best_split.feature} | Children impurity: {best_split.impurity} | Threshold: {best_split.threshold}"
+                f"Best Split | Feature: {best_split.feature} | Children impurity: {best_split.impurity:.6f} | Threshold: {best_split.threshold:.6f}"
             )
 
             self.feature.append(best_split.feature)
@@ -334,8 +366,8 @@ class TreeGrower:
         all_indices: Int1D,
     ) -> tuple[NonNegativeInt, float]:
         """Compute the best impurity of children along possible feature splits."""
-        n_classes = self.criterion.n_classes
-        if n_classes is not None:
+        if self.is_classification_:
+            n_classes = self.criterion.n_classes
             # vectorized class-wise approach
             one_hot_y = np.eye(n_classes)[y_sorted]
             weighted_one_hot = one_hot_y * w_sorted[:, np.newaxis]
@@ -391,7 +423,7 @@ class TreeGrower:
             fill_val=0.0,
         )
 
-    def _traverse(
+    def traverse(
         self, x: Features, record_path: bool = False
     ) -> tuple[Int1D, list[list[int]]]:
         """Returns resulting node_id for each sample by traversing the tree. Iterative approach is used to avoid recursion depth limit on big trees.
@@ -492,10 +524,9 @@ class TreeGrower:
             [f"_{c.lower()}" if c.isupper() else c for c in criterion_class_name]
         ).lstrip("_")
 
-        n_classes = self.criterion.n_classes
-
         # node coloring
-        if n_classes is not None:
+        if self.is_classification_:
+            n_classes = self.criterion.n_classes
             chosen_cmap = cmap if cmap is not None else "tab20"
             class_color_cmap = (
                 chosen_cmap
@@ -627,7 +658,6 @@ class HistTreeGrower:
     ) -> None:
         # internal
         self.max_features_ = None
-
         self._rng = np.random.default_rng(random_state)
         self.is_fitted_ = False
         # ui
@@ -640,31 +670,27 @@ class HistTreeGrower:
         self.random_state = random_state
         self.verbose = VerboseLevel(verbose)
 
-    def apply(self, x_binned: Int2D) -> Int1D:
-        """
-        Return the index of the leaf that each sample is predicted as.
-        """
-        x_node_id, _ = self._traverse(x_binned)
-        return x_node_id
-
     def fit(
         self,
         x_binned: Int2D,
         grad: Float1D,
         hessian: Float1D,
-        sample_weight: Samples1D | None,
+        sample_weight: Samples1D,
     ) -> Self:
-        n_features = x_binned.shape[1]
+        self._verbose = VerboseLevel(self.verbose)
+        self._rng = np.random.default_rng(self.random_state)
 
-        if sample_weight is None:
-            sample_weight = np.ones(x_binned.shape[0], dtype=np.float64)
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
 
-        self.max_features_ = max(1, int(self.max_features * n_features))
-        self._fit(x_binned, grad, hessian, sample_weight)
+            n_features = x_binned.shape[1]
+            self.max_features_ = max(1, int(self.max_features * n_features))
 
-        self.is_fitted_ = True
+            self._fit(x_binned, grad, hessian, sample_weight)
 
-        return self
+            self.is_fitted_ = True
+
+            return self
 
     def _fit(
         self,
@@ -853,7 +879,7 @@ class HistTreeGrower:
         """
         self._node_id_last = -1
 
-    def _traverse(
+    def traverse(
         self, x_binned: Int2D, record_path: bool = False
     ) -> tuple[Int1D, list[list[int]]]:
         """

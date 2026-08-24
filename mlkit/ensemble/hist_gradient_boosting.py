@@ -151,7 +151,7 @@ class HistGradientBoostingRegressor(BaseRegressor):
 
         x_binned = self.binarizer_.transform(x)
         for i in range(self.n_iter_):
-            x_node_id, _ = self.estimators_[i]._traverse(x_binned)
+            x_node_id, _ = self.estimators_[i].traverse(x_binned)
             weak_preds = self.estimators_[i].value[x_node_id]
             preds += self.learning_rate * weak_preds
 
@@ -452,7 +452,7 @@ class HistGradientBoostingRegressor(BaseRegressor):
         self, estimator: HistTreeGrower, x_binned: Int2D
     ) -> TargetValues:
         """Weak estimator prediction interface."""
-        x_node_id, _ = estimator._traverse(x_binned)
+        x_node_id, _ = estimator.traverse(x_binned)
         return estimator.value[x_node_id]
 
 
@@ -597,7 +597,7 @@ class HistGradientBoostingClassifier(BaseClassifier):
 
         x_binned = self.binarizer_.transform(x)
         for i in range(self.n_iter_):
-            x_node_id, _ = self.estimators_[i]._traverse(x_binned)
+            x_node_id, _ = self.estimators_[i].traverse(x_binned)
             weak_preds = self.estimators_[i].value[x_node_id]
             if self.n_trees_per_iteration_ == 1:
                 # binary case
@@ -1001,5 +1001,5 @@ class HistGradientBoostingClassifier(BaseClassifier):
         self, estimator: HistTreeGrower, x_binned: Int2D
     ) -> TargetValues:
         """Weak estimator prediction interface."""
-        x_node_id, _ = estimator._traverse(x_binned)
+        x_node_id, _ = estimator.traverse(x_binned)
         return estimator.value[x_node_id]

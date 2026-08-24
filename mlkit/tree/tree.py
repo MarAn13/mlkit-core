@@ -1,15 +1,13 @@
 from typing import Literal, Self
 
 import numpy as np
+import scipy
 
 from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.utils._logging import scope_logger_level
-from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
     Features,
-    Features1D,
-    Float1D,
-    Float2D,
+    Int1D,
     NonNegativeFloat,
     PositiveFloat,
     PositiveInt,
@@ -21,33 +19,46 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import _validate_params
+from mlkit.utils._validation import Interval, _validate_params
 
-from ._base import BaseDecisionTree
+from ._criterion import _CRITERIONS
+from ._grower import TreeGrower
 
 
-class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
+class DecisionTreeRegressor(BaseRegressor):
     """
     Decision Tree implementation according to CART tree growing algorithm.
     Interface is similar to sklearn's DecisionTreeRegressor implementation.
     Doesn't support: max_leaf_nodes, ccp_alpha, monotonic_cst.
 
     Args:
-        criterion: function that measures the quality of a split
-        splitter: the strategy used to choose the split at each node
-        max_depth: maximum depth of the tree
-        max_features: number of features to consider when looking for the best split
-        min_samples_split: minimum number of samples required to split a node
-        min_samples_leaf: minimum number of samples required to be at a leaf node
+        criterion: Function that measures the quality of a split.
+        splitter: The strategy used to choose the split at each node.
+        max_depth: Maximum depth of the tree.
+        max_features: Number of features to consider when looking for the best split.
+        min_samples_split: Minimum number of samples required to split a node.
+        min_samples_leaf: Minimum number of samples required to be at a leaf node.
         min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided.
-        min_impurity_decrease: impurity decrease criterion for node splitting
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        min_impurity_decrease: Impurity decrease criterion for node splitting.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
-        **BaseDecisionTree._parameter_constraints,
         "criterion": ["squared_error", "absolute_error", "poisson"],
+        "splitter": ["best", "random"],
+        "max_depth": [Interval(int, 1, None, "left"), None],
+        "max_features": ["sqrt", "log2", int, Interval(float, 0.0, 1.0, "right"), None],
+        "min_samples_split": [
+            Interval(int, 2, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_samples_leaf": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
+        "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
         "_rng": [RandomStateType],
         "verbose": [VerboseType],
     }
@@ -59,7 +70,10 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
         ] = "squared_error",
         splitter: Literal["best", "random"] = "best",
         max_depth: PositiveInt | None = None,
-        max_features: Literal["sqrt", "log2"] | Features1D | None = None,
+        max_features: Literal["sqrt", "log2"]
+        | PositiveInt
+        | PositiveFloat
+        | None = None,
         min_samples_split: PositiveInt | PositiveFloat = 2,
         min_samples_leaf: PositiveInt | PositiveFloat = 1,
         min_weight_fraction_leaf: NonNegativeFloat = 0.0,
@@ -67,22 +81,59 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        BaseRegressor.__init__(self, verbose, random_state)
-        BaseDecisionTree.__init__(
-            self,
-            criterion=criterion,
-            splitter=splitter,
-            max_depth=max_depth,
-            max_features=max_features,
-            min_samples_split=min_samples_split,
-            min_samples_leaf=min_samples_leaf,
-            min_weight_fraction_leaf=min_weight_fraction_leaf,
-            min_impurity_decrease=min_impurity_decrease,
-        )
+        super().__init__(verbose, random_state)
+
+        # internally created
+        self.tree_ = None
+        self.max_features_ = None
+        self.feature_importances_ = None
+        self.n_features_in_ = None
+
+        # ui
+        self.criterion = criterion
+        self.splitter = splitter
+        self.max_depth = max_depth
+        self.max_features = max_features
+        self.min_samples_split = min_samples_split
+        self.min_samples_leaf = min_samples_leaf
+        self.min_weight_fraction_leaf = min_weight_fraction_leaf
+        self.min_impurity_decrease = min_impurity_decrease
+
+    def apply(self, x: Features) -> Int1D:
+        """Return the index of the leaf that each sample is predicted as."""
+        self._check_is_fitted()
+        x, _, _ = self._validate_data(x)
+
+        x_node_id, _ = self.tree_.traverse(x)
+        return x_node_id
+
+    def cost_complexity_pruning_path(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ):
+        raise NotImplementedError()
+
+    def decision_path(self, x: Features) -> scipy.sparse.csr_matrix:
+        """Return the decision path in the tree."""
+        self._check_is_fitted()
+        x, _, _ = self._validate_data(x)
+
+        return self.tree_.decision_path(x)
+
+    def get_depth(self) -> PositiveInt:
+        """Return the depth of the decision tree."""
+        self._check_is_fitted()
+
+        return self.tree_._max_depth
+
+    def get_n_leaves(self) -> PositiveInt:
+        """Return the number of leaves of the decision tree."""
+        self._check_is_fitted()
+
+        return self.tree_.n_leaves
 
     def _predict(self, x: Features) -> TargetValues:
-        x_node_id, _ = self._traverse(x)
-        preds = np.array(list(map(lambda node_id: self.value[node_id], x_node_id)))
+        x_node_id, _ = self.tree_.traverse(x)
+        preds = np.array([self.tree_.value[node_id] for node_id in x_node_id])
         return preds
 
     @_validate_params
@@ -90,6 +141,7 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
+
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -101,83 +153,35 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
                     self.max_features_ = np.sqrt(n_features)
                 case "log2":
                     self.max_features_ = np.log2(n_features)
-                case _:
-                    self.max_features_ = self.max_features
+                case int() as val:
+                    self.max_features_ = min(n_features, val)
+                case float() as val:
+                    self.max_features_ = int(n_features * val)
 
-            match self.criterion:
-                case "squared_error":
-                    self.impurity_fn_ = self._impurity_mse
-                case "absolute_error":
-                    self.impurity_fn_ = self._impurity_mae
-                case "poisson":
-                    self.impurity_fn_ = self._impurity_mpd_half
+            if sample_weight is None:
+                sample_weight = np.ones(x.shape[0], dtype=np.float64)
 
-            self._fit_cart(x, y, sample_weight)
+            criterion_ = _CRITERIONS[self.criterion]()
+            self.tree_ = TreeGrower(
+                criterion=criterion_,
+                splitter=self.splitter,
+                max_depth=self.max_depth,
+                max_features=self.max_features_,
+                min_samples_split=self.min_samples_split,
+                min_samples_leaf=self.min_samples_leaf,
+                min_weight_fraction_leaf=self.min_weight_fraction_leaf,
+                min_impurity_decrease=self.min_impurity_decrease,
+                random_state=self._rng,
+                verbose=self.verbose,
+            )
+            self.tree_.fit(x, y, sample_weight)
+
             self.is_fitted_ = True
-        return self
 
-    def _impurity_mse(
-        self, y: TargetValues, y_mean: np.floating, sample_weight: Samples1D
-    ) -> np.floating:
-        """
-        Computes MSE.
-        """
-        sq_error = (y - y_mean) ** 2
-        impurity = (sample_weight * sq_error).sum() / sample_weight.sum()
-        return impurity
-
-    def _impurity_mae(
-        self, y: TargetValues, y_median: np.floating, sample_weight: Samples1D
-    ) -> np.floating:
-        """
-        Computes MAE.
-        """
-        abs_error = np.abs(y - y_median)
-        impurity = (sample_weight * abs_error).sum() / sample_weight.sum()
-        return impurity
-
-    def _impurity_mpd_half(
-        self, y: TargetValues, y_mean: np.floating, sample_weight: Samples1D
-    ) -> np.floating:
-        """
-        Computes mean Poisson deviance (half of it, i.e. / 2).
-        """
-        error_scale = safe_divide(y, y_mean, fill_val=1e-15)
-        # to avoid log(0)
-        error_scale = np.clip(error_scale, min=1e-15, max=None)
-        mpd_error = y * np.log(error_scale) + y_mean - y
-        return (sample_weight * mpd_error).sum() / sample_weight.sum()
-
-    def _get_impurity(
-        self,
-        samples: Float1D,
-        y: TargetValues,
-        sample_weight: Samples1D,
-        value: Float1D,
-    ) -> np.floating:
-        """
-        Computes weighted (by cardinality) impurity of children.
-
-        Args:
-            samples: samples in children nodes; shape (2)
-            y: target
-            sample_weight: children samples weights
-            value: predictive marker of the metric (mean, median); shape (2)
-        """
-        samples_per_child = samples
-        impurity_per_child = np.array(
-            [
-                self.impurity_fn_(y_child, value_child, weights_child)
-                for y_child, value_child, weights_child in zip(y, value, sample_weight)
-            ]
-        )
-        impurity = (
-            samples_per_child * impurity_per_child
-        ).sum() / samples_per_child.sum()
-        return impurity
+            return self
 
 
-class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
+class DecisionTreeClassifier(BaseClassifier):
     """
     Decision Tree implementation according to CART tree growing algorithm.
     Interface is similar to sklearn's DecisionTreeClassifier implementation.
@@ -196,8 +200,22 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
     """
 
     _parameter_constraints = {
-        **BaseDecisionTree._parameter_constraints,
         "criterion": ["gini", "entropy", "log_loss"],
+        "splitter": ["best", "random"],
+        "max_depth": [Interval(int, 1, None, "left"), None],
+        "max_features": ["sqrt", "log2", int, Interval(float, 0.0, 1.0, "right"), None],
+        "min_samples_split": [
+            Interval(int, 2, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_samples_leaf": [
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+        ],
+        "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
+        "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
         "_rng": [RandomStateType],
         "verbose": [VerboseType],
     }
@@ -207,7 +225,7 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
         criterion: Literal["gini", "entropy", "log_loss"] = "gini",
         splitter: Literal["best", "random"] = "best",
         max_depth: PositiveInt | None = None,
-        max_features: Literal["sqrt", "log2"] | Features1D | None = None,
+        max_features: Literal["sqrt", "log2"] | int | float | None = None,
         min_samples_split: PositiveInt | PositiveFloat = 2,
         min_samples_leaf: PositiveInt | PositiveFloat = 1,
         min_weight_fraction_leaf: NonNegativeFloat = 0.0,
@@ -215,41 +233,78 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        BaseClassifier.__init__(self, verbose, random_state)
-        BaseDecisionTree.__init__(
-            self,
-            criterion=criterion,
-            splitter=splitter,
-            max_depth=max_depth,
-            max_features=max_features,
-            min_samples_split=min_samples_split,
-            min_samples_leaf=min_samples_leaf,
-            min_weight_fraction_leaf=min_weight_fraction_leaf,
-            min_impurity_decrease=min_impurity_decrease,
-        )
+        super().__init__(verbose, random_state)
 
+        # internally created
         self.classes_ = None
         self.n_classes_ = None
+        self.tree_ = None
+        self.max_features_ = None
+        self.feature_importances_ = None
+        self.n_features_in_ = None
+
+        # ui
+        self.criterion = criterion
+        self.splitter = splitter
+        self.max_depth = max_depth
+        self.max_features = max_features
+        self.min_samples_split = min_samples_split
+        self.min_samples_leaf = min_samples_leaf
+        self.min_weight_fraction_leaf = min_weight_fraction_leaf
+        self.min_impurity_decrease = min_impurity_decrease
+
+    def apply(self, x: Features) -> Int1D:
+        """Return the index of the leaf that each sample is predicted as."""
+        self._check_is_fitted()
+        x, _, _ = self._validate_data(x)
+
+        x_node_id, _ = self.tree_.traverse(x)
+        return x_node_id
+
+    def cost_complexity_pruning_path(
+        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+    ):
+        raise NotImplementedError()
+
+    def decision_path(self, x: Features) -> scipy.sparse.csr_matrix:
+        """Return the decision path in the tree."""
+        self._check_is_fitted()
+        x, _, _ = self._validate_data(x)
+
+        return self.tree_.decision_path(x)
+
+    def get_depth(self) -> PositiveInt:
+        """Return the depth of the decision tree."""
+        self._check_is_fitted()
+
+        return self.tree_._max_depth
+
+    def get_n_leaves(self) -> PositiveInt:
+        """Return the number of leaves of the decision tree."""
+        self._check_is_fitted()
+
+        return self.tree_.n_leaves
 
     def _predict(self, x: Features) -> TargetLabels:
-        proba = self.predict_proba(x)
-        preds = np.argmax(proba, axis=1)
-        return preds
+        proba = self._predict_proba(x)
+        class_idx = np.argmax(proba, axis=1)
+        return self.classes_[class_idx]
 
     def _predict_proba(self, x: Features) -> Probs2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
-        x_node_id, _ = self._traverse(x)
-        proba = np.array(list(map(lambda node_id: self.value[node_id], x_node_id)))
+        x_node_id, _ = self.tree_.traverse(x)
+        proba = np.array([self.tree_.value[node_id] for node_id in x_node_id])
         return proba
 
     def _predict_log_proba(self, x: Features) -> Probs2D:
         """
-        Returns probabilities of shape (n_samples, n_classes)
+        Returns log-probabilities of shape (n_samples, n_classes)
         """
-        proba = self.predict_proba(x)
-        log_proba = np.log(proba)
+        proba = self._predict_proba(x)
+        proba_clip = np.clip(proba, a_min=EPS.SMOOTH, a_max=None)
+        log_proba = np.log(proba_clip)
         return log_proba
 
     @_validate_params
@@ -257,6 +312,7 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
         self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
+
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -271,53 +327,34 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
                     self.max_features_ = np.sqrt(n_features)
                 case "log2":
                     self.max_features_ = np.log2(n_features)
-                case _:
-                    self.max_features_ = self.max_features
+                case int() as val:
+                    self.max_features_ = min(n_features, val)
+                case float() as val:
+                    self.max_features_ = int(n_features * val)
 
             match self.criterion:
                 case "gini":
-                    self.impurity_fn_ = self._impurity_gini
+                    criterion_ = _CRITERIONS["gini"](n_classes=self.n_classes_)
                 case "entropy" | "log_loss":
-                    self.impurity_fn_ = self._impurity_entropy
+                    criterion_ = _CRITERIONS["entropy"](n_classes=self.n_classes_)
 
-            self._fit_cart(x, y, sample_weight)
+            if sample_weight is None:
+                sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
+            self.tree_ = TreeGrower(
+                criterion=criterion_,
+                splitter=self.splitter,
+                max_depth=self.max_depth,
+                max_features=self.max_features_,
+                min_samples_split=self.min_samples_split,
+                min_samples_leaf=self.min_samples_leaf,
+                min_weight_fraction_leaf=self.min_weight_fraction_leaf,
+                min_impurity_decrease=self.min_impurity_decrease,
+                random_state=self._rng,
+                verbose=self.verbose,
+            )
+            self.tree_.fit(x, y, sample_weight)
 
             self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
 
             return self
-
-    def _impurity_gini(self, props: Float1D) -> np.floating:
-        """
-        Computes Gini impurity.
-
-        Args:
-            props: array of sample proportions in a node with shape (n_classes)
-        """
-        return 1 - np.sum(props**2)
-
-    def _impurity_entropy(self, props: Float1D) -> np.floating:
-        """
-        Computes Entropy (cross-entropy) impurity.
-
-        Args:
-            props: array of sample proportions in a node with shape (n_classes)
-        """
-        # to avoid log(0)
-        props = np.clip(props, a_min=1e-10, a_max=None)
-        return -(props * np.log2(props)).sum()
-
-    def _get_impurity(self, samples: Float2D, values: Float2D) -> np.floating:
-        """
-        Computes weighted (by cardinality) impurity of children.
-
-        Args:
-            samples - samples in children nodes aggregated by class; shape (2, n_classes)
-            values - value array for each child; shape (2, n_classes)
-        """
-        samples_per_child = samples.sum(axis=1)
-        impurity_per_child = np.array([self.impurity_fn_(value) for value in values])
-        impurity = (
-            samples_per_child * impurity_per_child
-        ).sum() / samples_per_child.sum()
-        return impurity
