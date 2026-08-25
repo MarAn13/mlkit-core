@@ -10,7 +10,6 @@ from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import EPS, safe_divide
 from mlkit.utils._typing import (
     Features,
-    Features1D,
     Float1D,
     Float2D,
     Int1D,
@@ -28,9 +27,8 @@ from mlkit.utils._typing import (
 )
 
 from ._criterion import (
-    BaseCriterion,
-    BaseRegressionCriterion,
     BaseClassificationCriterion,
+    BaseCriterion,
 )
 from ._ops import _numba_make_histogram
 
