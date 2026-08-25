@@ -1,18 +1,15 @@
-import warnings
 from typing import Literal, Self
 
 import numpy as np
 
 from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.dummy import DummyClassifier, DummyRegressor
-from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._ops import EPS, weighted_median
 from mlkit.utils._typing import (
     Features,
     Float1D,
     Float2D,
-    Int2D,
     NonNegativeFloat,
     NonNegativeInt,
     PositiveFloat,
@@ -58,18 +55,16 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         alpha: The alpha-quantile of the huber loss function. Only if loss='huber'. Values must be in the range (0.0, 1.0).
         warm_start: When set to True, reuse the solution of the previous call to fit and add more estimators to the ensemble, otherwise, just erase the previous solution.
         validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range (0.0, 1.0). Only used if n_iter_no_change is set to an integer.
-        n_iter_no_change: n_iter_no_change is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to None to disable early stopping. If set to a number, it will set aside validation_fraction size of the training data as validation and terminate training when validation score is not improving in all of the previous n_iter_no_change numbers of iterations. Values must be in the range [1, inf).
+        n_iter_no_change: Is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to None to disable early stopping. If set to a number, it will set aside validation_fraction size of the training data as validation and terminate training when validation score is not improving in all of the previous n_iter_no_change numbers of iterations. Values must be in the range [1, inf).
         tol: Tolerance for the early stopping. When the loss is not improving by at least tol for n_iter_no_change iterations (if set to a number), the training stops. Values must be in the range [0.0, inf).
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        random_state: Controls the randomness of the estimator
+        verbose: Verbosity level
     """
 
     _parameter_constraints = {
         **BaseGradientBoosting._parameter_constraints,
         "loss": ["squared_error", "absolute_error", "huber"],
         "init": [BaseRegressor, "zero", None],
-        "_rng": [RandomStateType],
-        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -117,28 +112,11 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
             tol=tol,
         )
 
-    def apply(self, x: Features) -> Int2D:
-        """
-        Return the index of the leaf that each sample is predicted as.
-        Applies to the ensemble of trees.
-
-        Returns:
-            Node ids; shape (n_samples, n_estimators)
-        """
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x)
-
-        n_samples = x.shape[0]
-        x_node_ids = np.zeros((n_samples, self.n_estimators_), dtype=np.int64)
-        for i in range(self.n_estimators_):
-            x_node_id = self.estimators_[i][0].apply(x)
-            x_node_ids[:, i] = x_node_id
-        return x_node_ids
-
     def _predict(self, x: Features) -> TargetValues:
         preds = self.init_.predict(x)
         for i in range(self.n_estimators_):
             preds += self.learning_rate * self.estimators_[i][0].predict(x)
+
         return preds
 
     @_validate_params
@@ -146,53 +124,37 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
 
-            if sample_weight is None:
-                sample_weight = np.ones(x.shape[0], dtype=np.float64)
+        self.loss_ = _LOSSES[self.loss]()
+        match self.loss:
+            case "squared_error":
+                self.gamma_fn_ = self._gamma_squared_error
+            case "absolute_error":
+                self.gamma_fn_ = self._gamma_absolute_error
+            case "huber":
+                self.gamma_fn_ = self._gamma_huber
 
-            self.loss_ = _LOSSES[self.loss]()
-            match self.loss:
-                case "squared_error":
-                    self.gamma_fn_ = self._gamma_squared_error
-                case "absolute_error":
-                    self.gamma_fn_ = self._gamma_absolute_error
-                case "huber":
-                    self.gamma_fn_ = self._gamma_huber
+        match self.init:
+            case None:
+                if self.loss == "squared_error":
+                    strategy = "mean"
+                else:
+                    strategy = "quantile"
+                self.init_ = DummyRegressor(
+                    strategy, quantile=0.5, verbose=VerboseLevel.SILENT
+                )
+            case "zero":
+                self.init_ = DummyRegressor(
+                    strategy="constant", constant=0.0, verbose=VerboseLevel.SILENT
+                )
+            case BaseRegressor():
+                self.init_ = self.init
 
-            match self.init:
-                case None:
-                    if self.loss == "squared_error":
-                        strategy = "mean"
-                    else:
-                        strategy = "quantile"
-                    self.init_ = DummyRegressor(
-                        strategy, quantile=0.5, verbose=VerboseLevel.SILENT
-                    )
-                case "zero":
-                    self.init_ = DummyRegressor(
-                        strategy="constant", constant=0.0, verbose=VerboseLevel.SILENT
-                    )
-                case BaseRegressor():
-                    self.init_ = self.init
+        self.n_trees_per_iteration_ = 1
 
-            if self.warm_start:
-                if self.n_estimators_ is None:
-                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
-                    warnings.warn(msg)
-                elif self.n_estimators_ >= self.n_estimators:
-                    msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified n_estimators ({self.n_estimators}). Training skipped."
-                    warnings.warn(msg)
+        self._fit(x, y, sample_weight)
 
-            self.n_trees_per_iteration_ = 1
-
-            self._fit(x, y, sample_weight)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
+        return self
 
     def _gamma_squared_error(
         self, y: TargetValues, y_pred: TargetValues, w: Samples1D
@@ -202,7 +164,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
     def _gamma_absolute_error(
         self, y: TargetValues, y_pred: TargetValues, w: Samples1D
     ) -> float:
-        return weighted_median(y - y_pred, w)
+        return float(weighted_median(y - y_pred, w))
 
     def _gamma_huber(
         self, y: TargetValues, y_pred: TargetValues, w: Samples1D
@@ -214,7 +176,8 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         denominator = np.sum(w * (np.abs(diff) <= self.alpha))
         if denominator > 1e-10:
             gamma += np.sum(w_diff) / denominator
-        return gamma
+
+        return float(gamma)
 
 
 class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
@@ -245,8 +208,8 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range (0.0, 1.0). Only used if n_iter_no_change is set to an integer.
         n_iter_no_change: n_iter_no_change is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to None to disable early stopping. If set to a number, it will set aside validation_fraction size of the training data as validation and terminate training when validation score is not improving in all of the previous n_iter_no_change numbers of iterations. Values must be in the range [1, inf).
         tol: Tolerance for the early stopping. When the loss is not improving by at least tol for n_iter_no_change iterations (if set to a number), the training stops. Values must be in the range [0.0, inf).
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        random_state: Controls the randomness of the estimator
+        verbose: Verbosity level
     """
 
     class _ZeroLogProbaInit:
@@ -273,8 +236,6 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         **BaseGradientBoosting._parameter_constraints,
         "loss": ["log_loss", "exponential"],
         "init": [BaseClassifier, "zero", None],
-        "_rng": [RandomStateType],
-        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -324,27 +285,6 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
 
         self.classes_ = None
         self.n_classes_ = None
-
-    def apply(self, x: Features) -> Int2D:
-        """
-        Return the index of the leaf that each sample is predicted as.
-        Applies to the ensemble of trees.
-
-        Returns:
-            Node ids; shape (n_samples, n_estimators, n_classes)
-        """
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x)
-
-        n_samples = x.shape[0]
-        x_node_ids = np.zeros(
-            (n_samples, self.n_estimators_, self.n_classes_), dtype=np.int64
-        )
-        for i in range(self.n_estimators_):
-            for tree_idx in range(self.n_trees_per_iteration_):
-                x_node_id = self.estimators_[i][tree_idx].apply(x)
-                x_node_ids[:, i, tree_idx] = x_node_id
-        return x_node_ids
 
     def decision_function(self, x: Features) -> Float2D:
         """
@@ -401,62 +341,46 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
 
-            self.classes_ = np.unique(y)
-            self.n_classes_ = self.classes_.size
+        self.classes_ = np.unique(y)
+        self.n_classes_ = self.classes_.size
 
-            if sample_weight is None:
-                sample_weight = np.ones(x.shape[0], dtype=np.float64)
-
-            match self.loss:
-                case "log_loss":
-                    if self.n_classes_ == 2:
-                        self.loss_ = _LOSSES["bce"]()
-                    else:
-                        self.loss_ = _LOSSES["categorical_crossentropy"](
-                            n_classes=self.n_classes_
-                        )
-
-                    self.gamma_fn_ = self._gamma_log_loss
-                case "exponential":
-                    if self.n_classes_ != 2:
-                        msg = f"The 'exponential' loss function can only be used for binary classification. Detected {self.n_classes_} classes in your dataset. Please change your loss parameter to 'log_loss'."
-                        raise ValueError(msg)
-
-                    self.loss_ = _LOSSES["exponential"]()
-                    self.gamma_fn_ = self._gamma_exponential
-
-            match self.init:
-                case None:
-                    self.init_ = DummyClassifier(
-                        strategy="prior", verbose=VerboseLevel.SILENT
+        match self.loss:
+            case "log_loss":
+                if self.n_classes_ == 2:
+                    self.loss_ = _LOSSES["bce"]()
+                else:
+                    self.loss_ = _LOSSES["categorical_crossentropy"](
+                        n_classes=self.n_classes_
                     )
-                case "zero":
-                    self.init_ = self._ZeroLogProbaInit()
-                case BaseClassifier():
-                    self.init_ = self.init
 
-            if self.warm_start:
-                if self.n_estimators_ is None:
-                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
-                    warnings.warn(msg)
-                elif self.n_estimators_ >= self.n_estimators:
-                    msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified n_estimators ({self.n_estimators}). Training skipped."
-                    warnings.warn(msg)
+                self.gamma_fn_ = self._gamma_log_loss
+            case "exponential":
+                if self.n_classes_ != 2:
+                    msg = f"The 'exponential' loss function can only be used for binary classification. Detected {self.n_classes_} classes in your dataset. Please change your loss parameter to 'log_loss'."
+                    raise ValueError(msg)
 
-            if self.n_classes_ > 2:
-                self.n_trees_per_iteration_ = self.n_classes_
-            else:
-                self.n_trees_per_iteration_ = 1
+                self.loss_ = _LOSSES["exponential"]()
+                self.gamma_fn_ = self._gamma_exponential
 
-            self._fit(x, y, sample_weight)
+        match self.init:
+            case None:
+                self.init_ = DummyClassifier(
+                    strategy="prior", verbose=VerboseLevel.SILENT
+                )
+            case "zero":
+                self.init_ = self._ZeroLogProbaInit()
+            case BaseClassifier():
+                self.init_ = self.init
 
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
+        if self.n_classes_ > 2:
+            self.n_trees_per_iteration_ = self.n_classes_
+        else:
+            self.n_trees_per_iteration_ = 1
 
-            return self
+        self._fit(x, y, sample_weight)
+
+        return self
 
     def _gamma_log_loss(
         self,

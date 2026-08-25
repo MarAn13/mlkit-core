@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 from tqdm.auto import tqdm
 
@@ -6,15 +8,19 @@ from mlkit.tree import DecisionTreeRegressor
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
     Features,
+    Int2D,
+    Int3D,
     Literal,
     NonNegativeFloat,
     PositiveFloat,
     PositiveInt,
     Probs2D,
+    RandomStateType,
     Samples1D,
     TargetLabels,
     TargetValues,
     VerboseLevel,
+    VerboseType,
 )
 from mlkit.utils._validation import Interval
 
@@ -53,6 +59,8 @@ class BaseGradientBoosting:
         "validation_fraction": [Interval(float, 0.0, 1.0, "neither")],
         "n_iter_no_change": [Interval(int, 1, None, "left"), None],
         "tol": [Interval(float, 0.0, None, "left")],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -112,7 +120,60 @@ class BaseGradientBoosting:
         self.n_iter_no_change = n_iter_no_change
         self.tol = tol
 
-    def _fit(self, x: Features, y: TargetValues, sample_weight: Samples1D) -> None:
+    def apply(self, x: Features) -> Int2D | Int3D:
+        """
+        Return the index of the leaf that each sample is predicted as.
+        Applies to the ensemble of trees.
+
+        Returns:
+            Node ids; shape (n_samples, n_estimators, n_classes) with n_classes=1 in binary case or (n_samples, n_estimators) in regression case
+        """
+        self._check_is_fitted()
+        x, _, _ = self._validate_data(x)
+
+        n_samples = x.shape[0]
+        x_node_ids = np.empty(
+            (n_samples, self.n_estimators_, self.n_trees_per_iteration_), dtype=np.int64
+        )
+        for i in range(self.n_estimators_):
+            for tree_idx in range(self.n_trees_per_iteration_):
+                x_node_id = self.estimators_[i][tree_idx].apply(x)
+                x_node_ids[:, i, tree_idx] = x_node_id
+
+        # squeeze in case of regression
+        if not self._is_classification:
+            x_node_ids = x_node_ids.squeeze(-1)
+
+        return x_node_ids
+
+    def _fit(
+        self,
+        x: Features,
+        y: TargetLabels | TargetValues,
+        sample_weight: Samples1D | None,
+    ) -> None:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            if sample_weight is None:
+                sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
+            if self.warm_start:
+                if self.n_estimators_ is None:
+                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
+                    warnings.warn(msg)
+                elif self.n_estimators_ >= self.n_estimators:
+                    msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified n_estimators ({self.n_estimators}). Training skipped."
+                    warnings.warn(msg)
+
+            self._fit_ensemble(x, y, sample_weight)
+
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+
+    def _fit_ensemble(
+        self, x: Features, y: TargetLabels | TargetValues, sample_weight: Samples1D
+    ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
 

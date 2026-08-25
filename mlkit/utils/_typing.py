@@ -6,6 +6,7 @@ import numpy as np
 
 type Int1D = np.ndarray[tuple[int], np.dtype[np.integer[Any]]]
 type Int2D = np.ndarray[tuple[int, int], np.dtype[np.integer[Any]]]
+type Int3D = np.ndarray[tuple[int, int, int], np.dtype[np.integer[Any]]]
 type Float1D = np.ndarray[tuple[int], np.dtype[np.floating[Any]]]
 type Float2D = np.ndarray[tuple[int, int], np.dtype[np.floating[Any]]]
 
