@@ -363,6 +363,8 @@ class TreeGrower:
     ) -> tuple[NonNegativeInt, float]:
         """Compute the best impurity of children along possible feature splits."""
         if self.is_classification_:
+            # memory inefficient solution
+            # hard to bypass without switching to Cython (maybe should try converting to Numba)
             n_classes = self.criterion.n_classes
             # vectorized class-wise approach
             one_hot_y = np.eye(n_classes)[y_sorted]
@@ -382,6 +384,7 @@ class TreeGrower:
                 impurity_l, impurity_r, w_l, w_r
             )
         else:
+            # iterative solution hard to bypass without switching to Cython
             child_impurities = []
             valid_indices = all_indices[final_splits_mask]
 
