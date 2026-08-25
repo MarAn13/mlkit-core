@@ -1,13 +1,10 @@
 from typing import Literal, Self
 
 import numpy as np
-import scipy
 
 from mlkit.base import BaseClassifier, BaseRegressor
-from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
     Features,
-    Int1D,
     NonNegativeFloat,
     PositiveFloat,
     PositiveInt,
@@ -19,13 +16,12 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import _validate_params
 
-from ._criterion import _CRITERIONS
-from ._grower import TreeGrower
+from ._base import BaseDecisionTree
 
 
-class DecisionTreeRegressor(BaseRegressor):
+class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
     """
     Decision Tree implementation according to CART tree growing algorithm.
     Interface is similar to sklearn's DecisionTreeRegressor implementation.
@@ -46,21 +42,7 @@ class DecisionTreeRegressor(BaseRegressor):
 
     _parameter_constraints = {
         "criterion": ["squared_error", "absolute_error", "poisson"],
-        "splitter": ["best", "random"],
-        "max_depth": [Interval(int, 1, None, "left"), None],
-        "max_features": ["sqrt", "log2", int, Interval(float, 0.0, 1.0, "right"), None],
-        "min_samples_split": [
-            Interval(int, 2, None, "left"),
-            Interval(float, 0.0, 1.0, "right"),
-        ],
-        "min_samples_leaf": [
-            Interval(int, 1, None, "left"),
-            Interval(float, 0.0, 1.0, "right"),
-        ],
-        "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
-        "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
-        "_rng": [RandomStateType],
-        "verbose": [VerboseType],
+        **BaseDecisionTree._parameter_constraints,
     }
 
     def __init__(
@@ -81,55 +63,20 @@ class DecisionTreeRegressor(BaseRegressor):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        super().__init__(verbose, random_state)
-
-        # internally created
-        self.tree_ = None
-        self.max_features_ = None
-        self.feature_importances_ = None
-        self.n_features_in_ = None
-
-        # ui
-        self.criterion = criterion
-        self.splitter = splitter
-        self.max_depth = max_depth
-        self.max_features = max_features
-        self.min_samples_split = min_samples_split
-        self.min_samples_leaf = min_samples_leaf
-        self.min_weight_fraction_leaf = min_weight_fraction_leaf
-        self.min_impurity_decrease = min_impurity_decrease
-
-    def apply(self, x: Features) -> Int1D:
-        """Return the index of the leaf that each sample is predicted as."""
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x)
-
-        x_node_id, _ = self.tree_.traverse(x)
-        return x_node_id
-
-    def cost_complexity_pruning_path(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
-    ):
-        raise NotImplementedError()
-
-    def decision_path(self, x: Features) -> scipy.sparse.csr_matrix:
-        """Return the decision path in the tree."""
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x)
-
-        return self.tree_.decision_path(x)
-
-    def get_depth(self) -> PositiveInt:
-        """Return the depth of the decision tree."""
-        self._check_is_fitted()
-
-        return self.tree_._max_depth
-
-    def get_n_leaves(self) -> PositiveInt:
-        """Return the number of leaves of the decision tree."""
-        self._check_is_fitted()
-
-        return self.tree_.n_leaves
+        BaseRegressor.__init__(self, verbose=verbose, random_state=random_state)
+        BaseDecisionTree.__init__(
+            self,
+            criterion=criterion,
+            splitter=splitter,
+            max_depth=max_depth,
+            max_features=max_features,
+            min_samples_split=min_samples_split,
+            min_samples_leaf=min_samples_leaf,
+            min_weight_fraction_leaf=min_weight_fraction_leaf,
+            min_impurity_decrease=min_impurity_decrease,
+            random_state=random_state,
+            verbose=verbose,
+        )
 
     def _predict(self, x: Features) -> TargetValues:
         x_node_id, _ = self.tree_.traverse(x)
@@ -142,46 +89,12 @@ class DecisionTreeRegressor(BaseRegressor):
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
 
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+        self._fit(x, y, sample_weight)
 
-            n_features = x.shape[1]
-            match self.max_features:
-                case None:
-                    self.max_features_ = n_features
-                case "sqrt":
-                    self.max_features_ = np.sqrt(n_features)
-                case "log2":
-                    self.max_features_ = np.log2(n_features)
-                case int() as val:
-                    self.max_features_ = min(n_features, val)
-                case float() as val:
-                    self.max_features_ = int(n_features * val)
-
-            if sample_weight is None:
-                sample_weight = np.ones(x.shape[0], dtype=np.float64)
-
-            criterion_ = _CRITERIONS[self.criterion]()
-            self.tree_ = TreeGrower(
-                criterion=criterion_,
-                splitter=self.splitter,
-                max_depth=self.max_depth,
-                max_features=self.max_features_,
-                min_samples_split=self.min_samples_split,
-                min_samples_leaf=self.min_samples_leaf,
-                min_weight_fraction_leaf=self.min_weight_fraction_leaf,
-                min_impurity_decrease=self.min_impurity_decrease,
-                random_state=self._rng,
-                verbose=self.verbose,
-            )
-            self.tree_.fit(x, y, sample_weight)
-
-            self.is_fitted_ = True
-
-            return self
+        return self
 
 
-class DecisionTreeClassifier(BaseClassifier):
+class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
     """
     Decision Tree implementation according to CART tree growing algorithm.
     Interface is similar to sklearn's DecisionTreeClassifier implementation.
@@ -201,23 +114,7 @@ class DecisionTreeClassifier(BaseClassifier):
 
     _parameter_constraints = {
         "criterion": ["gini", "entropy", "log_loss"],
-        "splitter": ["best", "random"],
-        "max_depth": [Interval(int, 1, None, "left"), None],
-        "max_features": ["sqrt", "log2", int, Interval(float, 0.0, 1.0, "right"), None],
-        "min_samples_split": [
-            Interval(int, 2, None, "left"),
-            Interval(float, 0.0, 1.0, "right"),
-        ],
-        "min_samples_leaf": [
-            Interval(int, 1, None, "left"),
-            Interval(float, 0.0, 1.0, "right"),
-        ],
-        "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
-        "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
-        "_rng": [RandomStateType],
-        "verbose": [VerboseType],
-        "_rng": [RandomStateType],
-        "verbose": [VerboseType],
+        **BaseDecisionTree._parameter_constraints,
     }
 
     def __init__(
@@ -233,57 +130,24 @@ class DecisionTreeClassifier(BaseClassifier):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        super().__init__(verbose, random_state)
+        BaseClassifier.__init__(self, verbose=verbose, random_state=random_state)
+        BaseDecisionTree.__init__(
+            self,
+            criterion=criterion,
+            splitter=splitter,
+            max_depth=max_depth,
+            max_features=max_features,
+            min_samples_split=min_samples_split,
+            min_samples_leaf=min_samples_leaf,
+            min_weight_fraction_leaf=min_weight_fraction_leaf,
+            min_impurity_decrease=min_impurity_decrease,
+            random_state=random_state,
+            verbose=verbose,
+        )
 
         # internally created
         self.classes_ = None
         self.n_classes_ = None
-        self.tree_ = None
-        self.max_features_ = None
-        self.feature_importances_ = None
-        self.n_features_in_ = None
-
-        # ui
-        self.criterion = criterion
-        self.splitter = splitter
-        self.max_depth = max_depth
-        self.max_features = max_features
-        self.min_samples_split = min_samples_split
-        self.min_samples_leaf = min_samples_leaf
-        self.min_weight_fraction_leaf = min_weight_fraction_leaf
-        self.min_impurity_decrease = min_impurity_decrease
-
-    def apply(self, x: Features) -> Int1D:
-        """Return the index of the leaf that each sample is predicted as."""
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x)
-
-        x_node_id, _ = self.tree_.traverse(x)
-        return x_node_id
-
-    def cost_complexity_pruning_path(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
-    ):
-        raise NotImplementedError()
-
-    def decision_path(self, x: Features) -> scipy.sparse.csr_matrix:
-        """Return the decision path in the tree."""
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x)
-
-        return self.tree_.decision_path(x)
-
-    def get_depth(self) -> PositiveInt:
-        """Return the depth of the decision tree."""
-        self._check_is_fitted()
-
-        return self.tree_._max_depth
-
-    def get_n_leaves(self) -> PositiveInt:
-        """Return the number of leaves of the decision tree."""
-        self._check_is_fitted()
-
-        return self.tree_.n_leaves
 
     def _predict(self, x: Features) -> TargetLabels:
         proba = self._predict_proba(x)
@@ -313,48 +177,9 @@ class DecisionTreeClassifier(BaseClassifier):
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
 
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+        self.classes_ = np.unique(y)
+        self.n_classes_ = self.classes_.size
 
-            self.classes_ = np.unique(y)
-            self.n_classes_ = self.classes_.size
+        self._fit(x, y, sample_weight)
 
-            n_features = x.shape[1]
-            match self.max_features:
-                case None:
-                    self.max_features_ = n_features
-                case "sqrt":
-                    self.max_features_ = np.sqrt(n_features)
-                case "log2":
-                    self.max_features_ = np.log2(n_features)
-                case int() as val:
-                    self.max_features_ = min(n_features, val)
-                case float() as val:
-                    self.max_features_ = int(n_features * val)
-
-            match self.criterion:
-                case "gini":
-                    criterion_ = _CRITERIONS["gini"](n_classes=self.n_classes_)
-                case "entropy" | "log_loss":
-                    criterion_ = _CRITERIONS["entropy"](n_classes=self.n_classes_)
-
-            if sample_weight is None:
-                sample_weight = np.ones(x.shape[0], dtype=np.float64)
-
-            self.tree_ = TreeGrower(
-                criterion=criterion_,
-                splitter=self.splitter,
-                max_depth=self.max_depth,
-                max_features=self.max_features_,
-                min_samples_split=self.min_samples_split,
-                min_samples_leaf=self.min_samples_leaf,
-                min_weight_fraction_leaf=self.min_weight_fraction_leaf,
-                min_impurity_decrease=self.min_impurity_decrease,
-                random_state=self._rng,
-                verbose=self.verbose,
-            )
-            self.tree_.fit(x, y, sample_weight)
-
-            self.is_fitted_ = True
-
-            return self
+        return self
