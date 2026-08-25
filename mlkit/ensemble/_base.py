@@ -263,11 +263,11 @@ class BaseGradientBoosting:
                         mask = node_ids == node_id
                         if self._is_classification:
                             class_idx = 1 if self.n_classes_ == 2 else tree_idx
-                            weak_.value[node_id] = self.gamma_fn_(
+                            weak_.tree_.value[node_id] = self.gamma_fn_(
                                 _y[mask], _y_pred[mask], _weight[mask], class_idx
                             )
                         else:
-                            weak_.value[node_id] = self.gamma_fn_(
+                            weak_.tree_.value[node_id] = self.gamma_fn_(
                                 _y[mask], _y_pred[mask], _weight[mask]
                             )
 

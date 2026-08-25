@@ -7,7 +7,7 @@ from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._loss import _LOSSES
-from mlkit.utils._ops import weighted_median
+from mlkit.utils._ops import EPS, weighted_median
 from mlkit.utils._typing import (
     Features,
     Float1D,
@@ -27,7 +27,6 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import _validate_params
 
 from ._base import BaseGradientBoosting
-from mlkit.utils._ops import EPS
 
 
 class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
@@ -416,7 +415,9 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
                     if self.n_classes_ == 2:
                         self.loss_ = _LOSSES["bce"]()
                     else:
-                        self.loss_ = _LOSSES["categorical_crossentropy"]()
+                        self.loss_ = _LOSSES["categorical_crossentropy"](
+                            n_classes=self.n_classes_
+                        )
 
                     self.gamma_fn_ = self._gamma_log_loss
                 case "exponential":

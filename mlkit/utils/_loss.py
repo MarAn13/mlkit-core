@@ -709,7 +709,7 @@ class CrossEntropyLoss(BaseLoss):
 
     is_multiclass = True
 
-    def __init__(self, n_classes: PositiveInt = 3) -> None:
+    def __init__(self, n_classes: PositiveInt) -> None:
         super().__init__(link=MultinomialLogit(), n_classes=n_classes)
 
     def predict_proba(self, raw_prediction: Float2D) -> Probs2D:
