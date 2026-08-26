@@ -597,15 +597,15 @@ class HistGradientBoostingClassifier(BaseClassifier):
 
         x_binned = self.binarizer_.transform(x)
         for i in range(self.n_iter_):
-            x_node_id, _ = self.estimators_[i].traverse(x_binned)
-            weak_preds = self.estimators_[i].value[x_node_id]
-            if self.n_trees_per_iteration_ == 1:
-                # binary case
-                logits += self.learning_rate * weak_preds
-            else:
-                # multiclass case
-                class_idx = i % self.n_trees_per_iteration_
-                logits[:, class_idx] += self.learning_rate * weak_preds
+            for tree_idx in range(self.n_trees_per_iteration_):
+                x_node_id, _ = self.estimators_[i][tree_idx].traverse(x_binned)
+                weak_preds = self.estimators_[i][tree_idx].value[x_node_id]
+                if self.n_trees_per_iteration_ == 1:
+                    # binary case
+                    logits += self.learning_rate * weak_preds
+                else:
+                    # multiclass case
+                    logits[:, tree_idx] += self.learning_rate * weak_preds
 
         return logits
 
@@ -902,22 +902,20 @@ class HistGradientBoostingClassifier(BaseClassifier):
             for i in range(start_idx, self.max_iter):
                 grad, hessian = self.loss_.gradient_hessian(y_train, y_pred_train)
 
-                for class_idx in range(self.n_trees_per_iteration_):
+                trees = []
+                for tree_idx in range(self.n_trees_per_iteration_):
                     weak_ = HistTreeGrower(
                         max_depth=self.max_depth,
                         min_samples_leaf=self.min_samples_leaf,
                         l2_regularization=self.l2_regularization,
                         max_features=self.max_features,
                         n_bins=n_bins,
-                        random_state=self._rng,
                         verbose=VerboseLevel.SILENT,
                     )
-
-                    # adapt to both BCE and CCE
                     if self.n_trees_per_iteration_ == 1:
                         g, h = grad, hessian
                     else:
-                        g, h = grad[:, class_idx], hessian[:, class_idx]
+                        g, h = grad[:, tree_idx], hessian[:, tree_idx]
 
                     weak_.fit(
                         x_train_binned,
@@ -930,20 +928,22 @@ class HistGradientBoostingClassifier(BaseClassifier):
                     if self.n_trees_per_iteration_ == 1:
                         y_pred_train += self.learning_rate * weak_preds_train
                     else:
-                        y_pred_train[:, class_idx] += (
+                        y_pred_train[:, tree_idx] += (
                             self.learning_rate * weak_preds_train
                         )
 
-                    self.estimators_.append(weak_)
+                    trees.append(weak_)
 
                     if self.do_early_stopping_:
                         weak_preds_val = self._estimator_predict(weak_, x_val_binned)
                         if self.n_trees_per_iteration_ == 1:
                             y_pred_val += self.learning_rate * weak_preds_val
                         else:
-                            y_pred_val[:, class_idx] += (
+                            y_pred_val[:, tree_idx] += (
                                 self.learning_rate * weak_preds_val
                             )
+
+                self.estimators_.append(trees)
 
                 self.n_iter_ += 1
                 pbar.update(1)

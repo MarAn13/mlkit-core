@@ -155,4 +155,46 @@ class BaseDecisionTree:
             )
             self.tree_.fit(x, y, sample_weight)
 
+            self._compute_feature_importance(n_features)
+
             self.is_fitted_ = True
+
+    def _compute_feature_importance(self, n_features: PositiveInt) -> None:
+        importances = np.zeros(n_features, dtype=np.float64)
+
+        total_weight = self.tree_.weighted_n_node_samples[0]
+        # iterate over all nodes
+        for node_id, feature in enumerate(self.tree_.feature):
+            # skip leaves
+            if feature < 0:
+                continue
+
+            left_child = self.tree_.children_left[node_id]
+            right_child = self.tree_.children_right[node_id]
+
+            node_weight = self.tree_.weighted_n_node_samples[node_id]
+            parent_impurity = self.tree_.impurity[node_id]
+
+            left_weight = self.tree_.weighted_n_node_samples[left_child]
+            left_impurity = self.tree_.impurity[left_child]
+
+            right_weight = self.tree_.weighted_n_node_samples[right_child]
+            right_impurity = self.tree_.impurity[right_child]
+
+            # reconstruct the node's split impurity
+            split_impurity = (
+                left_weight * left_impurity + right_weight * right_impurity
+            ) / node_weight
+
+            weighted_impurity_decrease = (parent_impurity - split_impurity) * (
+                node_weight / total_weight
+            )
+
+            importances[feature] += weighted_impurity_decrease
+
+        # normalize
+        total_importances = importances.sum()
+        if total_importances > 0.0:
+            importances /= total_importances
+
+        self.feature_importances_ = importances

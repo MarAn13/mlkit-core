@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 from tqdm.auto import tqdm
 
@@ -6,13 +8,19 @@ from mlkit.tree import DecisionTreeRegressor
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
     Features,
+    Int2D,
+    Int3D,
     Literal,
     NonNegativeFloat,
     PositiveFloat,
     PositiveInt,
+    Probs2D,
+    RandomStateType,
     Samples1D,
+    TargetLabels,
     TargetValues,
     VerboseLevel,
+    VerboseType,
 )
 from mlkit.utils._validation import Interval
 
@@ -51,6 +59,8 @@ class BaseGradientBoosting:
         "validation_fraction": [Interval(float, 0.0, 1.0, "neither")],
         "n_iter_no_change": [Interval(int, 1, None, "left"), None],
         "tol": [Interval(float, 0.0, None, "left")],
+        "_rng": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     def __init__(
@@ -75,9 +85,10 @@ class BaseGradientBoosting:
         tol: NonNegativeFloat,
     ):
         self._is_classification = None
+        # internal
+        self._validation_score_ = None
         # internally created
-        self.loss_fn_ = None
-        self.grad_fn_ = None
+        self.loss_ = None
         self.gamma_fn_ = None
         self.n_estimators_ = None
         self.n_trees_per_iteration_ = None
@@ -90,8 +101,6 @@ class BaseGradientBoosting:
         self.estimators_ = None
         self.n_features_in_ = None
         self.max_features_ = None
-        self.train_indices_ = None
-        self.val_indices_ = None
 
         # ui
         self.loss = loss
@@ -111,7 +120,60 @@ class BaseGradientBoosting:
         self.n_iter_no_change = n_iter_no_change
         self.tol = tol
 
-    def _fit(self, x: Features, y: TargetValues, sample_weight: Samples1D) -> None:
+    def apply(self, x: Features) -> Int2D | Int3D:
+        """
+        Return the index of the leaf that each sample is predicted as.
+        Applies to the ensemble of trees.
+
+        Returns:
+            Node ids; shape (n_samples, n_estimators, n_classes) with n_classes=1 in binary case or (n_samples, n_estimators) in regression case
+        """
+        self._check_is_fitted()
+        x, _, _ = self._validate_data(x)
+
+        n_samples = x.shape[0]
+        x_node_ids = np.empty(
+            (n_samples, self.n_estimators_, self.n_trees_per_iteration_), dtype=np.int64
+        )
+        for i in range(self.n_estimators_):
+            for tree_idx in range(self.n_trees_per_iteration_):
+                x_node_id = self.estimators_[i][tree_idx].apply(x)
+                x_node_ids[:, i, tree_idx] = x_node_id
+
+        # squeeze in case of regression
+        if not self._is_classification:
+            x_node_ids = x_node_ids.squeeze(-1)
+
+        return x_node_ids
+
+    def _fit(
+        self,
+        x: Features,
+        y: TargetLabels | TargetValues,
+        sample_weight: Samples1D | None,
+    ) -> None:
+        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+            scope_logger.info("Configuring parameters...")
+
+            if sample_weight is None:
+                sample_weight = np.ones(x.shape[0], dtype=np.float64)
+
+            if self.warm_start:
+                if self.n_estimators_ is None:
+                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
+                    warnings.warn(msg)
+                elif self.n_estimators_ >= self.n_estimators:
+                    msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified n_estimators ({self.n_estimators}). Training skipped."
+                    warnings.warn(msg)
+
+            self._fit_ensemble(x, y, sample_weight)
+
+            self.is_fitted_ = True
+            scope_logger.info("Model training completed successfully.")
+
+    def _fit_ensemble(
+        self, x: Features, y: TargetLabels | TargetValues, sample_weight: Samples1D
+    ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
 
@@ -121,67 +183,97 @@ class BaseGradientBoosting:
             else:
                 self._is_classification = is_classification == "classifier"
 
-            if not self.warm_start:
-                self.estimators_ = []
-                if self.n_iter_no_change is not None:
-                    val_n_samples = int(self.validation_fraction * n_samples)
-                    train_n_samples = n_samples - val_n_samples
-                    indices = np.arange(n_samples)
-                    self._rng.shuffle(indices)
-                    self.val_indices_ = indices[:val_n_samples]
-                    self.train_indices_ = indices[val_n_samples:]
-                else:
-                    train_n_samples = n_samples
-                    self.train_indices_ = np.arange(n_samples)
+            indices = np.arange(n_samples)
+            if self.n_iter_no_change is not None:
+                val_n_samples = int(self.validation_fraction * n_samples)
+                train_n_samples = n_samples - val_n_samples
+                self._rng.shuffle(indices)
+                val_indices = indices[:val_n_samples]
+                train_indices = indices[val_n_samples:]
             else:
-                if self.n_iter_no_change is not None:
-                    train_n_samples = len(self.train_indices_)
-                else:
-                    train_n_samples = n_samples
+                val_n_samples = 0
+                train_n_samples = n_samples
+                train_indices = indices
+                val_indices = []
 
-            train_indices = self.train_indices_
-            val_indices = (
-                self.val_indices_ if self.n_iter_no_change is not None else None
+            x_train, y_train, sample_weight_train = (
+                x[train_indices],
+                y[train_indices],
+                sample_weight[train_indices],
+            )
+            x_val, y_val, sample_weight_val = (
+                x[val_indices],
+                y[val_indices],
+                sample_weight[val_indices],
             )
 
-            if self.warm_start:
-                y_pred = self._predict(x[train_indices])
-                if self.n_iter_no_change is not None:
-                    y_pred_val = self._predict(x[val_indices])
-                    self.oob_scores_ = (
-                        self.oob_scores_.tolist() if self.oob_scores_ else []
-                    )
-                    self.oob_improvement_ = (
-                        self.oob_improvement_.tolist() if self.oob_improvement_ else []
-                    )
-                self.train_score_ = self.train_score_.tolist()
-            else:
-                if self._is_classification:
-                    self.init_.fit(
-                        x[train_indices], y[train_indices], sample_weight[train_indices]
-                    )
-                    y_pred = self.init_.predict_log_proba(x[train_indices])
+            if not self.warm_start or self.estimators_ is None:
+                self.estimators_ = []
+                self.n_estimators_ = 0
+                y_pred_train = self._get_init_prediction(
+                    x_train,
+                    y_train,
+                    sample_weight_train,
+                    fit=True,
+                )
 
-                    if self.n_iter_no_change is not None:
-                        y_pred_val = self.init_.predict_log_proba(x[val_indices])
-                else:
-                    y_pred = self.init_.fit_predict(
-                        x[train_indices], y[train_indices], sample_weight[train_indices]
-                    )
-                    if self.n_iter_no_change is not None:
-                        y_pred_val = self.init_.predict(x[val_indices])
+                if self.n_trees_per_iteration_ == 1 and y_pred_train.ndim == 2:
+                    y_pred_train = y_pred_train[:, 1]
+
+                # convert to link space
+                # ensure training stability and scale correctness
+                y_pred_train = self.loss_.link.link(y_pred_train)
+
+                if self.n_iter_no_change is not None:
+                    y_pred_val = self._get_init_prediction(x_val, fit=False)
+                    if self.n_trees_per_iteration_ == 1 and y_pred_val.ndim == 2:
+                        y_pred_val = y_pred_val[:, 1]
+
+                    # convert to link space
+                    # ensure training stability and scale correctness
+                    y_pred_val = self.loss_.link.link(y_pred_val)
 
                 self.oob_scores_ = []
                 self.oob_improvement_ = []
-                self.n_estimators_ = 0
                 self.train_score_ = []
+                self._validation_score_ = []
+            else:
+                y_pred_train = (
+                    self._decision_function(x_train)
+                    if self._is_classification
+                    else self._predict(x_train)
+                )
+                if self.n_iter_no_change is not None:
+                    y_pred_val = (
+                        self._decision_function(x_val)
+                        if self._is_classification
+                        else self._predict(x_val)
+                    )
 
-            if self.n_iter_no_change is not None:
-                best_cost = self.loss_fn_(y[val_indices], y_pred_val)
+            self.oob_scores_ = self.oob_scores_.tolist() if self.oob_scores_ else []
+            self.oob_improvement_ = (
+                self.oob_improvement_.tolist() if self.oob_improvement_ else []
+            )
+            self.train_score_ = self.train_score_.tolist() if self.train_score_ else []
+            self._validation_score_ = (
+                self._validation_score_ if self._validation_score_ else []
+            )
+
+            if self.n_iter_no_change is not None and self.warm_start:
+                # check for empty history
+                if self._validation_score_:
+                    best_cost_iter = np.argmin(self._validation_score_)
+                    best_cost = self._validation_score_[best_cost_iter]
+                    n_iter_no_change = len(self._validation_score_) - 1 - best_cost_iter
+                else:
+                    best_cost = np.inf
+                    n_iter_no_change = 0
+            elif self.n_iter_no_change is not None:
+                best_cost = self.loss_(y_val, y_pred_val, sample_weight_val)
+                n_iter_no_change = 0
             else:
                 best_cost = np.inf
-
-            n_iter_no_change = 0
+                n_iter_no_change = 0
 
             pbar = tqdm(
                 desc="Training regressors...",
@@ -194,53 +286,27 @@ class BaseGradientBoosting:
             for _ in range(start_idx, self.n_estimators):
                 if self.subsample < 1.0:
                     cur_n_samples = int(self.subsample * train_n_samples)
-                    positions = np.arange(train_n_samples)
-                    self._rng.shuffle(positions)
+                    positions = self._rng.permutation(train_n_samples)
 
+                    # index inside train split
                     cur_pos = positions[:cur_n_samples]
                     oob_pos = positions[cur_n_samples:]
-                    cur_indices = train_indices[cur_pos]
-                    oob_indices = train_indices[oob_pos]
                 else:
                     cur_pos = np.arange(train_n_samples)
-                    cur_indices = train_indices
                     oob_pos = None
-                    oob_indices = None
 
                 _x, _y, _weight, _y_pred = (
-                    x[cur_indices],
-                    y[cur_indices],
-                    sample_weight[cur_indices],
-                    y_pred[cur_pos],
+                    x_train[cur_pos],
+                    y_train[cur_pos],
+                    sample_weight_train[cur_pos],
+                    y_pred_train[cur_pos],
                 )
-                r = -self.grad_fn_(_y, _y_pred)
+                r = -self.loss_.gradient(_y, _y_pred)
+                if r.ndim == 1:
+                    r = r[:, np.newaxis]
 
-                if self._is_classification:
-                    iter_trees = []
-                    for c in range(self.n_classes_):
-                        r_c = r[:, c]
-
-                        weak_ = DecisionTreeRegressor(
-                            min_samples_leaf=self.min_samples_leaf,
-                            min_samples_split=self.min_samples_split,
-                            min_weight_fraction_leaf=self.min_weight_fraction_leaf,
-                            max_depth=self.max_depth,
-                            min_impurity_decrease=self.min_impurity_decrease,
-                            max_features=self.max_features,
-                            verbose=VerboseLevel.SILENT,
-                        )
-                        weak_.fit(_x, r_c, sample_weight=_weight)
-                        node_ids = weak_.apply(_x)
-                        unique_ids = np.unique(node_ids)
-
-                        for node_id in unique_ids:
-                            mask = node_ids == node_id
-                            weak_.value[node_id] = self.gamma_fn_(
-                                _y[mask], _y_pred[mask], _weight[mask], c
-                            )
-
-                        iter_trees.append(weak_)
-                else:
+                trees = []
+                for tree_idx in range(self.n_trees_per_iteration_):
                     weak_ = DecisionTreeRegressor(
                         min_samples_leaf=self.min_samples_leaf,
                         min_samples_split=self.min_samples_split,
@@ -250,67 +316,81 @@ class BaseGradientBoosting:
                         max_features=self.max_features,
                         verbose=VerboseLevel.SILENT,
                     )
-                    weak_.fit(_x, r, sample_weight=_weight)
+                    weak_.fit(_x, r[:, tree_idx], sample_weight=_weight)
                     node_ids = weak_.apply(_x)
                     unique_ids = np.unique(node_ids)
 
                     for node_id in unique_ids:
                         mask = node_ids == node_id
-                        weak_.value[node_id] = self.gamma_fn_(
-                            _y[mask], _y_pred[mask], _weight[mask]
-                        )
+                        if self._is_classification:
+                            class_idx = 1 if self.n_classes_ == 2 else tree_idx
+                            weak_.tree_.value[node_id] = self.gamma_fn_(
+                                _y[mask], _y_pred[mask], _weight[mask], class_idx
+                            )
+                        else:
+                            weak_.tree_.value[node_id] = self.gamma_fn_(
+                                _y[mask], _y_pred[mask], _weight[mask]
+                            )
+
+                    trees.append(weak_)
 
                 # oob
                 if oob_pos is not None:
-                    cost_oob_before = self.loss_fn_(y[oob_indices], y_pred[oob_pos])
+                    cost_oob_before = self.loss_(
+                        y_train[oob_pos],
+                        y_pred_train[oob_pos],
+                        sample_weight_train[oob_pos],
+                    )
 
-                    if self._is_classification:
-                        weak_oob_pred = np.stack(
-                            [tree.predict(x[oob_indices]) for tree in iter_trees],
-                            axis=1,
-                        )
-                    else:
-                        weak_oob_pred = weak_.predict(x[oob_indices])
+                    weak_oob_pred = np.stack(
+                        [tree.predict(x_train[oob_pos]) for tree in trees],
+                        axis=1,
+                    )
 
-                    cost_oob_after = self.loss_fn_(
-                        y[oob_indices],
-                        y_pred[oob_pos] + self.learning_rate * weak_oob_pred,
+                    if weak_oob_pred.shape[1] == 1:
+                        weak_oob_pred = weak_oob_pred.squeeze(1)
+
+                    cost_oob_after = self.loss_(
+                        y_train[oob_pos],
+                        y_pred_train[oob_pos] + self.learning_rate * weak_oob_pred,
+                        sample_weight_train[oob_pos],
                     )
 
                     self.oob_scores_.append(cost_oob_after)
                     self.oob_improvement_.append(cost_oob_before - cost_oob_after)
 
-                if self._is_classification:
-                    weak_train_pred = np.stack(
-                        [tree.predict(x[train_indices]) for tree in iter_trees], axis=1
-                    )
-                    self.estimators_.append(iter_trees)
-                else:
-                    weak_train_pred = weak_.predict(x[train_indices])
-                    self.estimators_.append(weak_)
+                weak_train_pred = np.stack(
+                    [tree.predict(x_train) for tree in trees], axis=1
+                )
+                self.estimators_.append(trees)
 
-                y_pred += self.learning_rate * weak_train_pred
+                if weak_train_pred.shape[1] == 1:
+                    weak_train_pred = weak_train_pred.squeeze(1)
+
+                y_pred_train += self.learning_rate * weak_train_pred
 
                 self.n_estimators_ += 1
                 pbar.update(1)
 
-                self.train_score_.append(self.loss_fn_(y[train_indices], y_pred))
+                self.train_score_.append(
+                    self.loss_(y_train, y_pred_train, sample_weight_train)
+                )
 
                 # stopping criterion
                 if self.n_iter_no_change is not None:
-                    if self._is_classification:
-                        weak_val_pred = np.stack(
-                            [tree.predict(x[val_indices]) for tree in iter_trees],
-                            axis=1,
-                        )
-                    else:
-                        weak_val_pred = weak_.predict(x[val_indices])
+                    weak_val_pred = np.stack(
+                        [tree.predict(x_val) for tree in trees],
+                        axis=1,
+                    )
+
+                    if weak_val_pred.shape[1] == 1:
+                        weak_val_pred = weak_val_pred.squeeze(1)
 
                     y_pred_val += self.learning_rate * weak_val_pred
-                    cost = self.loss_fn_(y[val_indices], y_pred_val)
+                    cost_val = self.loss_(y_val, y_pred_val, sample_weight_val)
 
-                    if best_cost - cost > self.tol:
-                        best_cost = cost
+                    if cost_val + self.tol < best_cost:
+                        best_cost = cost_val
                         n_iter_no_change = 0
                     else:
                         n_iter_no_change += 1
@@ -323,21 +403,14 @@ class BaseGradientBoosting:
             pbar.close()
 
             # statistics
-            self.n_features_in_ = n_features
             self.feature_importances_ = np.zeros(n_features)
 
             if self.estimators_:
-                if self._is_classification:
-                    for iter_trees in self.estimators_:
-                        for weak in iter_trees:
-                            self.feature_importances_ += weak.feature_importances_
-
-                    self.max_features_ = self.estimators_[-1][0].max_features_
-                else:
-                    for weak in self.estimators_:
+                for trees in self.estimators_:
+                    for weak in trees:
                         self.feature_importances_ += weak.feature_importances_
 
-                    self.max_features_ = self.estimators_[-1].max_features_
+                self.max_features_ = self.estimators_[-1][0].max_features_
 
                 total_importance = self.feature_importances_.sum()
                 if total_importance > 0.0:
@@ -348,3 +421,20 @@ class BaseGradientBoosting:
                 self.oob_scores_ = np.array(self.oob_scores_)
                 self.oob_improvement_ = np.array(self.oob_improvement_)
                 self.oob_score_ = self.oob_improvement_[-1]
+
+    def _get_init_prediction(
+        self,
+        x: Features,
+        y: TargetValues | TargetLabels | None = None,
+        sample_weight: Samples1D | None = None,
+        fit: bool = True,
+    ) -> TargetValues | Probs2D:
+        if fit:
+            self.init_.fit(x, y, sample_weight)
+
+        if self._is_classification:
+            y_pred = self.init_.predict_proba(x)
+        else:
+            y_pred = self.init_.predict(x)
+
+        return y_pred
