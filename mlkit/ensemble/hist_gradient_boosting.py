@@ -910,11 +910,8 @@ class HistGradientBoostingClassifier(BaseClassifier):
                         l2_regularization=self.l2_regularization,
                         max_features=self.max_features,
                         n_bins=n_bins,
-                        random_state=self._rng,
                         verbose=VerboseLevel.SILENT,
                     )
-
-                    # adapt to both BCE and CCE
                     if self.n_trees_per_iteration_ == 1:
                         g, h = grad, hessian
                     else:
