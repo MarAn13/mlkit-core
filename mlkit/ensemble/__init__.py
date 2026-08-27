@@ -1,7 +1,7 @@
-from .adaboost import AdaBoostClassifier, AdaBoostRegressor
-from .bagging import BaggingClassifier, BaggingRegressor
-from .gradient_boosting import GradientBoostingClassifier, GradientBoostingRegressor
-from .hist_gradient_boosting import (
+from ._adaboost import AdaBoostClassifier, AdaBoostRegressor
+from ._bagging import BaggingClassifier, BaggingRegressor
+from ._gradient_boosting import GradientBoostingClassifier, GradientBoostingRegressor
+from ._hist_gradient_boosting import (
     HistGradientBoostingClassifier,
     HistGradientBoostingRegressor,
 )

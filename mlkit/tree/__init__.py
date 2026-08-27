@@ -1,3 +1,3 @@
-from .tree import DecisionTreeClassifier, DecisionTreeRegressor
+from ._tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 __all__ = ["DecisionTreeClassifier", "DecisionTreeRegressor"]
