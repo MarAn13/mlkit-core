@@ -53,6 +53,42 @@ def accuracy(
     return safe_divide(numerator, denominator).item()
 
 
+def balanced_accuracy(
+    y_true: TargetLabels,
+    y_pred: TargetLabels,
+    *,
+    sample_weight: Samples1D | None = None,
+    adjusted: bool = False,
+) -> float:
+    """Compute the balanced accuracy to deal with imbalanced datasets in binary/multiclass classification.
+    Defined as the macro-average of recall scores per class.
+
+    Scale is dependent on the 'adjusted' parameter:
+        adjusted=False: [0.0, 1.0] where  1.0 / n_classes represent random guessing
+        adjusted=True: [-1.0 / (n_classes - 1), 1.0] where 0.0 represents random guessing
+
+    Source: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.balanced_accuracy_score.html
+    """
+    classes, y_true_encoded = np.unique(y_true, return_inverse=True)
+    n_classes = len(classes)
+
+    if sample_weight is None:
+        sample_weight = np.ones(len(y_true), dtype=np.float64)
+
+    class_weights = np.bincount(
+        y_true_encoded, weights=sample_weight, minlength=n_classes
+    )
+
+    adjusted_weights = safe_divide(sample_weight, class_weights[y_true_encoded])
+    score = np.sum((y_pred == y_true) * adjusted_weights) / n_classes
+
+    if adjusted:
+        chance = 1.0 / n_classes
+        score = (score - chance) / (1.0 - chance)
+
+    return score
+
+
 def _get_classification_metrics(
     y_true: TargetLabels,
     y_pred: TargetLabels,
