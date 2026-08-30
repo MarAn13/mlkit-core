@@ -1,4 +1,9 @@
-from ._classification import accuracy, classification_report, confusion_matrix
+from ._classification import (
+    accuracy,
+    balanced_accuracy,
+    classification_report,
+    confusion_matrix,
+)
 from ._cluster import (
     adjusted_mutual_information,
     adjusted_rand_index,
@@ -31,6 +36,7 @@ __all__ = [
     "accuracy",
     "adjusted_mutual_information",
     "adjusted_rand_index",
+    "balanced_accuracy",
     "classification_report",
     "clustering_report",
     "coefficient_of_determination",
