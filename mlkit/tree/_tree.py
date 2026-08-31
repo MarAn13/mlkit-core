@@ -1,18 +1,14 @@
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.utils._typing import (
-    Features,
-    NonNegativeFloat,
-    PositiveFloat,
-    PositiveInt,
-    Probs2D,
+    Float1D,
+    Float2D,
+    Int1D,
     RandomStateType,
-    Samples1D,
-    TargetLabels,
-    TargetValues,
     VerboseLevel,
     VerboseType,
 )
@@ -51,18 +47,15 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
             "squared_error", "absolute_error", "poisson"
         ] = "squared_error",
         splitter: Literal["best", "random"] = "best",
-        max_depth: PositiveInt | None = None,
-        max_features: Literal["sqrt", "log2"]
-        | PositiveInt
-        | PositiveFloat
-        | None = None,
-        min_samples_split: PositiveInt | PositiveFloat = 2,
-        min_samples_leaf: PositiveInt | PositiveFloat = 1,
-        min_weight_fraction_leaf: NonNegativeFloat = 0.0,
-        min_impurity_decrease: NonNegativeFloat = 0.0,
+        max_depth: int | None = None,
+        max_features: Literal["sqrt", "log2"] | int | float | None = None,
+        min_samples_split: int | float = 2,
+        min_samples_leaf: int | float = 1,
+        min_weight_fraction_leaf: float = 0.0,
+        min_impurity_decrease: float = 0.0,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
-    ):
+    ) -> None:
         BaseRegressor.__init__(self, verbose=verbose, random_state=random_state)
         BaseDecisionTree.__init__(
             self,
@@ -78,14 +71,14 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
             verbose=verbose,
         )
 
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Float1D:
         x_node_id, _ = self.tree_.traverse(x)
         preds = np.array([self.tree_.value[node_id] for node_id in x_node_id])
         return preds
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
 
@@ -121,15 +114,15 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
         self,
         criterion: Literal["gini", "entropy", "log_loss"] = "gini",
         splitter: Literal["best", "random"] = "best",
-        max_depth: PositiveInt | None = None,
+        max_depth: int | None = None,
         max_features: Literal["sqrt", "log2"] | int | float | None = None,
-        min_samples_split: PositiveInt | PositiveFloat = 2,
-        min_samples_leaf: PositiveInt | PositiveFloat = 1,
-        min_weight_fraction_leaf: NonNegativeFloat = 0.0,
-        min_impurity_decrease: NonNegativeFloat = 0.0,
+        min_samples_split: int | float = 2,
+        min_samples_leaf: int | float = 1,
+        min_weight_fraction_leaf: float = 0.0,
+        min_impurity_decrease: float = 0.0,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
-    ):
+    ) -> None:
         BaseClassifier.__init__(self, verbose=verbose, random_state=random_state)
         BaseDecisionTree.__init__(
             self,
@@ -149,12 +142,12 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
         self.classes_ = None
         self.n_classes_ = None
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
         class_idx = np.argmax(proba, axis=1)
         return self.classes_[class_idx]
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -162,7 +155,7 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
         proba = np.array([self.tree_.value[node_id] for node_id in x_node_id])
         return proba
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         """
         Returns log-probabilities of shape (n_samples, n_classes)
         """
@@ -173,7 +166,7 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
 

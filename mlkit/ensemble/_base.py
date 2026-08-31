@@ -1,6 +1,7 @@
 import warnings
 
 import numpy as np
+from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, BaseRegressor
@@ -9,18 +10,13 @@ from mlkit.tree._grower import HistTreeGrower
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import Binarizer
 from mlkit.utils._typing import (
-    Features,
+    Float1D,
+    Float2D,
+    Int1D,
     Int2D,
     Int3D,
     Literal,
-    NonNegativeFloat,
-    PositiveFloat,
-    PositiveInt,
-    Probs2D,
     RandomStateType,
-    Samples1D,
-    TargetLabels,
-    TargetValues,
     VerboseLevel,
     VerboseType,
 )
@@ -68,22 +64,22 @@ class BaseGradientBoosting:
         loss: Literal[
             "squared_error", "absolute_error", "huber", "log_loss", "exponential"
         ],
-        learning_rate: PositiveFloat,
-        n_estimators: PositiveInt,
-        subsample: PositiveFloat,
-        min_samples_split: PositiveInt | PositiveFloat,
-        min_samples_leaf: PositiveInt | PositiveFloat,
-        min_weight_fraction_leaf: NonNegativeFloat,
-        max_depth: PositiveInt | None,
-        min_impurity_decrease: NonNegativeFloat,
+        learning_rate: float,
+        n_estimators: int,
+        subsample: float,
+        min_samples_split: int | float,
+        min_samples_leaf: int | float,
+        min_weight_fraction_leaf: float,
+        max_depth: int | None,
+        min_impurity_decrease: float,
         init: BaseRegressor | BaseClassifier | Literal["zero"] | None,
-        max_features: Literal["sqrt", "log2"] | PositiveInt | PositiveFloat | None,
-        alpha: PositiveFloat,
+        max_features: Literal["sqrt", "log2"] | int | float | None,
+        alpha: float,
         warm_start: bool,
-        validation_fraction: PositiveFloat,
-        n_iter_no_change: PositiveInt | None,
-        tol: NonNegativeFloat,
-    ):
+        validation_fraction: float,
+        n_iter_no_change: int | None,
+        tol: float,
+    ) -> None:
         self._is_classification = None
         # internal
         self._validation_score_ = None
@@ -120,7 +116,7 @@ class BaseGradientBoosting:
         self.n_iter_no_change = n_iter_no_change
         self.tol = tol
 
-    def apply(self, x: Features) -> Int2D | Int3D:
+    def apply(self, x: ArrayLike) -> Int2D | Int3D:
         """
         Return the index of the leaf that each sample is predicted as.
         Applies to the ensemble of trees.
@@ -148,9 +144,9 @@ class BaseGradientBoosting:
 
     def _fit(
         self,
-        x: Features,
-        y: TargetLabels | TargetValues,
-        sample_weight: Samples1D | None,
+        x: Float2D,
+        y: Int1D | Float1D,
+        sample_weight: Float1D | None,
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -172,7 +168,7 @@ class BaseGradientBoosting:
             scope_logger.info("Model training completed successfully.")
 
     def _fit_ensemble(
-        self, x: Features, y: TargetLabels | TargetValues, sample_weight: Samples1D
+        self, x: Float2D, y: Int1D | Float1D, sample_weight: Float1D
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
@@ -424,11 +420,11 @@ class BaseGradientBoosting:
 
     def _get_init_prediction(
         self,
-        x: Features,
-        y: TargetValues | TargetLabels | None = None,
-        sample_weight: Samples1D | None = None,
+        x: Float2D,
+        y: Float1D | Int1D | None = None,
+        sample_weight: Float1D | None = None,
         fit: bool = True,
-    ) -> TargetValues | Probs2D:
+    ) -> Float1D | Float2D:
         if fit:
             self.init_.fit(x, y, sample_weight)
 
@@ -474,21 +470,21 @@ class BaseHistGradientBoosting:
     def __init__(
         self,
         loss: Literal["squared_error", "absolute_error", "gamma", "poisson"],
-        learning_rate: PositiveFloat,
-        max_iter: PositiveInt,
-        max_depth: PositiveInt | None,
-        min_samples_leaf: PositiveInt | PositiveFloat,
-        l2_regularization: NonNegativeFloat,
-        max_features: PositiveFloat,
-        max_bins: PositiveInt,
+        learning_rate: float,
+        max_iter: int,
+        max_depth: int | None,
+        min_samples_leaf: int | float,
+        l2_regularization: float,
+        max_features: float,
+        max_bins: int,
         warm_start: bool,
         early_stopping: Literal["auto"] | bool,
-        validation_fraction: PositiveInt | PositiveFloat | None,
-        n_iter_no_change: PositiveInt,
-        tol: NonNegativeFloat,
+        validation_fraction: int | float | None,
+        n_iter_no_change: int,
+        tol: float,
         random_state: RandomStateType,
         verbose: VerboseType,
-    ):
+    ) -> None:
         self._is_classification = None
         # internal
         self.loss_ = None
@@ -523,14 +519,14 @@ class BaseHistGradientBoosting:
 
     def fit_predict(
         self,
-        x: Features,
-        y: TargetValues,
-        sample_weight: Samples1D | None = None,
+        x: ArrayLike,
+        y: ArrayLike,
+        sample_weight: ArrayLike | None = None,
         *,
-        x_val: Features | None = None,
-        y_val: TargetValues | None = None,
-        sample_weight_val: Samples1D | None = None,
-    ) -> TargetValues:
+        x_val: ArrayLike | None = None,
+        y_val: ArrayLike | None = None,
+        sample_weight_val: ArrayLike | None = None,
+    ) -> Float1D:
         self.fit(
             x,
             y,
@@ -543,13 +539,13 @@ class BaseHistGradientBoosting:
 
     def _fit(
         self,
-        x: Features,
-        y: TargetValues,
-        sample_weight: Samples1D | None,
+        x: Float2D,
+        y: Float1D,
+        sample_weight: Float1D | None,
         *,
-        x_val: Features | None,
-        y_val: TargetValues | None,
-        sample_weight_val: Samples1D | None,
+        x_val: Float2D | None,
+        y_val: Float1D | None,
+        sample_weight_val: Float1D | None,
     ) -> None:
         reset = True
         if self.warm_start and self.estimators_ is None:
@@ -607,12 +603,12 @@ class BaseHistGradientBoosting:
 
     def _fit_ensemble(
         self,
-        x: Features,
-        y: TargetValues,
-        sample_weight: Samples1D,
-        x_val: Features | None,
-        y_val: TargetValues | None,
-        sample_weight_val: Samples1D | None,
+        x: Float2D,
+        y: Float1D,
+        sample_weight: Float1D,
+        x_val: Float2D | None,
+        y_val: Float1D | None,
+        sample_weight_val: Float1D | None,
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             is_classification = getattr(self, "_estimator_type", None)
@@ -843,20 +839,18 @@ class BaseHistGradientBoosting:
             self.validation_score_ = np.array(self.validation_score_)
             self.is_categorical_ = None
 
-    def _estimator_predict(
-        self, estimator: HistTreeGrower, x_binned: Int2D
-    ) -> TargetValues:
+    def _estimator_predict(self, estimator: HistTreeGrower, x_binned: Int2D) -> Float1D:
         """Weak estimator prediction interface."""
         x_node_id, _ = estimator.traverse(x_binned)
         return estimator.value[x_node_id]
 
     def _get_init_prediction(
         self,
-        x: Features,
-        y: TargetValues | TargetLabels | None = None,
-        sample_weight: Samples1D | None = None,
+        x: Float2D,
+        y: Float1D | Int1D | None = None,
+        sample_weight: Float1D | None = None,
         fit: bool = True,
-    ) -> TargetValues | Probs2D:
+    ) -> Float1D | Float2D:
         if fit:
             self.init_.fit(x, y, sample_weight)
 

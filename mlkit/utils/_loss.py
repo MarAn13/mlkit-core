@@ -6,13 +6,8 @@ from ._ops import EPS, expit, logit, safe_divide, softmax
 from ._typing import (
     Float1D,
     Float2D,
-    Gradient1D,
-    Gradient2D,
+    Int1D,
     Int2D,
-    NonNegativeFloat,
-    PositiveInt,
-    Probs2D,
-    Samples1D,
 )
 from ._validation import Interval
 
@@ -24,7 +19,7 @@ class BaseLink(ABC):
     interval_y_pred = Interval(float, -np.inf, np.inf, "neither")
 
     @abstractmethod
-    def link(self, y_pred: Samples1D) -> Samples1D:
+    def link(self, y_pred: Float1D) -> Float1D:
         """Compute the link function g(y_pred).
 
         The link function maps (predicted) target values to raw predictions,
@@ -33,7 +28,7 @@ class BaseLink(ABC):
         ...
 
     @abstractmethod
-    def inverse(self, raw_prediction: Samples1D) -> Samples1D:
+    def inverse(self, raw_prediction: Float1D) -> Float1D:
         """Compute the inverse link function h(raw_prediction).
 
         The inverse link function maps raw predictions to predicted target
@@ -45,7 +40,7 @@ class BaseLink(ABC):
 class IdentityLink(BaseLink):
     """The identity link function g(x)=x."""
 
-    def link(self, y_pred: Samples1D) -> Samples1D:
+    def link(self, y_pred: Float1D) -> Float1D:
         return y_pred
 
     inverse = link
@@ -56,10 +51,10 @@ class LogLink(BaseLink):
 
     interval_y_pred = Interval(float, 0.0, np.inf, "neither")
 
-    def link(self, y_pred: Samples1D) -> Samples1D:
+    def link(self, y_pred: Float1D) -> Float1D:
         return np.log(y_pred)
 
-    def inverse(self, raw_prediction: Samples1D) -> Samples1D:
+    def inverse(self, raw_prediction: Float1D) -> Float1D:
         return np.exp(raw_prediction)
 
 
@@ -68,10 +63,10 @@ class LogitLink(BaseLink):
 
     interval_y_pred = Interval(float, 0.0, 1.0, "neither")
 
-    def link(self, y_pred: Samples1D) -> Samples1D:
+    def link(self, y_pred: Float1D) -> Float1D:
         return logit(y_pred)
 
-    def inverse(self, raw_prediction: Samples1D) -> Samples1D:
+    def inverse(self, raw_prediction: Float1D) -> Float1D:
         return expit(raw_prediction)
 
 
@@ -80,10 +75,10 @@ class HalfLogitLink(BaseLink):
 
     interval_y_pred = Interval(float, 0.0, 1.0, "both")
 
-    def link(self, y_pred: Samples1D) -> Samples1D:
+    def link(self, y_pred: Float1D) -> Float1D:
         return 0.5 * logit(y_pred)
 
-    def inverse(self, raw_prediction: Samples1D) -> Samples1D:
+    def inverse(self, raw_prediction: Float1D) -> Float1D:
         return expit(2 * raw_prediction)
 
 
@@ -93,13 +88,13 @@ class MultinomialLogit(BaseLink):
     is_multiclass = True
     interval_y_pred = Interval(float, 0.0, 1.0, "neither")
 
-    def link(self, y_pred: Probs2D) -> Float2D:
+    def link(self, y_pred: Float2D) -> Float2D:
         y_pred_clip = np.clip(y_pred, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
         # geometric mean using exp(mean(log(.))) trick
         log_gm = np.mean(np.log(y_pred_clip), axis=-1, keepdims=True)
         return np.log(y_pred_clip) - log_gm
 
-    def inverse(self, raw_prediction: Float2D) -> Probs2D:
+    def inverse(self, raw_prediction: Float2D) -> Float2D:
         return softmax(raw_prediction)
 
 
@@ -123,16 +118,16 @@ class BaseLoss(ABC):
     differentiable = True
     is_multiclass = False
 
-    def __init__(self, link: BaseLink, n_classes: PositiveInt | None = None) -> None:
+    def __init__(self, link: BaseLink, n_classes: int | None = None) -> None:
         self.link = link
         self.n_classes = n_classes
 
     def loss(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D | Int2D,
-        loss_out: Samples1D | None = None,
-    ) -> Samples1D:
+        y_true: Int1D,
+        raw_prediction: Int1D | Int2D,
+        loss_out: Float1D | None = None,
+    ) -> Float1D:
         """Compute the pointwise loss value for each input.
 
         Args:
@@ -154,20 +149,20 @@ class BaseLoss(ABC):
     @abstractmethod
     def _loss(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D | Int2D,
-        loss_out: Samples1D,
-    ) -> Samples1D:
+        y_true: Int1D,
+        raw_prediction: Int1D | Int2D,
+        loss_out: Float1D,
+    ) -> Float1D:
         """Internal loss calculation that is implemented in inheritors."""
         ...
 
     def loss_gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D | Int2D,
-        loss_out: Samples1D | None = None,
-        gradient_out: Samples1D | None = None,
-    ) -> tuple[Samples1D, Gradient1D]:
+        y_true: Int1D,
+        raw_prediction: Int1D | Int2D,
+        loss_out: Float1D | None = None,
+        gradient_out: Float1D | None = None,
+    ) -> tuple[Float1D, Float1D]:
         """Compute the pointwise loss and gradient value for each input.
 
         Args:
@@ -186,10 +181,10 @@ class BaseLoss(ABC):
 
     def gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D | Int2D,
-        gradient_out: Gradient1D | Gradient2D | None = None,
-    ) -> Gradient1D:
+        y_true: Int1D,
+        raw_prediction: Int1D | Int2D,
+        gradient_out: Float1D | Float1D | None = None,
+    ) -> Float1D:
         """Compute the pointwise gradient value for each input.
 
         Args:
@@ -220,20 +215,20 @@ class BaseLoss(ABC):
     @abstractmethod
     def _gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D | Int2D,
-        gradient_out: Gradient1D | Gradient2D,
-    ) -> Gradient1D:
+        y_true: Int1D,
+        raw_prediction: Int1D | Int2D,
+        gradient_out: Float1D | Float2D,
+    ) -> Float1D:
         """Internal gradient calculation that is implemented in inheritors."""
         ...
 
     def gradient_hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D | Int2D,
-        gradient_out: Samples1D | None = None,
-        hessian_out: Samples1D | None = None,
-    ) -> tuple[Gradient1D, Float1D]:
+        y_true: Int1D,
+        raw_prediction: Int1D | Int2D,
+        gradient_out: Float1D | None = None,
+        hessian_out: Float1D | None = None,
+    ) -> tuple[Float1D, Float1D]:
         """Compute the pointwise gradient and hessian values for each input.
 
         Args:
@@ -252,8 +247,8 @@ class BaseLoss(ABC):
 
     def hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D | Int2D,
+        y_true: Int1D,
+        raw_prediction: Int1D | Int2D,
         hessian_out: Float1D | Float2D | None = None,
     ) -> Float1D:
         """Compute the pointwise gradient value for each input.
@@ -286,8 +281,8 @@ class BaseLoss(ABC):
     @abstractmethod
     def _hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D | Int2D,
+        y_true: Int1D,
+        raw_prediction: Int1D | Int2D,
         hessian_out: Float1D | Float2D,
     ) -> Float1D:
         """Internal hessian calculation that is implemented in inheritors."""
@@ -295,9 +290,9 @@ class BaseLoss(ABC):
 
     def __call__(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D | Int2D,
-        sample_weight: Samples1D | None = None,
+        y_true: Int1D,
+        raw_prediction: Int1D | Int2D,
+        sample_weight: Float1D | None = None,
     ) -> float:
         """Compute the weighted average loss.
 
@@ -336,29 +331,29 @@ class HalfSquaredError(BaseLoss):
 
     def _loss(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        loss_out: Samples1D,
-    ) -> Samples1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        loss_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         loss_out[:] = 0.5 * (y_true - y_pred) ** 2
         return loss_out
 
     def _gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        gradient_out: Samples1D,
-    ) -> Gradient1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        gradient_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         gradient_out[:] = y_pred - y_true
         return gradient_out
 
     def _hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        hessian_out: Samples1D,
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        hessian_out: Float1D,
     ) -> Float1D:
         hessian_out.fill(1.0)
         return hessian_out
@@ -388,29 +383,29 @@ class AbsoluteError(BaseLoss):
 
     def _loss(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        loss_out: Samples1D,
-    ) -> Samples1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        loss_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         loss_out[:] = np.abs(y_true - y_pred)
         return loss_out
 
     def _gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        gradient_out: Samples1D,
-    ) -> Gradient1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        gradient_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         gradient_out[:] = -np.sign(y_true - y_pred)
         return gradient_out
 
     def _hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        hessian_out: Samples1D,
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        hessian_out: Float1D,
     ) -> Float1D:
         # hessian is 0, but some optimization routines need a hessian > 0, so we assign 1
         hessian_out.fill(1.0)
@@ -440,16 +435,16 @@ class HuberLoss(BaseLoss):
 
     differentiable = False
 
-    def __init__(self, quantile: NonNegativeFloat = 0.9) -> None:
+    def __init__(self, quantile: float = 0.9) -> None:
         super().__init__(link=IdentityLink())
         self.quantile = quantile
 
     def _loss(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        loss_out: Samples1D,
-    ) -> Samples1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        loss_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         abserr, delta, mask_mse, mask_mae = self._get_params(y_true, y_pred)
 
@@ -459,10 +454,10 @@ class HuberLoss(BaseLoss):
 
     def _gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        gradient_out: Samples1D,
-    ) -> Gradient1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        gradient_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         _, delta, mask_mse, mask_mae = self._get_params(y_true, y_pred)
 
@@ -472,9 +467,9 @@ class HuberLoss(BaseLoss):
 
     def _hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        hessian_out: Samples1D,
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        hessian_out: Float1D,
     ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         _, _, mask_mse, mask_mae = self._get_params(y_true, y_pred)
@@ -484,12 +479,12 @@ class HuberLoss(BaseLoss):
         hessian_out[mask_mae] = 1.0
         return hessian_out
 
-    def _get_delta(self, abserr: Samples1D) -> float:
+    def _get_delta(self, abserr: Float1D) -> float:
         return np.quantile(abserr, self.quantile)
 
     def _get_params(
-        self, y_true: Samples1D, y_pred: Samples1D
-    ) -> tuple[Samples1D, float, Samples1D, Samples1D]:
+        self, y_true: Float1D, y_pred: Float1D
+    ) -> tuple[Float1D, float, Float1D, Float1D]:
         abserr = np.abs(y_true - y_pred)
         delta = self._get_delta(abserr)
         mask_mse = abserr <= delta
@@ -516,10 +511,10 @@ class HalfGammaLoss(BaseLoss):
 
     def _loss(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        loss_out: Samples1D,
-    ) -> Samples1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        loss_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         loss_out[:] = (
             np.log(y_pred) - np.log(y_true) + safe_divide(y_true, y_pred) - 1.0
@@ -528,19 +523,19 @@ class HalfGammaLoss(BaseLoss):
 
     def _gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        gradient_out: Samples1D,
-    ) -> Gradient1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        gradient_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         gradient_out[:] = 1.0 - safe_divide(y_true, y_pred)
         return gradient_out
 
     def _hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        hessian_out: Samples1D,
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        hessian_out: Float1D,
     ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         hessian_out[:] = safe_divide(y_true, y_pred)
@@ -567,10 +562,10 @@ class HalfPoissonLoss(BaseLoss):
 
     def _loss(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        loss_out: Samples1D,
-    ) -> Samples1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        loss_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         loss_out[:] = (
             np.where(y_true > 0, y_true * np.log(safe_divide(y_true, y_pred)), 0.0)
@@ -581,19 +576,19 @@ class HalfPoissonLoss(BaseLoss):
 
     def _gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        gradient_out: Samples1D,
-    ) -> Gradient1D:
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        gradient_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         gradient_out[:] = -y_true + y_pred
         return gradient_out
 
     def _hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        hessian_out: Samples1D,
+        y_true: Float1D,
+        raw_prediction: Float1D,
+        hessian_out: Float1D,
     ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         hessian_out[:] = y_pred
@@ -619,7 +614,7 @@ class BCELoss(BaseLoss):
     def __init__(self) -> None:
         super().__init__(link=LogitLink(), n_classes=2)
 
-    def predict_proba(self, raw_prediction: Samples1D | Float2D) -> Probs2D:
+    def predict_proba(self, raw_prediction: Float1D | Float2D) -> Float2D:
         """Compute class probabilities from raw predictions.
 
         Args:
@@ -636,11 +631,11 @@ class BCELoss(BaseLoss):
 
     def gradient_proba(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
+        y_true: Int1D,
+        raw_prediction: Int1D,
         gradient_out: Float1D | None = None,
         proba_out: Float2D | None = None,
-    ) -> tuple[Gradient1D, Probs2D]:
+    ) -> tuple[Float1D, Float2D]:
         """Compute gradient and class probabilities fow raw_prediction.
 
         Args:
@@ -661,10 +656,10 @@ class BCELoss(BaseLoss):
 
     def _loss(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        loss_out: Samples1D,
-    ) -> Samples1D:
+        y_true: Int1D,
+        raw_prediction: Int1D,
+        loss_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         y_pred_clip = np.clip(y_pred, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
         loss_out[:] = -(
@@ -674,19 +669,19 @@ class BCELoss(BaseLoss):
 
     def _gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        gradient_out: Samples1D,
-    ) -> Gradient1D:
+        y_true: Int1D,
+        raw_prediction: Int1D,
+        gradient_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         gradient_out[:] = y_pred - y_true
         return gradient_out
 
     def _hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        hessian_out: Samples1D,
+        y_true: Int1D,
+        raw_prediction: Int1D,
+        hessian_out: Float1D,
     ):
         y_pred = self.link.inverse(raw_prediction)
         hessian_out[:] = y_pred * (1.0 - y_pred) + EPS.REG
@@ -709,10 +704,10 @@ class CrossEntropyLoss(BaseLoss):
 
     is_multiclass = True
 
-    def __init__(self, n_classes: PositiveInt) -> None:
+    def __init__(self, n_classes: int) -> None:
         super().__init__(link=MultinomialLogit(), n_classes=n_classes)
 
-    def predict_proba(self, raw_prediction: Float2D) -> Probs2D:
+    def predict_proba(self, raw_prediction: Float2D) -> Float2D:
         """Predict probabilities.
 
         Args:
@@ -725,11 +720,11 @@ class CrossEntropyLoss(BaseLoss):
 
     def gradient_proba(
         self,
-        y_true: Samples1D,
+        y_true: Int1D,
         raw_prediction: Float2D,
-        gradient_out: Gradient2D | None = None,
-        proba_out: Probs2D | None = None,
-    ) -> tuple[Gradient2D, Probs2D]:
+        gradient_out: Float2D | None = None,
+        proba_out: Float2D | None = None,
+    ) -> tuple[Float2D, Float2D]:
         """Compute gradient and class probabilities fow raw_prediction.
 
         Args:
@@ -750,10 +745,10 @@ class CrossEntropyLoss(BaseLoss):
 
     def _loss(
         self,
-        y_true: Samples1D,
+        y_true: Int1D,
         raw_prediction: Float2D,
-        loss_out: Samples1D,
-    ) -> Samples1D:
+        loss_out: Float1D,
+    ) -> Float1D:
         y_pred = self.link.inverse(raw_prediction)
         y_pred_clip = np.clip(y_pred, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
         y_true_proba = y_pred_clip[np.arange(len(y_true)), y_true]
@@ -762,10 +757,10 @@ class CrossEntropyLoss(BaseLoss):
 
     def _gradient(
         self,
-        y_true: Samples1D,
+        y_true: Int1D,
         raw_prediction: Float2D,
-        gradient_out: Gradient2D,
-    ) -> Gradient2D:
+        gradient_out: Float2D,
+    ) -> Float2D:
         y_pred = self.link.inverse(raw_prediction)
         gradient_out[:] = y_pred
         gradient_out[np.arange(len(y_true)), y_true] -= 1.0
@@ -773,7 +768,7 @@ class CrossEntropyLoss(BaseLoss):
 
     def _hessian(
         self,
-        y_true: Samples1D,
+        y_true: Int1D,
         raw_prediction: Float2D,
         hessian_out: Float2D,
     ) -> Float2D:
@@ -801,7 +796,7 @@ class ExponentialLoss(BaseLoss):
     def __init__(self) -> None:
         super().__init__(link=HalfLogitLink(), n_classes=2)
 
-    def predict_proba(self, raw_prediction: Samples1D | Float2D) -> Probs2D:
+    def predict_proba(self, raw_prediction: Float1D | Float2D) -> Float2D:
         """Compute class probabilities from raw predictions.
 
         Args:
@@ -818,11 +813,11 @@ class ExponentialLoss(BaseLoss):
 
     def gradient_proba(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
+        y_true: Int1D,
+        raw_prediction: Float1D,
         gradient_out: Float1D | None = None,
         proba_out: Float2D | None = None,
-    ) -> tuple[Gradient1D, Probs2D]:
+    ) -> tuple[Float1D, Float2D]:
         """Compute gradient and class probabilities fow raw_prediction.
 
         Args:
@@ -843,10 +838,10 @@ class ExponentialLoss(BaseLoss):
 
     def _loss(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        loss_out: Samples1D,
-    ) -> Samples1D:
+        y_true: Int1D,
+        raw_prediction: Float1D,
+        loss_out: Float1D,
+    ) -> Float1D:
         """loss(x_i) = y_true_i * exp(-raw_prediction_i) + (1.0 - y_true_i) * exp(raw_prediction_i)"""
         raw_pred_clip = np.clip(raw_prediction, EPS.EXP_MIN, EPS.EXP_MAX)
         loss_out[:] = y_true * np.exp(-raw_pred_clip) + (1.0 - y_true) * np.exp(
@@ -856,10 +851,10 @@ class ExponentialLoss(BaseLoss):
 
     def _gradient(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        gradient_out: Samples1D,
-    ) -> Gradient1D:
+        y_true: Int1D,
+        raw_prediction: Float1D,
+        gradient_out: Float1D,
+    ) -> Float1D:
         raw_pred_clip = np.clip(raw_prediction, EPS.EXP_MIN, EPS.EXP_MAX)
         gradient_out[:] = -y_true * np.exp(-raw_pred_clip) + (1.0 - y_true) * np.exp(
             raw_pred_clip
@@ -868,10 +863,10 @@ class ExponentialLoss(BaseLoss):
 
     def _hessian(
         self,
-        y_true: Samples1D,
-        raw_prediction: Samples1D,
-        hessian_out: Samples1D,
-    ):
+        y_true: Int1D,
+        raw_prediction: Float1D,
+        hessian_out: Float1D,
+    ) -> Float1D:
         raw_pred_clip = np.clip(raw_prediction, EPS.EXP_MIN, EPS.EXP_MAX)
         hessian_out[:] = y_true * np.exp(-raw_pred_clip) + (1.0 - y_true) * np.exp(
             raw_pred_clip

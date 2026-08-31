@@ -13,21 +13,14 @@ from sklearn.base import BaseEstimator, TransformerMixin
 from transformers import AutoTokenizer
 
 from .utils._ops import safe_divide
-from .utils._typing import (
-    Features,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveInt,
-    TargetLabels,
-    TargetValues,
-)
+from .utils._typing import Float1D, Float2D, Int1D
 
 logger = logging.getLogger(__name__)
 
 
 def norm_data(
-    data: Features | TargetLabels | TargetValues, method="min-max"
-) -> Features | TargetLabels | TargetValues:
+    data: Float2D | Int1D | Float1D, method="min-max"
+) -> Float2D | Int1D | Float1D:
     match method:
         case "min-max":
             min_val = data.min(axis=0)
@@ -41,7 +34,7 @@ def norm_data(
     return data
 
 
-def circle_fn(r: NonNegativeFloat, means: list[float], n_points: NonNegativeInt):
+def circle_fn(r: float, means: list[float], n_points: int):
     # get circle
     angles = np.linspace(0, 2 * np.pi, n_points)
     x_1 = means[0] + r * np.cos(angles)
@@ -56,13 +49,13 @@ def circle_fn(r: NonNegativeFloat, means: list[float], n_points: NonNegativeInt)
 
 def gen_data(
     problem: Literal["regression", "classification", "clustering", "projection"],
-    n_samples: PositiveInt = 100,
-    n_classes: PositiveInt = 2,
-    sample_weights: np.ndarray[tuple[int], np.dtype[np.floating[Any]]] | None = None,
+    n_samples: int = 100,
+    n_classes: int = 2,
+    sample_weights: Float1D | None = None,
     norm: bool = True,
     linear: bool = True,
-    random_state: NonNegativeInt | None = None,
-):
+    random_state: int | None = None,
+) -> tuple[Float1D | Float2D, Float1D | Int1D]:
     """
     Generates a dataset according to the specified problem type.
     If linear is 'True' then generates linearly/geometrically clean separable dataset.
@@ -338,9 +331,7 @@ class Tokenizer(BaseEstimator, TransformerMixin):
         max_len: maximum length of each sample for processing
     """
 
-    def __init__(
-        self, tokenizer_type: str = "modern", max_len: PositiveInt = 128
-    ) -> None:
+    def __init__(self, tokenizer_type: str = "modern", max_len: int = 128) -> None:
         self.tokenizer_type = tokenizer_type
         self.max_len = max_len
 
@@ -448,14 +439,14 @@ class TFIDFVectorizer(BaseEstimator, TransformerMixin):
         max_features: maximum features allowed (only 'max_features' most common are processed)
     """
 
-    def __init__(self, max_features: PositiveInt | None = None) -> None:
+    def __init__(self, max_features: int | None = None) -> None:
         self.max_features = max_features
 
         self.valid_tokens_ = None
         self.vocab_size_ = None
         self.idf_ = None
 
-    def fit(self, x: list[list[NonNegativeInt]], y: None = None) -> Self:
+    def fit(self, x: list[list[int]], y: None = None) -> Self:
         tokens_ids = x
 
         # token appearance in documents
@@ -481,7 +472,7 @@ class TFIDFVectorizer(BaseEstimator, TransformerMixin):
 
         return self
 
-    def transform(self, x: list[list[NonNegativeInt]], y: None = None) -> np.ndarray:
+    def transform(self, x: list[list[int]], y: None = None) -> np.ndarray:
         tokens_ids = x
         tfidf = np.zeros((len(tokens_ids), self.vocab_size_))
 

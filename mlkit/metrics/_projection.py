@@ -5,11 +5,8 @@ import pandas as pd
 from scipy.stats import spearmanr
 
 from mlkit.utils._typing import (
-    Features,
+    Float2D,
     MetricType,
-    NonNegativeFloat,
-    PositiveInt,
-    ProjectedFeatures,
 )
 
 from ._pairwise import pairwise_distances
@@ -18,11 +15,11 @@ logger = logging.getLogger(__name__)
 
 
 def trustworthiness(
-    x: Features,
-    x_emb: ProjectedFeatures,
-    n_neighbors: PositiveInt = 5,
+    x: Float2D,
+    x_emb: Float2D,
+    n_neighbors: int = 5,
     metric: MetricType = "euclidean",
-) -> NonNegativeFloat:
+) -> float:
     """
     Indicate to what extent the local structure is retained.
     The trustworthiness is within [0, 1].
@@ -61,11 +58,11 @@ def trustworthiness(
 
 
 def continuity(
-    x: Features,
-    x_emb: ProjectedFeatures,
-    n_neighbors: PositiveInt = 5,
+    x: Float2D,
+    x_emb: Float2D,
+    n_neighbors: int = 5,
     metric: MetricType = "euclidean",
-) -> NonNegativeFloat:
+) -> float:
     """
     Measures how well original high-dimensional neighbors are retained in the
     low-dimensional space, penalizing instances where true neighbors are separated.
@@ -108,11 +105,11 @@ def continuity(
 
 
 def stress(
-    x: Features,
-    x_emb: ProjectedFeatures,
+    x: Float2D,
+    x_emb: Float2D,
     metric: MetricType = "euclidean",
     scale: bool = True,
-) -> NonNegativeFloat:
+) -> float:
     """
     Kruskal's Stress-1 metric with optional scale normalization.
 
@@ -159,8 +156,8 @@ def stress(
 
 
 def shepard_correlation(
-    x: Features,
-    x_emb: ProjectedFeatures,
+    x: Float2D,
+    x_emb: Float2D,
     metric: MetricType = "euclidean",
 ) -> float:
     """
@@ -182,8 +179,8 @@ def shepard_correlation(
 
 
 def _get_projection_metrics(
-    x1: Features,
-    x2: ProjectedFeatures,
+    x1: Float2D,
+    x2: Float2D,
     metric: MetricType = "euclidean",
 ) -> tuple[float, float, float, float]:
     return (
@@ -195,8 +192,8 @@ def _get_projection_metrics(
 
 
 def projection_report(
-    x1: Features,
-    x2: ProjectedFeatures,
+    x1: Float2D,
+    x2: Float2D,
     metric: MetricType = "euclidean",
     return_dataframe: bool = False,
 ) -> pd.DataFrame | str:

@@ -1,16 +1,14 @@
 from typing import Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from .base import BaseClassifier
 from .utils._logging import scope_logger_level
 from .utils._typing import (
-    Features,
-    PositiveFloat,
-    Probs1D,
-    Probs2D,
-    Samples1D,
-    TargetLabels,
+    Float1D,
+    Float2D,
+    Int1D,
     VerboseLevel,
     VerboseType,
 )
@@ -39,10 +37,10 @@ class MultinomialNB(BaseClassifier):
 
     def __init__(
         self,
-        alpha: PositiveFloat = 1.0,
+        alpha: float = 1.0,
         force_alpha: bool = True,
         fit_prior: bool = True,
-        class_prior: Probs1D | None = None,
+        class_prior: Float1D | None = None,
         verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
@@ -59,13 +57,13 @@ class MultinomialNB(BaseClassifier):
         self.fit_prior = fit_prior
         self.class_prior = class_prior
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         log_joint = self._predict_joint_log_proba(x)
         class_indices = np.argmax(log_joint, axis=1)
         preds = self.classes_[class_indices]
         return preds
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         """
         Computes class probabilities of shape (n_samples, n_classes).
         Warning: NB is known to be a bad estimator,
@@ -85,7 +83,7 @@ class MultinomialNB(BaseClassifier):
         proba = joint / joint_sum[:, np.newaxis]
         return proba
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         """
         Computes class log-probabilities of shape (n_samples, n_classes).
         Warning: NB is known to be a bad estimator,
@@ -97,13 +95,13 @@ class MultinomialNB(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
-    def predict_joint_log_proba(self, x: Features) -> Probs2D:
+    def predict_joint_log_proba(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self._predict_joint_log_proba(x)
 
-    def _predict_joint_log_proba(self, x: Features) -> Probs2D:
+    def _predict_joint_log_proba(self, x: Float2D) -> Float2D:
         """
         Computes joint probability p(x,y) of shape (n_samples, n_classes).
         """
@@ -118,7 +116,7 @@ class MultinomialNB(BaseClassifier):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -135,9 +133,7 @@ class MultinomialNB(BaseClassifier):
 
             return self
 
-    def _fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
-    ) -> None:
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> None:
         if sample_weight is None:
             sample_weight = np.ones(x.shape[0], dtype=np.float64)
 

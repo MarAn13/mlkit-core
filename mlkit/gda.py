@@ -1,15 +1,15 @@
 from typing import Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from .base import BaseClassifier
 from .utils._logging import scope_logger_level
 from .utils._ops import safe_divide
 from .utils._typing import (
-    Features,
-    Probs2D,
-    Samples1D,
-    TargetLabels,
+    Float1D,
+    Float2D,
+    Int1D,
     VerboseLevel,
     VerboseType,
 )
@@ -42,12 +42,12 @@ class GDA(BaseClassifier):
         self.cov_inv_ = None
         self.is_cov_shared = is_cov_shared
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
         labels = proba.argmax(axis=1)
         return labels
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -62,7 +62,7 @@ class GDA(BaseClassifier):
         proba = safe_divide(likelihood, p_x, fill_val=1.0 / self.prior_.shape[0])
         return proba.T
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         """
         Returns log-probabilities of shape (n_samples, n_classes)
         """
@@ -79,7 +79,7 @@ class GDA(BaseClassifier):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -90,9 +90,7 @@ class GDA(BaseClassifier):
 
             return self
 
-    def _set_stats(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
-    ) -> None:
+    def _set_stats(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> None:
         if sample_weight is None:
             sample_weight = np.ones(x.shape[0], dtype=np.float64)
 
@@ -133,7 +131,7 @@ class GDA(BaseClassifier):
             # use log for stability on high-dimensional datasets
             self.log_det_[i] = np.log(valid_s).sum()
 
-    def _log_gaussian(self, x: Features):
+    def _log_gaussian(self, x: Float2D) -> Float2D:
         """
         Returns log-probabilities of shape (n_classes, n_samples)
         Logarithm is used to prevent overflow for high-dimensional datasets.

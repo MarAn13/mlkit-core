@@ -4,20 +4,19 @@ import numpy as np
 from numba import njit, prange
 
 from mlkit.utils._typing import (
-    Features,
+    Float2D,
     MetricType,
-    Samples2D,
 )
 
 logger = logging.getLogger(__name__)
 
 
 def pairwise_distances(
-    x: Features,
-    y: Features | None = None,
+    x: Float2D,
+    y: Float2D | None = None,
     metric: MetricType = "euclidean",
     **kwargs,
-) -> Samples2D:
+) -> Float2D:
     """
     Compute the distance matrix from a feature array x and optional y.
     This function takes one or two feature arrays or a distance matrix, and returns a distance matrix.

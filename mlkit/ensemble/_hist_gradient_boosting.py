@@ -1,22 +1,15 @@
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._typing import (
-    Features,
     Float1D,
     Float2D,
-    NonNegativeFloat,
-    PositiveFloat,
-    PositiveInt,
-    Probs2D,
     RandomStateType,
-    Samples1D,
-    TargetLabels,
-    TargetValues,
     VerboseLevel,
     VerboseType,
 )
@@ -65,18 +58,18 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         loss: Literal[
             "squared_error", "absolute_error", "gamma", "poisson"
         ] = "squared_error",
-        learning_rate: PositiveFloat = 0.1,
-        max_iter: PositiveInt = 100,
-        max_depth: PositiveInt | None = None,
-        min_samples_leaf: PositiveInt | PositiveFloat = 20,
-        l2_regularization: NonNegativeFloat = 0.0,
-        max_features: PositiveFloat = 1.0,
-        max_bins: PositiveInt = 255,
+        learning_rate: float = 0.1,
+        max_iter: int = 100,
+        max_depth: int | None = None,
+        min_samples_leaf: int | float = 20,
+        l2_regularization: float = 0.0,
+        max_features: float = 1.0,
+        max_bins: int = 255,
         warm_start: bool = False,
         early_stopping: Literal["auto"] | bool = "auto",
-        validation_fraction: PositiveInt | PositiveFloat | None = 0.1,
-        n_iter_no_change: PositiveInt = 10,
-        tol: NonNegativeFloat = 1e-7,
+        validation_fraction: int | float | None = 0.1,
+        n_iter_no_change: int = 10,
+        tol: float = 1e-7,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
@@ -100,10 +93,10 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
             verbose=verbose,
         )
 
-    def staged_predict(self, x: Features) -> TargetValues:
+    def staged_predict(self, x: ArrayLike) -> Float1D:
         raise NotImplementedError()
 
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Float1D:
         preds = self.init_.predict(x)
         # ensure np.log for gamma/poisson losses
         preds = self.loss_.link.link(preds)
@@ -121,13 +114,13 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
     @_validate_params
     def fit(
         self,
-        x: Features,
-        y: TargetValues,
-        sample_weight: Samples1D | None = None,
+        x: ArrayLike,
+        y: ArrayLike,
+        sample_weight: ArrayLike | None = None,
         *,
-        x_val: Features | None = None,
-        y_val: TargetValues | None = None,
-        sample_weight_val: Samples1D | None = None,
+        x_val: ArrayLike | None = None,
+        y_val: ArrayLike | None = None,
+        sample_weight_val: ArrayLike | None = None,
     ) -> Self:
         self._fit(
             x,
@@ -142,13 +135,13 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
 
     def _init_validation(
         self,
-        x: Features,
-        y: TargetValues,
-        sample_weight: Samples1D,
-        x_val: Features | None = None,
-        y_val: TargetValues | None = None,
-        sample_weight_val: Samples1D | None = None,
-    ) -> tuple[Samples1D, Samples1D | None]:
+        x: Float2D,
+        y: Float1D,
+        sample_weight: Float1D,
+        x_val: Float2D | None = None,
+        y_val: Float1D | None = None,
+        sample_weight_val: Float1D | None = None,
+    ) -> tuple[Float1D, Float1D | None]:
         """Estimator dependent method to initialize parameters in the base class."""
         self.loss_ = _LOSSES[self.loss]()
         match self.loss:
@@ -201,18 +194,18 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
     def __init__(
         self,
         loss: Literal["log_loss"] = "log_loss",
-        learning_rate: PositiveFloat = 0.1,
-        max_iter: PositiveInt = 100,
-        max_depth: PositiveInt | None = None,
-        min_samples_leaf: PositiveInt | PositiveFloat = 20,
-        l2_regularization: NonNegativeFloat = 0.0,
-        max_features: PositiveFloat = 1.0,
-        max_bins: PositiveInt = 255,
+        learning_rate: float = 0.1,
+        max_iter: int = 100,
+        max_depth: int | None = None,
+        min_samples_leaf: int | float = 20,
+        l2_regularization: float = 0.0,
+        max_features: float = 1.0,
+        max_bins: int = 255,
         warm_start: bool = False,
         early_stopping: Literal["auto"] | bool = "auto",
-        validation_fraction: PositiveInt | PositiveFloat | None = 0.1,
-        n_iter_no_change: PositiveInt = 10,
-        tol: NonNegativeFloat = 1e-7,
+        validation_fraction: int | float | None = 0.1,
+        n_iter_no_change: int = 10,
+        tol: float = 1e-7,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
         class_weight: dict | Literal["balanced"] | None = None,
@@ -244,22 +237,22 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
         # ui
         self.class_weight = class_weight
 
-    def staged_decision_function(self, x: Features) -> TargetValues:
+    def staged_decision_function(self, x: ArrayLike) -> Float1D:
         raise NotImplementedError()
 
-    def staged_predict(self, x: Features) -> TargetValues:
+    def staged_predict(self, x: ArrayLike) -> Float1D:
         raise NotImplementedError()
 
-    def staged_predict_proba(self, x: Features) -> TargetValues:
+    def staged_predict_proba(self, x: ArrayLike) -> Float1D:
         raise NotImplementedError()
 
-    def decision_function(self, x: Features) -> TargetValues:
+    def decision_function(self, x: ArrayLike) -> Float1D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x, reset=False)
 
         return self._decision_function(x)
 
-    def _decision_function(self, x: Features) -> Float1D | Float2D:
+    def _decision_function(self, x: Float2D) -> Float1D | Float2D:
         proba = self.init_.predict_proba(x)
 
         # take positive class for binary case
@@ -282,12 +275,12 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
 
         return logits
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Float1D:
         proba = self._predict_proba(x)
         class_indices = proba.argmax(axis=-1)
         return self.classes_[class_indices]
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         logits = self.decision_function(x)
         proba = self.loss_.link.inverse(logits)
 
@@ -297,19 +290,19 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
 
         return proba
 
-    def _predict_log_proba(self, x: Features) -> TargetValues:
+    def _predict_log_proba(self, x: Float2D) -> Float1D:
         raise NotImplementedError()
 
     @_validate_params
     def fit(
         self,
-        x: Features,
-        y: TargetValues,
-        sample_weight: Samples1D | None = None,
+        x: ArrayLike,
+        y: ArrayLike,
+        sample_weight: ArrayLike | None = None,
         *,
-        x_val: Features | None = None,
-        y_val: TargetValues | None = None,
-        sample_weight_val: Samples1D | None = None,
+        x_val: ArrayLike | None = None,
+        y_val: ArrayLike | None = None,
+        sample_weight_val: ArrayLike | None = None,
     ) -> Self:
         self._fit(
             x,
@@ -324,13 +317,13 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
 
     def _init_validation(
         self,
-        x: Features,
-        y: TargetValues,
-        sample_weight: Samples1D,
-        x_val: Features | None = None,
-        y_val: TargetValues | None = None,
-        sample_weight_val: Samples1D | None = None,
-    ) -> tuple[Samples1D, Samples1D | None]:
+        x: Float2D,
+        y: Float1D,
+        sample_weight: Float1D,
+        x_val: Float2D | None = None,
+        y_val: Float1D | None = None,
+        sample_weight_val: Float1D | None = None,
+    ) -> tuple[Float1D, Float1D | None]:
         """Estimator dependent method to initialize parameters in the base class."""
         self.classes_ = np.unique(y)
         self.n_classes_ = self.classes_.size

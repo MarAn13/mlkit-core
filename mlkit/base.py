@@ -3,7 +3,7 @@ from typing import Self
 
 import joblib
 import numpy as np
-import numpy.typing as npt
+from numpy.typing import ArrayLike
 
 from .metrics import (
     accuracy,
@@ -13,14 +13,10 @@ from .metrics import (
 )
 from .utils._logging import scope_logger_level
 from .utils._typing import (
-    ClusterLabels,
-    Features,
-    Probs2D,
-    ProjectedFeatures,
+    Float1D,
+    Float2D,
+    Int1D,
     RandomStateType,
-    Samples1D,
-    TargetLabels,
-    TargetValues,
     VerboseLevel,
     VerboseType,
 )
@@ -40,19 +36,19 @@ class BaseModel(ABC):
     def __init__(
         self,
         verbose: VerboseType,
-        random_state: RandomStateType = None,
+        random_state: RandomStateType,
     ) -> None:
         self.verbose = VerboseLevel(verbose)
         self._rng = np.random.default_rng(random_state)
         self.is_fitted_ = False
 
-    def score(self, x: Features, y: TargetLabels | TargetValues) -> float:
+    def score(self, x: ArrayLike, y: ArrayLike) -> float:
         self._check_is_fitted()
         x, y, _ = self._validate_data(x, y)
         return self._score(x, y)
 
     @abstractmethod
-    def _score(self, x: Features, y: TargetLabels | TargetValues) -> float:
+    def _score(self, x: Float2D, y: Int1D | Float1D) -> float:
         pass
 
     def _check_is_fitted(self) -> None:
@@ -95,11 +91,11 @@ class BaseModel(ABC):
 
     def _validate_data(
         self,
-        x: npt.ArrayLike,
-        y: npt.ArrayLike | None = None,
-        sample_weight: npt.ArrayLike | None = None,
+        x: ArrayLike,
+        y: ArrayLike | None = None,
+        sample_weight: ArrayLike | None = None,
         reset: bool = False,
-    ) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
+    ) -> tuple[Float2D, Int1D | Float1D | None, Float1D | None]:
         """Validate input data.
 
         Args:
@@ -162,47 +158,47 @@ class BaseClassifier(BaseModel):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         self._fit(x, y, sample_weight)
         return self
 
     def fit_predict(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
-    ) -> TargetLabels:
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+    ) -> Int1D:
         self.fit(x, y, sample_weight)
         return self._predict(x)
 
-    def predict(self, x: Features) -> TargetLabels:
+    def predict(self, x: ArrayLike) -> Int1D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
         return self._predict(x)
 
     @abstractmethod
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         pass
 
-    def predict_proba(self, x: Features) -> Probs2D:
+    def predict_proba(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
         return self._predict_proba(x)
 
     @abstractmethod
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         pass
 
-    def predict_log_proba(self, x: Features) -> Probs2D:
+    def predict_log_proba(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
         return self._predict_log_proba(x)
 
     @abstractmethod
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         pass
 
     def _score(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: Float2D, y: Int1D, sample_weight: Float1D | None = None
     ) -> float:
         """
         Compute accuracy.
@@ -227,29 +223,29 @@ class BaseRegressor(BaseModel):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         self._fit(x, y, sample_weight)
         return self
 
     def fit_predict(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
-    ) -> TargetValues:
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+    ) -> Float1D:
         self.fit(x, y, sample_weight)
         return self._predict(x)
 
-    def predict(self, x: Features) -> TargetValues:
+    def predict(self, x: ArrayLike) -> Float1D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
         return self._predict(x)
 
     @abstractmethod
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Float1D:
         pass
 
     def _score(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: Float2D, y: Float1D, sample_weight: Float1D | None = None
     ) -> float:
         """
         Compute the coefficient of determination (R2).
@@ -275,25 +271,25 @@ class BaseClusterer(BaseModel):
     @_validate_params
     def fit(
         self,
-        x: Features,
+        x: ArrayLike,
         y: None = None,
-        sample_weight: Samples1D | None = None,
+        sample_weight: ArrayLike | None = None,
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         self._fit(x, y, sample_weight)
         return self
 
     def fit_predict(
-        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
-    ) -> ClusterLabels:
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
+    ) -> Int1D:
         self.fit(x, y, sample_weight)
         return self._predict(x)
 
     def _score(
         self,
-        x: Features,
-        y: ClusterLabels | None = None,
-        sample_weight: Samples1D | None = None,
+        x: Float2D,
+        y: Int1D | None = None,
+        sample_weight: Float1D | None = None,
     ) -> float:
         """
         Calculate adjusted rand index (ARI) when true cluster labels are provided.
@@ -324,30 +320,30 @@ class BaseProjection(BaseModel):
         super().__init__(verbose, random_state)
 
     @_validate_params
-    def fit(self, x: Features, y: None = None) -> Self:
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
         x, y, _ = self._validate_data(x, y, reset=True)
         self._fit(x, y)
         return self
 
-    def fit_transform(self, x: Features, y: None = None) -> ProjectedFeatures:
+    def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
         self.fit(x, y)
         return self._transform(x)
 
-    def transform(self, x: Features) -> ProjectedFeatures:
+    def transform(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
         return self._transform(x)
 
-    def _transform(self, x: Features) -> ProjectedFeatures:
+    def _transform(self, x: Float2D) -> Float2D:
         raise NotImplementedError()
 
-    def inverse_transform(self, x: ProjectedFeatures) -> Features:
+    def inverse_transform(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
         return self._inverse_transform(x)
 
-    def _inverse_transform(self, x: ProjectedFeatures) -> Features:
+    def _inverse_transform(self, x: Float2D) -> Float2D:
         raise NotImplementedError()
 
-    def _score(self, x: Features, y: None = None) -> float:
+    def _score(self, x: Float2D, y: None = None) -> float:
         raise NotImplementedError()

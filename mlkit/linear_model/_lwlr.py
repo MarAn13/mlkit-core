@@ -1,16 +1,16 @@
 from typing import Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseRegressor
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
-    NonNegativeFloat,
-    Samples1D,
-    TargetLabels,
+    Float1D,
+    Float2D,
+    Int1D,
     VerboseLevel,
     VerboseType,
 )
@@ -33,7 +33,7 @@ class LWLR(BaseRegressor):
 
     def __init__(
         self,
-        tau: NonNegativeFloat = 0.5,
+        tau: float = 0.5,
         verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
@@ -44,7 +44,7 @@ class LWLR(BaseRegressor):
         self.verbose = verbose
         self.tau = tau
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         y_pred = np.zeros((x.shape[0],))
         for i, sample in tqdm(
             enumerate(x),
@@ -65,7 +65,7 @@ class LWLR(BaseRegressor):
         return y_pred
 
     @_validate_params
-    def fit(self, x: Features, y: TargetLabels) -> Self:
+    def fit(self, x: ArrayLike, y: ArrayLike) -> Self:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             x, y, _ = self._validate_data(x, y, reset=True)
             self.x_ = x
@@ -75,7 +75,7 @@ class LWLR(BaseRegressor):
 
             return self
 
-    def _fit_normal_equations(self, weights: Samples1D) -> None:
+    def _fit_normal_equations(self, weights: Float1D) -> None:
         # add intercept term
         X = np.concat([np.ones((self.x_.shape[0], 1)), self.x_], axis=1)
         X_w = X.T * weights

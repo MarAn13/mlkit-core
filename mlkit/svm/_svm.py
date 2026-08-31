@@ -3,6 +3,7 @@ from collections.abc import Callable
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, BaseRegressor
@@ -10,16 +11,9 @@ from mlkit.calibration import CalibratedClassifier
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveFloat,
-    PositiveInt,
-    Probs2D,
-    Samples1D,
-    Samples2D,
-    TargetLabels,
-    TargetValues,
+    Float1D,
+    Float2D,
+    Int1D,
     VerboseLevel,
     VerboseType,
 )
@@ -59,15 +53,15 @@ class SVR(BaseRegressor):
     def __init__(
         self,
         kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable = "linear",
-        C: PositiveFloat = 1.0,
-        max_iter: PositiveInt = 1000,
-        tol: PositiveFloat = 1e-3,
-        epsilon: NonNegativeFloat = 0.1,
-        degree: NonNegativeInt = 3,
+        C: float = 1.0,
+        max_iter: int = 1000,
+        tol: float = 1e-3,
+        epsilon: float = 0.1,
+        degree: int = 3,
         coef0: float = 0.0,
-        gamma: Literal["scale", "auto"] | NonNegativeFloat = "scale",
+        gamma: Literal["scale", "auto"] | float = "scale",
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose)
         self.max_iter = max_iter
         self.dual_coef_ = None  # dual coefficients (non-zero Lagrange)
@@ -86,7 +80,7 @@ class SVR(BaseRegressor):
         self.coef0 = coef0
         self.gamma = gamma
 
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Float1D:
         preds = (
             self.dual_coef_ @ self._kernel_fn(self.support_vectors_, x)
             + self.intercept_
@@ -95,7 +89,7 @@ class SVR(BaseRegressor):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -129,8 +123,8 @@ class SVR(BaseRegressor):
             return self
 
     def _fit_smo(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None
-    ) -> tuple[Samples1D, float]:
+        self, x: Float2D, y: Float1D, sample_weight: Float1D | None
+    ) -> tuple[Float1D, float]:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             # init params
             n_samples = x.shape[0]
@@ -220,29 +214,29 @@ class SVR(BaseRegressor):
                     scope_logger.error(msg)
                     raise ValueError(msg)
 
-    def _kernel_linear(self, x1: Features, x2: Features) -> Samples2D:
+    def _kernel_linear(self, x1: Float2D, x2: Float2D) -> Float2D:
         return x1 @ x2.T
 
-    def _kernel_poly(self, x1: Features, x2: Features) -> Samples2D:
+    def _kernel_poly(self, x1: Float2D, x2: Float2D) -> Float2D:
         return (self._gamma * x1 @ x2.T + self.coef0) ** self.degree
 
-    def _kernel_rbf(self, x1: Features, x2: Features) -> Samples2D:
+    def _kernel_rbf(self, x1: Float2D, x2: Float2D) -> Float2D:
         rbf = np.exp(
             -self._gamma
             * np.linalg.norm(x1[:, np.newaxis, :] - x2[np.newaxis, :, :], axis=2) ** 2
         )
         return rbf
 
-    def _kernel_sigmoid(self, x1: Features, x2: Features) -> Samples2D:
+    def _kernel_sigmoid(self, x1: Float2D, x2: Float2D) -> Float2D:
         return np.tanh(self._gamma * x1 @ x2.T + self.coef0)
 
     def _get_error(
         self,
-        cached_kernel: Samples2D,
-        y: TargetLabels,
-        alphas: Samples1D,
+        cached_kernel: Float2D,
+        y: Int1D,
+        alphas: Float1D,
         intercept: float,
-    ) -> Samples1D:
+    ) -> Float1D:
         scores = alphas @ cached_kernel + intercept
         return scores - y
 
@@ -264,12 +258,12 @@ class SVR(BaseRegressor):
 
     def _select_indices_j(
         self,
-        i: NonNegativeInt,
-        alphas: Samples1D,
-        E: Samples1D,
-        C: Samples1D,
+        i: int,
+        alphas: Float1D,
+        E: Float1D,
+        C: Float1D,
         method: Literal["random", "hierarchy"] = "hierarchy",
-    ) -> list[NonNegativeInt]:
+    ) -> list[int]:
         n_samples = alphas.shape[0]
         all_indices = np.arange(n_samples)
         indices_j = []
@@ -308,12 +302,12 @@ class SVR(BaseRegressor):
 
     def _optimize_step(
         self,
-        cached_kernel: Samples2D,
+        cached_kernel: Float2D,
         alphas: tuple[float, float],
         intercept: float,
         E: tuple[float, float],
         C: tuple[float, float],
-        indices: tuple[NonNegativeInt, NonNegativeInt],
+        indices: tuple[int, int],
     ) -> list:
         status = False
         # no progress return
@@ -388,12 +382,12 @@ class SVR(BaseRegressor):
 
     def _optimize_loop(
         self,
-        i: NonNegativeInt,
-        cached_kernel: Samples2D,
-        alphas: Samples1D,
+        i: int,
+        cached_kernel: Float2D,
+        alphas: Float1D,
         intercept: float,
-        C: Samples1D,
-        E: Samples1D,
+        C: Float1D,
+        E: Float1D,
     ) -> list:
         status = False
         alpha_i, alpha_j, intercept_ = None, None, None
@@ -454,15 +448,15 @@ class SVCBinary(BaseClassifier):
     def __init__(
         self,
         kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable = "linear",
-        C: PositiveFloat = 1.0,
-        max_iter: PositiveInt = 1000,
-        tol: PositiveFloat = 1e-3,
-        degree: NonNegativeInt = 3,
+        C: float = 1.0,
+        max_iter: int = 1000,
+        tol: float = 1e-3,
+        degree: int = 3,
         coef0: float = 0.0,
         gamma: Literal["scale", "auto"] | float = "scale",
         probability: bool = False,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose)
         # internally created
         self.model_ = None  # use model or Calibrated class
@@ -484,25 +478,25 @@ class SVCBinary(BaseClassifier):
         self.coef0 = coef0
         self.gamma = gamma
 
-    def decision_function(self, x: Features) -> Samples1D:
+    def decision_function(self, x: ArrayLike) -> Float1D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self.model_._decision_function(x)
 
-    def _decision_function(self, x: Features) -> Samples1D:
+    def _decision_function(self, x: Float2D) -> Float1D:
         return (
             self.dual_coef_ @ self._kernel_fn(self.support_vectors_, x)
             + self.intercept_
         )
 
-    def predict(self, x: Features) -> TargetLabels:
+    def predict(self, x: ArrayLike) -> Int1D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self.model_.predict(x)
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         """
         Returns predicted target {0, 1} with 1d shape
         """
@@ -511,27 +505,27 @@ class SVCBinary(BaseClassifier):
         labels = self._convert_target(labels, reverse=True)
         return labels
 
-    def predict_proba(self, x: Features) -> Probs2D:
+    def predict_proba(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self.model_._predict_proba(x)
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         raise NotImplementedError()
 
-    def predict_log_proba(self, x: Features) -> Probs2D:
+    def predict_log_proba(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self.model_._predict_log_proba(x)
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         raise NotImplementedError()
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -586,8 +580,8 @@ class SVCBinary(BaseClassifier):
             return self
 
     def _fit_smo(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
-    ) -> tuple[Samples1D, float]:
+        self, x: Float2D, y: Int1D, sample_weight: Float1D | None
+    ) -> tuple[Float1D, float]:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             # init params
             n_samples = x.shape[0]
@@ -678,27 +672,27 @@ class SVCBinary(BaseClassifier):
                     scope_logger.error(msg)
                     raise ValueError(msg)
 
-    def _kernel_linear(self, x1: Features, x2: Features) -> Samples2D:
+    def _kernel_linear(self, x1: Float2D, x2: Float2D) -> Float2D:
         return x1 @ x2.T
 
-    def _kernel_poly(self, x1: Features, x2: Features) -> Samples2D:
+    def _kernel_poly(self, x1: Float2D, x2: Float2D) -> Float2D:
         return (self._gamma * x1 @ x2.T + self.coef0) ** self.degree
 
-    def _kernel_rbf(self, x1: Features, x2: Features) -> Samples2D:
+    def _kernel_rbf(self, x1: Float2D, x2: Float2D) -> Float2D:
         dists = pairwise_distances(x1, x2, metric="euclidean")
         rbf = np.exp(-self._gamma * dists**2)
         return rbf
 
-    def _kernel_sigmoid(self, x1: Features, x2: Features) -> Samples2D:
+    def _kernel_sigmoid(self, x1: Float2D, x2: Float2D) -> Float2D:
         return np.tanh(self._gamma * x1 @ x2.T + self.coef0)
 
     def _get_error(
         self,
-        cached_kernel: Samples2D,
-        y: TargetLabels,
-        alphas: Samples1D,
+        cached_kernel: Float2D,
+        y: Int1D,
+        alphas: Float1D,
         intercept: float,
-    ) -> Samples1D:
+    ) -> Float1D:
         scores = (alphas * y) @ cached_kernel + intercept
         return scores - y
 
@@ -716,12 +710,12 @@ class SVCBinary(BaseClassifier):
 
     def _select_indices_j(
         self,
-        i: NonNegativeInt,
-        alphas: Samples1D,
-        E: Samples1D,
-        C: Samples1D,
+        i: int,
+        alphas: Float1D,
+        E: Float1D,
+        C: Float1D,
         method: Literal["random", "hierarchy"] = "hierarchy",
-    ) -> list[NonNegativeInt]:
+    ) -> list[int]:
         n_samples = alphas.shape[0]
         all_indices = np.arange(n_samples)
         indices_j = []
@@ -757,13 +751,13 @@ class SVCBinary(BaseClassifier):
 
     def _optimize_step(
         self,
-        cached_kernel: Samples2D,
+        cached_kernel: Float2D,
         y: tuple[int, int],
         alphas: tuple[float, float],
         intercept: float,
         E: tuple[float, float],
         C: tuple[float, float],
-        indices: tuple[NonNegativeInt, NonNegativeInt],
+        indices: tuple[int, int],
     ) -> list:
         status = False
         # no progress return
@@ -852,14 +846,14 @@ class SVCBinary(BaseClassifier):
 
     def _optimize_loop(
         self,
-        i: NonNegativeInt,
-        cached_kernel: Samples2D,
-        y: TargetLabels,
-        alphas: Samples1D,
+        i: int,
+        cached_kernel: Float2D,
+        y: Int1D,
+        alphas: Float1D,
         intercept: float,
-        C: Samples1D,
-        E: Samples1D,
-        E_y: Samples1D,
+        C: Float1D,
+        E: Float1D,
+        E_y: Float1D,
     ) -> list:
         status = False
         alpha_i, alpha_j, intercept_ = None, None, None
@@ -885,7 +879,7 @@ class SVCBinary(BaseClassifier):
                 return [status, [j, [alpha_i, alpha_j], intercept_]]
         return bad_condition
 
-    def _convert_target(self, y: TargetLabels, reverse: bool = False) -> TargetLabels:
+    def _convert_target(self, y: Int1D, reverse: bool = False) -> Int1D:
         if reverse:
             return np.where(y == -1, 0, 1)
         return np.where(y == 0, -1, 1)
@@ -923,15 +917,15 @@ class SVC(BaseClassifier):
     def __init__(
         self,
         kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable = "linear",
-        C: PositiveFloat = 1.0,
-        max_iter: PositiveInt = 1000,
-        tol: PositiveFloat = 1e-3,
-        degree: NonNegativeInt = 3,
+        C: float = 1.0,
+        max_iter: int = 1000,
+        tol: float = 1e-3,
+        degree: int = 3,
         coef0: float = 0.0,
         gamma: Literal["scale", "auto"] | float = "scale",
         probability: bool = False,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose)
         # internally created
         self.model_ = None  # use model or Calibrated class
@@ -955,7 +949,7 @@ class SVC(BaseClassifier):
         self.coef0 = coef0
         self.gamma = gamma
 
-    def decision_function(self, x: Features) -> Samples1D | Samples2D:
+    def decision_function(self, x: ArrayLike) -> Float1D | Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
@@ -964,7 +958,7 @@ class SVC(BaseClassifier):
 
         return self._decision_function(x)
 
-    def _decision_function(self, x: Features) -> Samples1D | Samples2D:
+    def _decision_function(self, x: Float2D) -> Float1D | Float2D:
         """
         Returns scores of each model
             the resulting shape is (n_samples, n_models)
@@ -978,7 +972,7 @@ class SVC(BaseClassifier):
             scores = scores.flatten()
         return scores
 
-    def predict(self, x: Features) -> TargetLabels:
+    def predict(self, x: ArrayLike) -> Int1D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
@@ -987,7 +981,7 @@ class SVC(BaseClassifier):
 
         return self._predict(x)
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         n_samples, n_classes = x.shape[0], self.classes_.shape[0]
         pos_labels = np.zeros((n_samples, n_classes), dtype=np.int64)
         for model, [c1, c2] in zip(self.models_, self.class_pairs_):
@@ -998,7 +992,7 @@ class SVC(BaseClassifier):
         labels = self.classes_[pos_labels.argmax(axis=1)]
         return labels
 
-    def predict_proba(self, x: Features) -> Probs2D:
+    def predict_proba(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
@@ -1006,12 +1000,12 @@ class SVC(BaseClassifier):
             raise RuntimeError("probability=True must be set to call predict_proba")
         return self.model_.predict_proba(x)
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         raise NotImplementedError(
             "Base uncalibrated OvO model does not produce native probabilities."
         )
 
-    def predict_log_proba(self, x: Features) -> Probs2D:
+    def predict_log_proba(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
@@ -1019,14 +1013,14 @@ class SVC(BaseClassifier):
             raise RuntimeError("probability=True must be set to call predict_log_proba")
         return self.model_.predict_log_proba(x)
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         raise NotImplementedError(
             "Base uncalibrated OvO model does not produce native log-probabilities."
         )
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
 
@@ -1121,7 +1115,7 @@ class SVC(BaseClassifier):
         self.support_vectors_ = multi_sv
         # self.dual_coef_ = dual_coef
 
-    def _get_pairs(self, x: Features, y: TargetLabels) -> list:
+    def _get_pairs(self, x: Float2D, y: Int1D) -> list:
         """
         Construct class and data pairs for OvO.
         """

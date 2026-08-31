@@ -2,6 +2,7 @@ from typing import Literal, Self
 
 import numpy as np
 import scipy
+from numpy.typing import ArrayLike
 from scipy.optimize import curve_fit
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import eigsh
@@ -12,16 +13,9 @@ from mlkit.decomposition import PCA
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
     Float2D,
     MetricType,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveFloat,
-    PositiveInt,
-    ProjectedFeatures,
     RandomStateType,
-    Samples2D,
     VerboseLevel,
     VerboseType,
 )
@@ -69,13 +63,13 @@ class UMAP(BaseProjection):
 
     def __init__(
         self,
-        n_components: PositiveInt = 2,
-        n_neighbors: PositiveInt = 15,
-        min_dist: NonNegativeFloat = 0.1,
-        init_lr: PositiveFloat = 1.0,
-        max_iter: PositiveInt = 300,
-        n_iter_without_progress: PositiveInt = 100,
-        min_grad_norm: NonNegativeFloat = 1e-5,
+        n_components: int = 2,
+        n_neighbors: int = 15,
+        min_dist: float = 0.1,
+        init_lr: float = 1.0,
+        max_iter: int = 300,
+        n_iter_without_progress: int = 100,
+        min_grad_norm: float = 1e-5,
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         init: Literal["random", "pca", "spectral"] | Float2D = "spectral",
@@ -102,7 +96,7 @@ class UMAP(BaseProjection):
         self.init = init
 
     @_validate_params
-    def fit(self, x: Features, y: None = None) -> Self:
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
         x, y, _ = self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -114,7 +108,7 @@ class UMAP(BaseProjection):
 
             return self
 
-    def _fit(self, x: Features, y: None = None) -> None:
+    def _fit(self, x: Float2D, y: None = None) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
 
@@ -224,11 +218,11 @@ class UMAP(BaseProjection):
             self.n_features_in_ = n_features
             self.n_iter_ = iter_idx
 
-    def fit_transform(self, x: Features, y: None = None) -> ProjectedFeatures:
+    def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
         self.fit(x)
         return self.embedding_
 
-    def _cost_fn(self, p: Samples2D, q: Samples2D) -> float:
+    def _cost_fn(self, p: Float2D, q: Float2D) -> float:
         q_safe = np.clip(q, 1e-12, 1.0 - 1e-12)
 
         nonzero1 = p > 1e-12
@@ -264,9 +258,7 @@ class UMAP(BaseProjection):
 
         return a, b
 
-    def _init_spectral(
-        self, p_ij: Samples2D, n_components: NonNegativeInt
-    ) -> ProjectedFeatures | None:
+    def _init_spectral(self, p_ij: Float2D, n_components: int) -> Float2D | None:
         """
         Spectral initialization for better local structure preservance.
         Optimized via sparse solver for large datasets.

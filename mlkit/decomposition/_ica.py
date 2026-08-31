@@ -2,18 +2,13 @@ from collections.abc import Callable
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
     Float1D,
     Float2D,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveFloat,
-    PositiveInt,
-    ProjectedFeatures,
     RandomStateType,
     VerboseLevel,
     VerboseType,
@@ -49,14 +44,14 @@ class ICA(BaseProjection):
 
     def __init__(
         self,
-        n_components: PositiveInt | None = None,
-        max_iter: PositiveInt = 200,
-        tol: NonNegativeFloat = 0.0001,
-        alpha: PositiveFloat = 0.01,
+        n_components: int | None = None,
+        max_iter: int = 200,
+        tol: float = 0.0001,
+        alpha: float = 0.01,
         w_init: Float2D | None = None,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose, random_state)
         # internally created
         self.n_features_in_ = None
@@ -72,7 +67,7 @@ class ICA(BaseProjection):
         self.w_init = w_init
 
     @_validate_params
-    def fit(self, x: Features, y: None = None) -> Self:
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
         x, y, _ = self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -98,9 +93,7 @@ class ICA(BaseProjection):
 
             return self
 
-    def _fit(
-        self, x: Features, y: None = None
-    ) -> tuple[Float2D, Float2D, NonNegativeInt]:
+    def _fit(self, x: Float2D, y: None = None) -> tuple[Float2D, Float2D, int]:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
 
@@ -129,9 +122,7 @@ class ICA(BaseProjection):
 
             return components, mixing, n_iter
 
-    def _process_data(
-        self, x: Features | ProjectedFeatures, backward: bool = False
-    ) -> Features | ProjectedFeatures:
+    def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
         """
         Apply data processing: center.
         If backward=True, restore the original data.
@@ -143,7 +134,7 @@ class ICA(BaseProjection):
 
         return x
 
-    def _transform(self, x: Features) -> ProjectedFeatures:
+    def _transform(self, x: Float2D) -> Float2D:
         """
         Recover the sources from x (apply the unmixing matrix).
 
@@ -155,7 +146,7 @@ class ICA(BaseProjection):
 
         return x_new
 
-    def _inverse_transform(self, x: ProjectedFeatures) -> Features:
+    def _inverse_transform(self, x: Float2D) -> Float2D:
         """
         Transform the sources back to the mixed data (apply mixing matrix).
 
@@ -218,18 +209,18 @@ class FastICA(BaseProjection):
 
     def __init__(
         self,
-        n_components: PositiveInt | None = None,
+        n_components: int | None = None,
         algorithm: Literal["parallel", "deflation"] = "parallel",
         whiten: Literal["arbitrary-variance", "unit-variance", False] = "unit-variance",
         fun: Literal["logcosh", "exp", "cube"] | Callable = "logcosh",
         fun_args: dict | None = None,
-        max_iter: PositiveInt = 200,
-        tol: NonNegativeFloat = 0.0001,
+        max_iter: int = 200,
+        tol: float = 0.0001,
         w_init: Float2D | None = None,
         whiten_solver: Literal["eigh", "svd"] = "svd",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose, random_state)
         # internally created
         self.n_features_in_ = None
@@ -253,7 +244,7 @@ class FastICA(BaseProjection):
         self.whiten_solver = whiten_solver
 
     @_validate_params
-    def fit(self, x: Features, y: None = None) -> Self:
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
         x, y, _ = self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -316,9 +307,7 @@ class FastICA(BaseProjection):
 
             return self
 
-    def _fit(
-        self, x: Features, y: None = None
-    ) -> tuple[Float2D, Float2D, NonNegativeInt]:
+    def _fit(self, x: Float2D, y: None = None) -> tuple[Float2D, Float2D, int]:
         n_samples, n_features = x.shape
         if self.whiten:
             x = (x - self.mean_) @ self.whitening_.T
@@ -337,7 +326,7 @@ class FastICA(BaseProjection):
 
         return components, mixing, n_iter
 
-    def _cu_parallel(self, x: Features, W: Float2D) -> tuple[Float2D, NonNegativeInt]:
+    def _cu_parallel(self, x: Float2D, W: Float2D) -> tuple[Float2D, int]:
         """
         Compute "units" in parallel using symmetric decorrelation.
 
@@ -365,7 +354,7 @@ class FastICA(BaseProjection):
 
         return W, i + 1
 
-    def _cu_deflation(self, x: Features, W: Float2D) -> tuple[Float2D, NonNegativeInt]:
+    def _cu_deflation(self, x: Float2D, W: Float2D) -> tuple[Float2D, int]:
         """
         Compute "units" sequentially using deflation decorrelation.
 
@@ -415,7 +404,7 @@ class FastICA(BaseProjection):
         return W
 
     def _get_eigen(
-        self, x: Features, method: Literal["svd", "eigh"], use_cov: bool = True
+        self, x: Float2D, method: Literal["svd", "eigh"], use_cov: bool = True
     ) -> tuple[Float2D, Float1D]:
         """
         Computes eigenvectors and eigenvalues.
@@ -448,7 +437,7 @@ class FastICA(BaseProjection):
 
         return EVec, EVal
 
-    def _transform(self, x: Features) -> ProjectedFeatures:
+    def _transform(self, x: Float2D) -> Float2D:
         """
         Recover the sources from x (apply the unmixing matrix).
 
@@ -461,7 +450,7 @@ class FastICA(BaseProjection):
 
         return x_new
 
-    def _inverse_transform(self, x: ProjectedFeatures) -> Features:
+    def _inverse_transform(self, x: Float2D) -> Float2D:
         """
         Transform the sources back to the mixed data (apply mixing matrix).
 
@@ -477,7 +466,7 @@ class FastICA(BaseProjection):
 
         return x_original
 
-    def _fun_logcosh(self, x: Features, fun_args: dict) -> tuple[Float2D, Float2D]:
+    def _fun_logcosh(self, x: Float2D, fun_args: dict) -> tuple[Float2D, Float2D]:
         """
         Function used in negentropy approximation expression.
         G = np.log(np.cosh(alpha * x)) / alpha
@@ -493,7 +482,7 @@ class FastICA(BaseProjection):
 
         return fn_prime, fn_prime_prime
 
-    def _fun_exp(self, x: Features, fun_args: dict) -> tuple[Float2D, Float2D]:
+    def _fun_exp(self, x: Float2D, fun_args: dict) -> tuple[Float2D, Float2D]:
         """
         Function used in negentropy approximation expression.
         G = -np.exp(-x**2 / 2)
@@ -508,7 +497,7 @@ class FastICA(BaseProjection):
 
         return fn_prime, fn_prime_prime
 
-    def _fun_cube(self, x: Features, fun_args: dict) -> tuple[Float2D, Float2D]:
+    def _fun_cube(self, x: Float2D, fun_args: dict) -> tuple[Float2D, Float2D]:
         """
         Function used in negentropy approximation expression.
         G = 0.25 * x**4

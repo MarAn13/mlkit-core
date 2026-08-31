@@ -2,16 +2,14 @@ import random
 from typing import Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseRegressor
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
-    Gradient1D,
-    PositiveFloat,
-    Samples1D,
-    TargetValues,
+    Float1D,
+    Float2D,
     VerboseLevel,
     VerboseType,
 )
@@ -34,21 +32,21 @@ class LinearRegression(BaseRegressor):
 
     def __init__(
         self,
-        alpha: PositiveFloat = 0.1,
+        alpha: float = 0.1,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose)
         self.intercept_ = None
         self.theta_ = None
         self.batch_size = 32
         self.alpha = alpha  # lr
 
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Float1D:
         return self.intercept_ + self.theta_ @ x.T
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -65,7 +63,7 @@ class LinearRegression(BaseRegressor):
         return self
 
     def _fit_gradient(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None
+        self, x: Float2D, y: Float1D, sample_weight: Float1D | None
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             # params init
@@ -125,7 +123,7 @@ class LinearRegression(BaseRegressor):
             scope_logger.info(f"Epochs: {epoch} | Best cost: {best_cost:.4f}")
 
     def _fit_normal_equations(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: Float2D, y: Float1D, sample_weight: Float1D | None = None
     ) -> None:
         # add intercept term
         X = np.concat([np.ones((x.shape[0], 1)), x], axis=1)
@@ -141,7 +139,7 @@ class LinearRegression(BaseRegressor):
         self.theta_ = Theta[1:]
 
     def _cost_fn(
-        self, y_pred: TargetValues, y: TargetValues, sample_weight: Samples1D | None
+        self, y_pred: Float1D, y: Float1D, sample_weight: Float1D | None
     ) -> float:
         """
         Compute MSE.
@@ -156,11 +154,11 @@ class LinearRegression(BaseRegressor):
 
     def _cost_d(
         self,
-        y_pred: TargetValues,
-        y: TargetValues,
-        x: Features,
-        sample_weight: Samples1D | None,
-    ) -> Gradient1D:
+        y_pred: Float1D,
+        y: Float1D,
+        x: Float2D,
+        sample_weight: Float1D | None,
+    ) -> Float1D:
         errors = y_pred - y
         if sample_weight is not None:
             grad = (errors * sample_weight) @ x / sample_weight.sum()

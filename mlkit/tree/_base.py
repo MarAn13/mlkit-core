@@ -2,18 +2,14 @@ from typing import Literal
 
 import numpy as np
 import scipy
+from numpy.typing import ArrayLike
 
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
+    Float1D,
+    Float2D,
     Int1D,
-    NonNegativeFloat,
-    PositiveFloat,
-    PositiveInt,
     RandomStateType,
-    Samples1D,
-    TargetLabels,
-    TargetValues,
     VerboseType,
 )
 from mlkit.utils._validation import Interval
@@ -49,15 +45,15 @@ class BaseDecisionTree:
             "squared_error", "absolute_error", "poisson", "gini", "entropy", "log_loss"
         ],
         splitter: Literal["best", "random"],
-        max_depth: PositiveInt | None,
-        max_features: Literal["sqrt", "log2"] | PositiveInt | PositiveFloat | None,
-        min_samples_split: PositiveInt | PositiveFloat,
-        min_samples_leaf: PositiveInt | PositiveFloat,
-        min_weight_fraction_leaf: NonNegativeFloat,
-        min_impurity_decrease: NonNegativeFloat,
+        max_depth: int | None,
+        max_features: Literal["sqrt", "log2"] | int | float | None,
+        min_samples_split: int | float,
+        min_samples_leaf: int | float,
+        min_weight_fraction_leaf: float,
+        min_impurity_decrease: float,
         random_state: RandomStateType,
         verbose: VerboseType,
-    ):
+    ) -> None:
         # internally created
         self.tree_ = None
         self.max_features_ = None
@@ -76,7 +72,7 @@ class BaseDecisionTree:
         self.random_state = random_state
         self.verbose = verbose
 
-    def apply(self, x: Features) -> Int1D:
+    def apply(self, x: ArrayLike) -> Int1D:
         """Return the index of the leaf that each sample is predicted as."""
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
@@ -85,24 +81,24 @@ class BaseDecisionTree:
         return x_node_id
 
     def cost_complexity_pruning_path(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ):
         raise NotImplementedError()
 
-    def decision_path(self, x: Features) -> scipy.sparse.csr_matrix:
+    def decision_path(self, x: ArrayLike) -> scipy.sparse.csr_matrix:
         """Return the decision path in the tree."""
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self.tree_.decision_path(x)
 
-    def get_depth(self) -> PositiveInt:
+    def get_depth(self) -> int:
         """Return the depth of the decision tree."""
         self._check_is_fitted()
 
         return self.tree_._max_depth
 
-    def get_n_leaves(self) -> PositiveInt:
+    def get_n_leaves(self) -> int:
         """Return the number of leaves of the decision tree."""
         self._check_is_fitted()
 
@@ -110,9 +106,9 @@ class BaseDecisionTree:
 
     def _fit(
         self,
-        x: Features,
-        y: TargetLabels | TargetValues,
-        sample_weight: Samples1D | None,
+        x: Float2D,
+        y: Int1D | Float1D,
+        sample_weight: Float1D | None,
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -159,7 +155,7 @@ class BaseDecisionTree:
 
             self.is_fitted_ = True
 
-    def _compute_feature_importance(self, n_features: PositiveInt) -> None:
+    def _compute_feature_importance(self, n_features: int) -> None:
         importances = np.zeros(n_features, dtype=np.float64)
 
         total_weight = self.tree_.weighted_n_node_samples[0]

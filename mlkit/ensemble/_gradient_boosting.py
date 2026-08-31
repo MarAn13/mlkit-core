@@ -1,23 +1,16 @@
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._ops import EPS, weighted_median
 from mlkit.utils._typing import (
-    Features,
     Float1D,
     Float2D,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveFloat,
-    PositiveInt,
-    Probs2D,
     RandomStateType,
-    Samples1D,
-    TargetValues,
     VerboseLevel,
     VerboseType,
 )
@@ -70,27 +63,24 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
     def __init__(
         self,
         loss: Literal["squared_error", "absolute_error", "huber"] = "squared_error",
-        learning_rate: PositiveFloat = 0.1,
-        n_estimators: PositiveInt = 100,
-        subsample: PositiveFloat = 1.0,
-        min_samples_split: PositiveInt | PositiveFloat = 2,
-        min_samples_leaf: PositiveInt | PositiveFloat = 1,
-        min_weight_fraction_leaf: NonNegativeFloat = 0.0,
-        max_depth: PositiveInt | None = 3,
-        min_impurity_decrease: NonNegativeFloat = 0.0,
+        learning_rate: float = 0.1,
+        n_estimators: int = 100,
+        subsample: float = 1.0,
+        min_samples_split: int | float = 2,
+        min_samples_leaf: int | float = 1,
+        min_weight_fraction_leaf: float = 0.0,
+        max_depth: int | None = 3,
+        min_impurity_decrease: float = 0.0,
         init: BaseRegressor | Literal["zero"] | None = None,
-        max_features: Literal["sqrt", "log2"]
-        | PositiveInt
-        | PositiveFloat
-        | None = None,
-        alpha: PositiveFloat = 0.9,
+        max_features: Literal["sqrt", "log2"] | int | float | None = None,
+        alpha: float = 0.9,
         warm_start: bool = False,
-        validation_fraction: PositiveFloat = 0.1,
-        n_iter_no_change: PositiveInt | None = None,
-        tol: NonNegativeFloat = 1e-4,
+        validation_fraction: float = 0.1,
+        n_iter_no_change: int | None = None,
+        tol: float = 1e-4,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         BaseRegressor.__init__(self, verbose, random_state)
         BaseGradientBoosting.__init__(
             self,
@@ -112,7 +102,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
             tol=tol,
         )
 
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Float1D:
         preds = self.init_.predict(x)
         for i in range(self.n_estimators_):
             preds += self.learning_rate * self.estimators_[i][0].predict(x)
@@ -121,7 +111,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
 
@@ -156,19 +146,13 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
 
         return self
 
-    def _gamma_squared_error(
-        self, y: TargetValues, y_pred: TargetValues, w: Samples1D
-    ) -> float:
+    def _gamma_squared_error(self, y: Float1D, y_pred: Float1D, w: Float1D) -> float:
         return np.average(y - y_pred, weights=w)
 
-    def _gamma_absolute_error(
-        self, y: TargetValues, y_pred: TargetValues, w: Samples1D
-    ) -> float:
+    def _gamma_absolute_error(self, y: Float1D, y_pred: Float1D, w: Float1D) -> float:
         return float(weighted_median(y - y_pred, w))
 
-    def _gamma_huber(
-        self, y: TargetValues, y_pred: TargetValues, w: Samples1D
-    ) -> float:
+    def _gamma_huber(self, y: Float1D, y_pred: Float1D, w: Float1D) -> float:
         delta = y - y_pred
         gamma = weighted_median(delta, w)
         diff = delta - gamma
@@ -217,17 +201,15 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         For init='zero' case.
         """
 
-        def fit(
-            self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
-        ):
+        def fit(self, x: Float2D, y: Float1D, sample_weight: Float1D | None = None):
             self.classes_ = np.unique(y)
             self.n_classes_ = self.classes_.size
             return self
 
-        def predict_log_proba(self, x: Features) -> Probs2D:
+        def predict_log_proba(self, x: Float2D) -> Float2D:
             return np.zeros((x.shape[0], self.n_classes_), dtype=np.float64)
 
-        def predict_proba(self, x: Features) -> Probs2D:
+        def predict_proba(self, x: Float2D) -> Float2D:
             return np.full(
                 (x.shape[0], self.n_classes_), 1.0 / self.n_classes_, dtype=np.float64
             )
@@ -241,27 +223,24 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
     def __init__(
         self,
         loss: Literal["log_loss", "exponential"] = "log_loss",
-        learning_rate: PositiveFloat = 0.1,
-        n_estimators: PositiveInt = 100,
-        subsample: PositiveFloat = 1.0,
-        min_samples_split: PositiveInt | PositiveFloat = 2,
-        min_samples_leaf: PositiveInt | PositiveFloat = 1,
-        min_weight_fraction_leaf: NonNegativeFloat = 0.0,
-        max_depth: PositiveInt | None = 3,
-        min_impurity_decrease: NonNegativeFloat = 0.0,
+        learning_rate: float = 0.1,
+        n_estimators: int = 100,
+        subsample: float = 1.0,
+        min_samples_split: int | float = 2,
+        min_samples_leaf: int | float = 1,
+        min_weight_fraction_leaf: float = 0.0,
+        max_depth: int | None = 3,
+        min_impurity_decrease: float = 0.0,
         init: BaseClassifier | Literal["zero"] | None = None,
-        max_features: Literal["sqrt", "log2"]
-        | PositiveInt
-        | PositiveFloat
-        | None = None,
-        alpha: PositiveFloat = 0.9,
+        max_features: Literal["sqrt", "log2"] | int | float | None = None,
+        alpha: float = 0.9,
         warm_start: bool = False,
-        validation_fraction: PositiveFloat = 0.1,
-        n_iter_no_change: PositiveInt | None = None,
-        tol: NonNegativeFloat = 1e-4,
+        validation_fraction: float = 0.1,
+        n_iter_no_change: int | None = None,
+        tol: float = 1e-4,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         BaseClassifier.__init__(self, verbose, random_state)
         BaseGradientBoosting.__init__(
             self,
@@ -286,7 +265,7 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         self.classes_ = None
         self.n_classes_ = None
 
-    def decision_function(self, x: Features) -> Float2D:
+    def decision_function(self, x: ArrayLike) -> Float2D:
         """
         Returns:
             Scores of each estimator; shape (n_samples, n_classes)
@@ -296,7 +275,7 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
 
         return self._decision_function(x)
 
-    def _decision_function(self, x: Features) -> Float2D:
+    def _decision_function(self, x: Float2D) -> Float2D:
         proba = self.init_.predict_proba(x)
 
         # take positive class for binary case
@@ -316,12 +295,12 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
 
         return logits
 
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Float1D:
         proba = self._predict_proba(x)
         class_indices = proba.argmax(axis=-1)
         return self.classes_[class_indices]
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         logits = self._decision_function(x)
         proba = self.loss_.link.inverse(logits)
 
@@ -331,14 +310,14 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
 
         return proba
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         proba = self._predict_proba(x)
         proba_clip = np.clip(proba, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
         return np.log(proba_clip)
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
 
@@ -384,10 +363,10 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
 
     def _gamma_log_loss(
         self,
-        y: TargetValues,
+        y: Float1D,
         y_pred: Float1D | Float2D,
-        w: Samples1D,
-        c: NonNegativeInt,
+        w: Float1D,
+        c: int,
     ) -> float:
         proba = self.loss_.predict_proba(y_pred)
         p_c = proba[:, c]
@@ -401,7 +380,7 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         return numerator / denominator
 
     def _gamma_exponential(
-        self, y: TargetValues, y_pred: Float2D, w: Samples1D, c: NonNegativeInt
+        self, y: Float1D, y_pred: Float2D, w: Float1D, c: int
     ) -> float:
         y_one_hot = (y == c).astype(np.float64) * self.n_classes_ - 1.0
         margin = np.sum(y_pred, axis=1)
