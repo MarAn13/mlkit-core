@@ -4,17 +4,13 @@ import numpy as np
 import pandas as pd
 
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import (
-    Features,
-    Samples1D,
-    TargetValues,
-)
+from mlkit.utils._typing import Float1D, Float2D
 
 logger = logging.getLogger(__name__)
 
 
 def mean_squared_error(
-    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+    y_true: Float1D, y_pred: Float1D, sample_weight: Float1D | None = None
 ) -> float:
     n_samples = len(y_true)
     if sample_weight is None:
@@ -26,13 +22,13 @@ def mean_squared_error(
 
 
 def root_mean_squared_error(
-    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+    y_true: Float1D, y_pred: Float1D, sample_weight: Float1D | None = None
 ) -> float:
     return np.sqrt(mean_squared_error(y_true, y_pred, sample_weight))
 
 
 def mean_absolute_error(
-    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+    y_true: Float1D, y_pred: Float1D, sample_weight: Float1D | None = None
 ) -> float:
     n_samples = len(y_true)
     if sample_weight is None:
@@ -44,7 +40,7 @@ def mean_absolute_error(
 
 
 def mean_absolute_percentage_error(
-    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+    y_true: Float1D, y_pred: Float1D, sample_weight: Float1D | None = None
 ) -> float:
     """
     Conventional MAPE definition. Return relative error.
@@ -60,7 +56,7 @@ def mean_absolute_percentage_error(
 
 
 def coefficient_of_determination(
-    y_true: TargetValues, y_pred: TargetValues, sample_weight: Samples1D | None = None
+    y_true: Float1D, y_pred: Float1D, sample_weight: Float1D | None = None
 ) -> float:
     """
     R2 is calculated using 1 - RSS/TSS formula.
@@ -76,10 +72,10 @@ def coefficient_of_determination(
 
 
 def coefficient_of_determination_adjusted(
-    y_true: TargetValues,
-    y_pred: TargetValues,
-    x: Features,
-    sample_weight: Samples1D | None = None,
+    y_true: Float1D,
+    y_pred: Float1D,
+    x: Float2D,
+    sample_weight: Float1D | None = None,
 ) -> float:
     """
     Compute Adjusted R2.
@@ -91,7 +87,7 @@ def coefficient_of_determination_adjusted(
 
 
 def _get_regression_metrics(
-    y_true: TargetValues, y_pred: TargetValues, x: Features | None = None
+    y_true: Float1D, y_pred: Float1D, x: Float2D | None = None
 ) -> tuple[float, float, float, float, float, float]:
     mse = mean_squared_error(y_true, y_pred)
     rmse = root_mean_squared_error(y_true, y_pred)
@@ -105,9 +101,9 @@ def _get_regression_metrics(
 
 
 def regression_report(
-    y_true: TargetValues,
-    y_pred: TargetValues,
-    x: Features | None = None,
+    y_true: Float1D,
+    y_pred: Float1D,
+    x: Float2D | None = None,
     return_dataframe: bool = False,
 ) -> pd.DataFrame | str:
     mse, rmse, mae, mape, r2, r2_adj = _get_regression_metrics(y_true, y_pred, x)

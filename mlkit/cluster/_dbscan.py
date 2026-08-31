@@ -2,19 +2,17 @@ from collections import deque
 from typing import Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseClusterer
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    ClusterLabels,
-    Features,
+    Float1D,
+    Float2D,
+    Int1D,
     MetricType,
-    NonNegativeFloat,
-    PositiveFloat,
-    PositiveInt,
-    Samples1D,
     VerboseLevel,
     VerboseType,
 )
@@ -46,13 +44,13 @@ class DBSCAN(BaseClusterer):
 
     def __init__(
         self,
-        eps: NonNegativeFloat = 0.5,
-        min_samples: PositiveInt = 5,
+        eps: float = 0.5,
+        min_samples: int = 5,
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
-        p: PositiveFloat | None = None,
+        p: float | None = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose)
         # internally created
         self.core_sample_indices_ = None
@@ -68,14 +66,14 @@ class DBSCAN(BaseClusterer):
         self.p = p
 
     def fit_predict(
-        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
-    ) -> ClusterLabels:
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
+    ) -> Int1D:
         self.fit(x, y, sample_weight)
         return self.labels_
 
     @_validate_params
     def fit(
-        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -98,7 +96,7 @@ class DBSCAN(BaseClusterer):
 
             return self
 
-    def _fit(self, x: Features, y: None, sample_weight: Samples1D) -> None:
+    def _fit(self, x: Float2D, y: None, sample_weight: Float1D) -> None:
         n_samples, n_features = x.shape
 
         if self.metric_params is None:

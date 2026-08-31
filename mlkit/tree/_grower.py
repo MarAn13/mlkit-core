@@ -9,19 +9,11 @@ import scipy
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import EPS, safe_divide
 from mlkit.utils._typing import (
-    Features,
     Float1D,
     Float2D,
     Int1D,
     Int2D,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveFloat,
-    PositiveInt,
     RandomStateType,
-    Samples1D,
-    TargetLabels,
-    TargetValues,
     VerboseLevel,
     VerboseType,
 )
@@ -61,15 +53,15 @@ class TreeGrower:
         self,
         criterion: BaseCriterion,
         splitter: Literal["best", "random"],
-        max_depth: PositiveInt | None,
-        max_features: PositiveInt,
-        min_samples_split: PositiveInt | PositiveFloat,
-        min_samples_leaf: PositiveInt | PositiveFloat,
-        min_weight_fraction_leaf: NonNegativeFloat,
-        min_impurity_decrease: NonNegativeFloat,
+        max_depth: int | None,
+        max_features: int,
+        min_samples_split: int | float,
+        min_samples_leaf: int | float,
+        min_weight_fraction_leaf: float,
+        min_impurity_decrease: float,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
-    ):
+    ) -> None:
         # internally created
         self.max_features_ = None
         self.n_features_in_ = None
@@ -100,7 +92,7 @@ class TreeGrower:
         self.random_state = random_state
         self.verbose = verbose
 
-    def decision_path(self, x: Features) -> scipy.sparse.csr_matrix:
+    def decision_path(self, x: Float2D) -> scipy.sparse.csr_matrix:
         """Return the decision path in the tree."""
         _, x_node_path = self.traverse(x, record_path=True)
         n_samples, n_nodes = x.shape[0], self._node_id_last + 1
@@ -115,9 +107,7 @@ class TreeGrower:
         )
         return csr_path
 
-    def fit(
-        self, x: Features, y: TargetLabels | TargetValues, sample_weight: Samples1D
-    ) -> Self:
+    def fit(self, x: Float2D, y: Int1D | Float1D, sample_weight: Float1D) -> Self:
         self._verbose = VerboseLevel(self.verbose)
         self._rng = np.random.default_rng(self.random_state)
 
@@ -133,7 +123,7 @@ class TreeGrower:
 
             return self
 
-    def _fit_cart(self, x: Features, y: TargetLabels, sample_weight: Samples1D) -> None:
+    def _fit_cart(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         """Fit using CART algorithm."""
         n_features = x.shape[1]
 
@@ -165,11 +155,11 @@ class TreeGrower:
 
     def _split(
         self,
-        x: Features,
-        y: TargetLabels | TargetValues,
-        sample_weight: Samples1D,
-        parent_id: NonNegativeInt | None,
-        depth: NonNegativeInt,
+        x: Float2D,
+        y: Int1D | Float1D,
+        sample_weight: Float1D,
+        parent_id: int | None,
+        depth: int,
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             self._max_depth = max(self._max_depth, depth)
@@ -354,13 +344,13 @@ class TreeGrower:
 
     def _evaluate_split(
         self,
-        y_sorted: TargetLabels | TargetValues,
+        y_sorted: Int1D | Float1D,
         w_sorted: Float1D,
-        final_splits_mask: np.ndarray[tuple[int], bool],
+        final_splits_mask: np.ndarray[tuple[int], np.dtype[np.bool]],
         w_l: Float1D,
         w_r: Float1D,
         all_indices: Int1D,
-    ) -> tuple[NonNegativeInt, float]:
+    ) -> tuple[int, float]:
         """Compute the best impurity of children along possible feature splits."""
         if self.is_classification_:
             # memory inefficient solution
@@ -423,7 +413,7 @@ class TreeGrower:
         )
 
     def traverse(
-        self, x: Features, record_path: bool = False
+        self, x: Float2D, record_path: bool = False
     ) -> tuple[Int1D, list[list[int]]]:
         """Returns resulting node_id for each sample by traversing the tree. Iterative approach is used to avoid recursion depth limit on big trees.
 
@@ -459,7 +449,7 @@ class TreeGrower:
 
         return x_node_id, x_node_path
 
-    def _get_node_id(self) -> NonNegativeInt:
+    def _get_node_id(self) -> int:
         """Returns a unique node id."""
         self._node_id_last += 1
         return self._node_id_last
@@ -471,7 +461,7 @@ class TreeGrower:
     def get_tree_view(
         self,
         cmap: str | matplotlib.colors.Colormap | None = None,
-        precision: PositiveInt = 3,
+        precision: int = 3,
     ) -> graphviz.Digraph:
         """Plots the tree structure onto a graph using graphviz."""
         graph = graphviz.Digraph()
@@ -606,11 +596,11 @@ class HistTreeGrower:
 
     def __init__(
         self,
-        max_depth: PositiveInt | None = None,
-        min_samples_leaf: PositiveInt | PositiveFloat = 20,
-        l2_regularization: NonNegativeFloat = 0.0,
-        max_features: PositiveFloat = 1.0,
-        n_bins: PositiveInt = 255,
+        max_depth: int | None = None,
+        min_samples_leaf: int | float = 20,
+        l2_regularization: float = 0.0,
+        max_features: float = 1.0,
+        n_bins: int = 255,
         categorical_features: np.ndarray | str = "from_dtype",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
@@ -634,7 +624,7 @@ class HistTreeGrower:
         x_binned: Int2D,
         grad: Float1D,
         hessian: Float1D,
-        sample_weight: Samples1D,
+        sample_weight: Float1D,
     ) -> Self:
         self._verbose = VerboseLevel(self.verbose)
         self._rng = np.random.default_rng(self.random_state)
@@ -656,7 +646,7 @@ class HistTreeGrower:
         x_binned: Int2D,
         grad: Float1D,
         hessian: Float1D,
-        sample_weight: Samples1D,
+        sample_weight: Float1D,
     ) -> None:
         n_features = x_binned.shape[1]
 
@@ -691,10 +681,10 @@ class HistTreeGrower:
         x_binned: Int2D,
         grad: Float1D,
         hessian: Float1D,
-        sample_weight: Samples1D,
+        sample_weight: Float1D,
         indices: Int1D,
-        parent_id: NonNegativeInt | None,
-        depth: NonNegativeInt,
+        parent_id: int | None,
+        depth: int,
     ) -> None:
         # identify the node
         node_id = self._get_node_id()
@@ -825,7 +815,7 @@ class HistTreeGrower:
             depth + 1,
         )
 
-    def _get_node_id(self) -> NonNegativeInt:
+    def _get_node_id(self) -> int:
         """
         Returns a unique node id.
         """

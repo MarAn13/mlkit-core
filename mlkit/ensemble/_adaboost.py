@@ -2,6 +2,7 @@ import copy
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, BaseRegressor
@@ -9,14 +10,10 @@ from mlkit.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import weighted_median
 from mlkit.utils._typing import (
-    Features,
-    PositiveFloat,
-    PositiveInt,
-    Probs2D,
+    Float1D,
+    Float2D,
+    Int1D,
     RandomStateType,
-    Samples1D,
-    TargetLabels,
-    TargetValues,
     VerboseLevel,
     VerboseType,
 )
@@ -52,12 +49,12 @@ class AdaBoostRegressor(BaseRegressor):
     def __init__(
         self,
         estimator: BaseRegressor | None = None,
-        n_estimators: PositiveInt = 50,
-        learning_rate: PositiveFloat = 1.0,
+        n_estimators: int = 50,
+        learning_rate: float = 1.0,
         loss: Literal["linear", "square", "exponential"] = "linear",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose, random_state)
         # internally created
         self.estimator_ = None
@@ -72,7 +69,7 @@ class AdaBoostRegressor(BaseRegressor):
         self.learning_rate = learning_rate
         self.loss = loss
 
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Float1D:
         n_samples = x.shape[0]
 
         # get estimators predictions
@@ -84,19 +81,19 @@ class AdaBoostRegressor(BaseRegressor):
         preds = weighted_median(preds_est, self.estimator_weights_, axis=1)
         return preds
 
-    def _loss_linear(self, y, y_pred):
+    def _loss_linear(self, y: Float1D, y_pred: Float1D) -> Float1D:
         residual_abs = np.abs(y_pred - y)
         D = residual_abs.max()
         loss = np.abs(y_pred - y) / D
         return loss
 
-    def _loss_square(self, y, y_pred):
+    def _loss_square(self, y: Float1D, y_pred: Float1D) -> Float1D:
         residual_abs = np.abs(y_pred - y)
         D = residual_abs.max()
         loss = np.abs(y_pred - y) ** 2 / D**2
         return loss
 
-    def _loss_exp(self, y, y_pred):
+    def _loss_exp(self, y: Float1D, y_pred: Float1D) -> Float1D:
         residual_abs = np.abs(y_pred - y)
         D = residual_abs.max()
         loss = 1 - np.exp(-np.abs(y_pred - y) / D)
@@ -104,7 +101,7 @@ class AdaBoostRegressor(BaseRegressor):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -134,9 +131,7 @@ class AdaBoostRegressor(BaseRegressor):
             scope_logger.info("Model training completed successfully.")
         return self
 
-    def _fit_r2(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None
-    ) -> None:
+    def _fit_r2(self, x: Float2D, y: Float1D, sample_weight: Float1D | None) -> None:
         n_samples = x.shape[0]
         self.estimators_ = []
         self.estimator_weights_ = np.zeros((self.n_estimators))
@@ -219,11 +214,11 @@ class AdaBoostClassifier(BaseClassifier):
     def __init__(
         self,
         estimator: BaseClassifier | None = None,
-        n_estimators: PositiveInt = 50,
-        learning_rate: PositiveFloat = 1.0,
+        n_estimators: int = 50,
+        learning_rate: float = 1.0,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose, random_state)
         # internally created
         self.classes_ = None
@@ -237,12 +232,12 @@ class AdaBoostClassifier(BaseClassifier):
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
         preds = proba.argmax(axis=1)
         return preds
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -256,7 +251,7 @@ class AdaBoostClassifier(BaseClassifier):
         proba = votes / votes.sum(axis=1, keepdims=True)
         return proba
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -268,7 +263,7 @@ class AdaBoostClassifier(BaseClassifier):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -291,9 +286,7 @@ class AdaBoostClassifier(BaseClassifier):
 
             return self
 
-    def _fit_samme(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
-    ) -> None:
+    def _fit_samme(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> None:
         n_samples = x.shape[0]
         self.estimators_ = [None] * self.n_estimators
         self.estimator_weights_ = np.zeros((self.n_estimators))

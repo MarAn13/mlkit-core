@@ -2,21 +2,15 @@ import random
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
-    Features2D,
-    Gradient1D,
-    Gradient2D,
-    Logits1D,
-    PositiveFloat,
-    Probs1D,
-    Probs2D,
-    Samples1D,
-    TargetLabels,
+    Float1D,
+    Float2D,
+    Int1D,
     VerboseLevel,
     VerboseType,
 )
@@ -39,7 +33,7 @@ class LogisticRegressionBinary(BaseClassifier):
 
     def __init__(
         self,
-        alpha: PositiveFloat = 0.1,
+        alpha: float = 0.1,
         verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
@@ -48,12 +42,12 @@ class LogisticRegressionBinary(BaseClassifier):
         self.batch_size = 32
         self.alpha = alpha
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
         labels = proba.argmax(axis=1)
         return labels
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -62,7 +56,7 @@ class LogisticRegressionBinary(BaseClassifier):
         proba = np.stack([1 - proba, proba], axis=1, dtype=np.float64)
         return proba
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         """
         Returns log-probabilities of shape (n_samples, n_classes)
         """
@@ -72,7 +66,7 @@ class LogisticRegressionBinary(BaseClassifier):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -89,7 +83,7 @@ class LogisticRegressionBinary(BaseClassifier):
         return self
 
     def _fit_gradient(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+        self, x: Float2D, y: Int1D, sample_weight: Float1D | None
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             # params init
@@ -147,7 +141,7 @@ class LogisticRegressionBinary(BaseClassifier):
             scope_logger.info(f"Epochs: {epoch} | Best cost: {best_cost:.4f}")
 
     def _fit_newton_method(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+        self, x: Float2D, y: Int1D, sample_weight: Float1D | None
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             # params init
@@ -195,14 +189,14 @@ class LogisticRegressionBinary(BaseClassifier):
                 )
             pbar.close()
 
-    def _sigmoid(self, z: Logits1D) -> Probs1D:
+    def _sigmoid(self, z: Float1D) -> Float1D:
         """
         Numerically stable sigmoid function to prevent overflow.
         """
         return np.where(z >= 0, 1 / (1 + np.exp(-z)), np.exp(z) / (1 + np.exp(z)))
 
     def _cost_fn(
-        self, y_proba: Probs1D, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, y_proba: Float1D, y: Int1D, sample_weight: Float1D | None = None
     ) -> float:
         """
         NLL loss.
@@ -218,11 +212,11 @@ class LogisticRegressionBinary(BaseClassifier):
 
     def _cost_d(
         self,
-        y_proba: Probs1D,
-        y: TargetLabels,
-        x: Features,
-        sample_weight: Samples1D | None = None,
-    ) -> Gradient1D:
+        y_proba: Float1D,
+        y: Int1D,
+        x: Float2D,
+        sample_weight: Float1D | None = None,
+    ) -> Float1D:
         errors = y_proba - y
         if sample_weight is not None:
             grad = (sample_weight * errors) @ x / sample_weight.sum()
@@ -230,7 +224,7 @@ class LogisticRegressionBinary(BaseClassifier):
             grad = errors @ x / x.shape[0]
         return grad
 
-    def _hessian(self, y_proba: Probs1D, x: Features) -> Features2D:
+    def _hessian(self, y_proba: Float1D, x: Float2D) -> Float2D:
         """
         Calculate Hessian and return shape (n_features + 1, n_features + 1) that includes the intercept.
         """
@@ -256,7 +250,7 @@ class LogisticRegression(BaseClassifier):
 
     def __init__(
         self,
-        alpha: PositiveFloat = 0.1,
+        alpha: float = 0.1,
         verbose: VerboseType = VerboseLevel.INFO,
     ):
         super().__init__(verbose)
@@ -266,12 +260,12 @@ class LogisticRegression(BaseClassifier):
         self.batch_size = 32
         self.alpha = alpha
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
         labels = proba.argmax(axis=1)
         return labels
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -279,7 +273,7 @@ class LogisticRegression(BaseClassifier):
         proba = self._softmax(z)
         return proba
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         """
         Returns log-probabilities of shape (n_samples, n_classes)
         """
@@ -289,7 +283,7 @@ class LogisticRegression(BaseClassifier):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -306,7 +300,7 @@ class LogisticRegression(BaseClassifier):
         return self
 
     def _fit_gradient(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+        self, x: Float2D, y: Int1D, sample_weight: Float1D | None
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             self.classes_ = np.unique(y)
@@ -364,7 +358,7 @@ class LogisticRegression(BaseClassifier):
             scope_logger.info(f"Epochs: {epoch} | Best cost: {best_cost:.4f}")
 
     def _fit_newton_method(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
+        self, x: Float2D, y: Int1D, sample_weight: Float1D | None
     ) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             self.classes_ = np.unique(y)
@@ -413,7 +407,7 @@ class LogisticRegression(BaseClassifier):
                 )
             pbar.close()
 
-    def _softmax(self, z: Logits1D) -> Probs2D:
+    def _softmax(self, z: Float2D) -> Float2D:
         """
         Numerically stable softmax function to prevent overflow.
         """
@@ -422,7 +416,7 @@ class LogisticRegression(BaseClassifier):
         return proba
 
     def _cost_fn(
-        self, y_proba: Probs2D, y: TargetLabels, sample_weight: Samples1D | None
+        self, y_proba: Float2D, y: Int1D, sample_weight: Float1D | None
     ) -> float:
         """
         Cross-entropy NLL (multi-class) loss.
@@ -439,11 +433,11 @@ class LogisticRegression(BaseClassifier):
 
     def _cost_d(
         self,
-        y_proba: Probs2D,
-        y: TargetLabels,
-        x: Features,
-        sample_weight: Samples1D | None,
-    ) -> Gradient2D:
+        y_proba: Float2D,
+        y: Int1D,
+        x: Float2D,
+        sample_weight: Float1D | None,
+    ) -> Float2D:
         """
         Gradient in the shape of (n_classes, n_features + 1)
         """
@@ -456,7 +450,7 @@ class LogisticRegression(BaseClassifier):
             grad = error.T @ x / x.shape[0]
         return grad
 
-    def _hessian(self, y_proba: Probs2D, x: Features) -> Features2D:
+    def _hessian(self, y_proba: Float2D, x: Float2D) -> Float2D:
         """
         Calculate Hessian of shape (n_classes * (n_features + 1), n_classes * (n_features + 1)) that includes the intercept.
         """

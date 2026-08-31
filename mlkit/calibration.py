@@ -3,18 +3,16 @@ from typing import Literal, Self
 
 import numpy as np
 import scipy.optimize as opt
+from numpy.typing import ArrayLike
 from sklearn.model_selection import KFold
 
 from .base import BaseClassifier
 from .linear_model import LogisticRegressionBinary
 from .utils._logging import scope_logger_level
 from .utils._typing import (
-    Features,
-    Logits1D,
-    PositiveInt,
-    Probs2D,
-    Samples1D,
-    TargetLabels,
+    Float1D,
+    Float2D,
+    Int1D,
     VerboseLevel,
 )
 from .utils._validation import Interval, _validate_params
@@ -44,7 +42,7 @@ class CalibratedClassifier(BaseClassifier):
         self,
         model: BaseClassifier,
         method: Literal["sigmoid", "temperature"],
-        cv: PositiveInt = 5,
+        cv: int = 5,
         ensemble: bool = False,
     ) -> None:
         super().__init__(verbose=VerboseLevel.SILENT)
@@ -61,7 +59,7 @@ class CalibratedClassifier(BaseClassifier):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
 
@@ -122,7 +120,7 @@ class CalibratedClassifier(BaseClassifier):
             self.is_fitted_ = True
             return self
 
-    def _optimize_temperature(self, scores: np.ndarray, y: np.ndarray) -> float:
+    def _optimize_temperature(self, scores: Float2D, y: Int1D) -> float:
         """
         Optimizes the temperature T by minimizing Negative Log-Likelihood (NLL).
         """
@@ -141,7 +139,7 @@ class CalibratedClassifier(BaseClassifier):
         res = opt.minimize(nll_loss, x0=[1.0], bounds=[(1e-2, 10.0)], method="L-BFGS-B")
         return float(res.x.item())
 
-    def _softmax(self, z: Logits1D) -> Probs2D:
+    def _softmax(self, z: Float1D) -> Float2D:
         """
         Numerically stable softmax function to prevent overflow.
         """
@@ -149,7 +147,7 @@ class CalibratedClassifier(BaseClassifier):
         proba = exp_z / exp_z.sum(axis=1, keepdims=True)
         return proba
 
-    def _convert_ovo_to_logits(self, scores: np.ndarray) -> np.ndarray:
+    def _convert_ovo_to_logits(self, scores: Float2D) -> Float2D:
         """
         Aggregates One-vs-One decision scores into a logit-like matrix for Softmax.
         Each OvO score (i vs j) contributes positively to class i and negatively to class j.
@@ -168,7 +166,7 @@ class CalibratedClassifier(BaseClassifier):
                 col_idx += 1
         return logits
 
-    def _decision_function(self, x: Features) -> Samples1D:
+    def _decision_function(self, x: Float2D) -> Float1D:
         """
         Returns the average decision function across all CV folds.
         """
@@ -179,11 +177,11 @@ class CalibratedClassifier(BaseClassifier):
         else:
             return self.models_[0].decision_function(x)
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
         return self.classes_[np.argmax(proba, axis=-1)]
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         scores = self._decision_function(x)
 
         if len(self.classes_) > 2:
@@ -194,7 +192,7 @@ class CalibratedClassifier(BaseClassifier):
                 scores = scores[:, np.newaxis]
             return self.logistic_.predict_proba(scores[:, 0:1])
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         proba = self._predict_proba(x)
         proba = np.log(np.clip(proba, 1e-15, 1.0 - 1e-15))
         return proba

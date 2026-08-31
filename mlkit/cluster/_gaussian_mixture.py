@@ -4,19 +4,15 @@ from dataclasses import dataclass
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseClusterer
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    ClusterLabels,
-    Features,
     Float1D,
     Float2D,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveInt,
-    Probs2D,
+    Int1D,
     RandomStateType,
     VerboseLevel,
     VerboseType,
@@ -64,7 +60,7 @@ class GaussianMixture(BaseClusterer):
         covariances: np.ndarray | None = None
         precisions: np.ndarray | None = None
         precisions_cholesky: np.ndarray | None = None
-        n_iter: NonNegativeInt | None = None
+        n_iter: int | None = None
 
     _parameter_constraints = {
         "n_components": [Interval(int, 1, None, "left")],
@@ -84,12 +80,12 @@ class GaussianMixture(BaseClusterer):
 
     def __init__(
         self,
-        n_components: PositiveInt = 1,
+        n_components: int = 1,
         covariance_type: Literal["full", "tied", "diag", "spherical"] = "full",
-        tol: NonNegativeFloat = 0.001,
-        reg_covar: NonNegativeFloat = 1e-06,
-        max_iter: PositiveInt = 100,
-        n_init: PositiveInt = 1,
+        tol: float = 0.001,
+        reg_covar: float = 1e-06,
+        max_iter: int = 100,
+        n_init: int = 1,
         init_params: Literal[
             "kmeans", "k-means++", "random", "random_from_data"
         ] = "kmeans",
@@ -98,8 +94,8 @@ class GaussianMixture(BaseClusterer):
         precisions_init: np.ndarray | None = None,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-        verbose_interval: PositiveInt = 10,
-    ):
+        verbose_interval: int = 10,
+    ) -> None:
         super().__init__(verbose, random_state)
         # internally created
         self.weights_ = None
@@ -125,7 +121,7 @@ class GaussianMixture(BaseClusterer):
         self.verbose_interval = verbose_interval
 
     def _init_fn(
-        self, x: Features
+        self, x: Float2D
     ) -> tuple[Float2D, Float1D, np.ndarray, np.ndarray, np.ndarray]:
         n_samples, n_features = x.shape
 
@@ -204,25 +200,25 @@ class GaussianMixture(BaseClusterer):
 
         return means, weights, covariances, precisions, precisions_cholesky
 
-    def predict(self, x: Features) -> ClusterLabels:
+    def predict(self, x: ArrayLike) -> Int1D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self._predict(x)
 
-    def _predict(self, x: Features) -> ClusterLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         log_joint = self._predict_joint_log_proba(x)
         preds = log_joint.argmax(axis=1)
 
         return preds
 
-    def predict_proba(self, x: Features) -> Probs2D:
+    def predict_proba(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self._predict_proba(x)
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         """
         Returns cluster assignment probabilities (soft labels); shape (n_samples, n_clusters)
         """
@@ -233,7 +229,7 @@ class GaussianMixture(BaseClusterer):
 
         return proba
 
-    def _predict_joint_log_proba(self, x: Features) -> Probs2D:
+    def _predict_joint_log_proba(self, x: Float2D) -> Float2D:
         log_gaussians = self._get_log_gaussian(
             x, self.means_, self.precisions_cholesky_
         )
@@ -244,7 +240,7 @@ class GaussianMixture(BaseClusterer):
         return log_joint
 
     @_validate_params({"n_samples": [Interval(int, 1, None, "left")]})
-    def sample(self, n_samples: PositiveInt = 1) -> tuple[Features, ClusterLabels]:
+    def sample(self, n_samples: int = 1) -> tuple[Float2D, Int1D]:
         """
         Generate random samples from the fitted Gaussian distribution.
 
@@ -268,12 +264,12 @@ class GaussianMixture(BaseClusterer):
 
         return x, labels
 
-    def fit_predict(self, x: Features, y: None = None) -> ClusterLabels:
+    def fit_predict(self, x: ArrayLike, y: None = None) -> Int1D:
         self.fit(x, y)
         return self._predict(x)
 
     @_validate_params
-    def fit(self, x: Features, y: None = None) -> Self:
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
         x, y, _ = self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -285,7 +281,7 @@ class GaussianMixture(BaseClusterer):
 
             return self
 
-    def _fit(self, x: Features) -> None:
+    def _fit(self, x: Float2D) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
 
@@ -393,7 +389,7 @@ class GaussianMixture(BaseClusterer):
             self.n_iter_ = best_iter.n_iter
 
     def _get_log_gaussian(
-        self, x: Features, means: Float2D, precisions_cholesky: np.ndarray
+        self, x: Float2D, means: Float2D, precisions_cholesky: np.ndarray
     ) -> Float2D:
         """
         Logarithmic implementation of Gaussian PDF.
@@ -416,7 +412,7 @@ class GaussianMixture(BaseClusterer):
             log_gaussians[k] = norm_const - 0.5 * mhd
         return log_gaussians.T
 
-    def _score(self, x: Features, y: None = None):
+    def _score(self, x: Float2D, y: None = None) -> float:
         """
         Compute the per-sample average log-likelihood of the given data x.
 

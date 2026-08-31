@@ -8,15 +8,14 @@ from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
-    Samples1D,
-    TargetLabels,
+    Int1D,
 )
 
 logger = logging.getLogger(__name__)
 
 
 def confusion_matrix(
-    y_true: TargetLabels, y_pred: TargetLabels, sample_weight: Samples1D | None = None
+    y_true: Int1D, y_pred: Int1D, sample_weight: Float1D | None = None
 ) -> Float2D:
     """
     Has the same as sklearn consusion matrix structure.
@@ -41,7 +40,7 @@ def confusion_matrix(
 
 
 def accuracy(
-    y_true: TargetLabels, y_pred: TargetLabels, sample_weight: Samples1D | None = None
+    y_true: Int1D, y_pred: Int1D, sample_weight: Float1D | None = None
 ) -> float:
     n_samples = len(y_true)
     if sample_weight is None:
@@ -54,10 +53,10 @@ def accuracy(
 
 
 def balanced_accuracy(
-    y_true: TargetLabels,
-    y_pred: TargetLabels,
+    y_true: Int1D,
+    y_pred: Int1D,
     *,
-    sample_weight: Samples1D | None = None,
+    sample_weight: Float1D | None = None,
     adjusted: bool = False,
 ) -> float:
     """Compute the balanced accuracy to deal with imbalanced datasets in binary/multiclass classification.
@@ -90,12 +89,12 @@ def balanced_accuracy(
 
 
 def _get_classification_metrics(
-    y_true: TargetLabels,
-    y_pred: TargetLabels,
+    y_true: Int1D,
+    y_pred: Int1D,
     beta: float = 1.0,
     average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
     pos_label: int = 1,
-    sample_weight: Samples1D | None = None,
+    sample_weight: Float1D | None = None,
 ) -> tuple[
     float,
     float | Float1D,
@@ -188,8 +187,8 @@ def _get_classification_metrics(
 
 
 def classification_report(
-    y_true: TargetLabels,
-    y_pred: TargetLabels,
+    y_true: Int1D,
+    y_pred: Int1D,
     beta: float = 1.0,
     return_dataframe: bool = False,
 ) -> pd.DataFrame | str:

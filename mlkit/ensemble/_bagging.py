@@ -2,6 +2,7 @@ import copy
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, BaseRegressor
@@ -9,15 +10,12 @@ from mlkit.metrics import accuracy, coefficient_of_determination
 from mlkit.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
-    NonNegativeInt,
-    PositiveFloat,
-    PositiveInt,
-    Probs2D,
+    Float1D,
+    Float2D,
+    Float3D,
+    Int1D,
+    Int2D,
     RandomStateType,
-    Samples1D,
-    TargetLabels,
-    TargetValues,
     VerboseLevel,
     VerboseType,
 )
@@ -62,9 +60,9 @@ class BaggingRegressor(BaseRegressor):
     def __init__(
         self,
         estimator: BaseRegressor | None = None,
-        n_estimators: PositiveInt = 10,
-        max_samples: PositiveInt | PositiveFloat | None = None,
-        max_features: PositiveInt | PositiveFloat = 1.0,
+        n_estimators: int = 10,
+        max_samples: int | float | None = None,
+        max_features: int | float = 1.0,
         bootstrap: bool = True,
         bootstrap_features: bool = False,
         oob_score: bool = False,
@@ -87,15 +85,15 @@ class BaggingRegressor(BaseRegressor):
         self.bootstrap_features = bootstrap_features
         self.oob_score = oob_score
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         preds = self._estimator_predict(x)
         preds = preds.T
         preds = preds.mean(axis=1)
         return preds
 
     def _estimator_predict(
-        self, x: Features, estimator_indices: list[NonNegativeInt] | None = None
-    ) -> np.ndarray:
+        self, x: Float2D, estimator_indices: list[int] | None = None
+    ) -> Int2D:
         """
         Wrapper method for general estimator prediction.
         Applicable for both oob_score and typical estimation.
@@ -114,7 +112,7 @@ class BaggingRegressor(BaseRegressor):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: Float1D | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -130,9 +128,7 @@ class BaggingRegressor(BaseRegressor):
             scope_logger.info("Model training completed successfully.")
         return self
 
-    def _fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None
-    ) -> None:
+    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D | None) -> None:
         n_samples, n_features = x.shape
 
         match self.max_samples:
@@ -181,7 +177,7 @@ class BaggingRegressor(BaseRegressor):
         if self.oob_score:
             self.oob_score_ = self._get_oob_score(x, y)
 
-    def _get_oob_score(self, x: Features, y: TargetValues) -> float:
+    def _get_oob_score(self, x: Float2D, y: Float1D) -> float:
         common_indices = set(self.estimators_samples_[0])
         for indices in self.estimators_samples_[1:]:
             common_indices.intersection_update(indices)
@@ -252,9 +248,9 @@ class BaggingClassifier(BaseClassifier):
     def __init__(
         self,
         estimator: BaseClassifier | None = None,
-        n_estimators: PositiveInt = 10,
-        max_samples: PositiveInt | PositiveFloat | None = None,
-        max_features: PositiveInt | PositiveFloat = 1.0,
+        n_estimators: int = 10,
+        max_samples: int | float | None = None,
+        max_features: int | float = 1.0,
         bootstrap: bool = True,
         bootstrap_features: bool = False,
         oob_score: bool = False,
@@ -279,7 +275,7 @@ class BaggingClassifier(BaseClassifier):
         self.bootstrap_features = bootstrap_features
         self.oob_score = oob_score
 
-    def _predict(self, x: Features) -> TargetLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         preds = None
         if callable(getattr(self.estimator_, "predict_proba", None)):
             probs = self._predict_proba(x)
@@ -289,7 +285,7 @@ class BaggingClassifier(BaseClassifier):
             preds = votes.argmax(axis=1)
         return preds
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -302,7 +298,7 @@ class BaggingClassifier(BaseClassifier):
             probs = votes / self.n_estimators
         return probs
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -310,7 +306,7 @@ class BaggingClassifier(BaseClassifier):
         log_probs = np.log(probs)
         return log_probs
 
-    def _get_votes(self, x: Features) -> np.ndarray:
+    def _get_votes(self, x: Float2D) -> Int2D:
         preds = self._estimator_predict(x, "predict")
         # aggregate preds by sample
         preds = preds.T
@@ -323,10 +319,10 @@ class BaggingClassifier(BaseClassifier):
 
     def _estimator_predict(
         self,
-        x: Features,
+        x: Float2D,
         method: Literal["predict", "predict_proba"],
-        estimator_indices: list[NonNegativeInt] | None = None,
-    ) -> np.ndarray:
+        estimator_indices: list[int] | None = None,
+    ) -> Float3D | Int2D:
         """
         Wrapper method for general estimator prediction.
         Applicable for both oob_score and typical estimation.
@@ -356,7 +352,7 @@ class BaggingClassifier(BaseClassifier):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -377,9 +373,7 @@ class BaggingClassifier(BaseClassifier):
 
             return self
 
-    def _fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None
-    ) -> None:
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> None:
         n_samples, n_features = x.shape
 
         match self.max_samples:
@@ -428,7 +422,7 @@ class BaggingClassifier(BaseClassifier):
         if self.oob_score:
             self.oob_score_ = self._get_oob_score(x, y)
 
-    def _get_oob_score(self, x: Features, y: TargetLabels) -> float:
+    def _get_oob_score(self, x: Float2D, y: Int1D) -> float:
         common_indices = set(self.estimators_samples_[0])
         for indices in self.estimators_samples_[1:]:
             common_indices.intersection_update(indices)

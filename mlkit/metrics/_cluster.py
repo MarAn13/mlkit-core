@@ -6,11 +6,10 @@ import pandas as pd
 
 from mlkit.utils._ops import dijkstra, safe_divide
 from mlkit.utils._typing import (
-    ClusterLabels,
-    Features,
+    Float2D,
+    Int1D,
     Int2D,
     MetricType,
-    Samples2D,
 )
 
 from ._pairwise import pairwise_distances
@@ -18,7 +17,7 @@ from ._pairwise import pairwise_distances
 logger = logging.getLogger(__name__)
 
 
-def contingency(labels_true: ClusterLabels, labels_pred: ClusterLabels) -> Int2D:
+def contingency(labels_true: Int1D, labels_pred: Int1D) -> Int2D:
     """
     Make the contingency table.
     """
@@ -32,7 +31,7 @@ def contingency(labels_true: ClusterLabels, labels_pred: ClusterLabels) -> Int2D
     return contingency
 
 
-def rand_index(labels_true: ClusterLabels, labels_pred: ClusterLabels) -> float:
+def rand_index(labels_true: Int1D, labels_pred: Int1D) -> float:
     """
     Computes Rand Index (RI) with value range [0.0, 1.0].
     RI = agreeing_pairs / total_pairs
@@ -57,9 +56,7 @@ def rand_index(labels_true: ClusterLabels, labels_pred: ClusterLabels) -> float:
     return ri
 
 
-def adjusted_rand_index(
-    labels_true: ClusterLabels, labels_pred: ClusterLabels
-) -> float:
+def adjusted_rand_index(labels_true: Int1D, labels_pred: Int1D) -> float:
     """
     Computes Adjusted Rand Index (ARI) using the Hubert and Arabie formula.
     Using the https://en.wikipedia.org/wiki/Rand_index#Definition_2
@@ -99,7 +96,7 @@ def adjusted_rand_index(
     return float(ari)
 
 
-def mutual_information(labels_true: ClusterLabels, labels_pred: ClusterLabels) -> float:
+def mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float:
     """
     Mutual Information (MI).
     Using the https://en.wikipedia.org/wiki/Adjusted_mutual_information#Mutual_information_of_two_partitions
@@ -138,9 +135,7 @@ def mutual_information(labels_true: ClusterLabels, labels_pred: ClusterLabels) -
     return mi
 
 
-def adjusted_mutual_information(
-    labels_true: ClusterLabels, labels_pred: ClusterLabels
-) -> float:
+def adjusted_mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float:
     """
     Adjusted Mutual Information (AMI).
     Using the https://en.wikipedia.org/wiki/Adjusted_mutual_information#Adjustment_for_chance
@@ -208,8 +203,8 @@ def adjusted_mutual_information(
 
 
 def silhouette_score(
-    x: Features | Samples2D,
-    labels: ClusterLabels,
+    x: Float2D,
+    labels: Int1D,
     metric: MetricType = "euclidean",
 ) -> float:
     """
@@ -274,7 +269,7 @@ def silhouette_score(
     return float(np.mean(s))
 
 
-def geodesic_silhouette_score(x: Features, labels: ClusterLabels) -> float:
+def geodesic_silhouette_score(x: Float2D, labels: Int1D) -> float:
     """
     Compute the non-linear geodesic silhouette score over all points (mean).
 
@@ -330,9 +325,9 @@ def geodesic_silhouette_score(x: Features, labels: ClusterLabels) -> float:
 
 
 def _get_clustering_metrics(
-    labels_pred: ClusterLabels,
-    labels_true: ClusterLabels | None = None,
-    x: Features | None = None,
+    labels_pred: Int1D,
+    labels_true: Int1D | None = None,
+    x: Float2D | None = None,
 ) -> tuple[float, float, float, float, float, float]:
     ri = ari = mi = ami = np.nan
     if labels_true is not None:
@@ -355,9 +350,9 @@ def _get_clustering_metrics(
 
 
 def clustering_report(
-    labels_pred: ClusterLabels,
-    labels_true: ClusterLabels | None = None,
-    x: Features | None = None,
+    labels_pred: Int1D,
+    labels_true: Int1D | None = None,
+    x: Float2D | None = None,
     return_dataframe: bool = False,
 ) -> pd.DataFrame | str:
     ri, ari, mi, ami, s_score, geodesic_score = _get_clustering_metrics(

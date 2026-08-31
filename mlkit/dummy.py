@@ -1,18 +1,16 @@
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from .base import BaseClassifier, BaseRegressor
 from .utils._logging import scope_logger_level
 from .utils._ops import weighted_median
 from .utils._typing import (
-    Features,
-    NonNegativeFloat,
-    Probs2D,
+    Float1D,
+    Float2D,
+    Int1D,
     RandomStateType,
-    Samples1D,
-    TargetLabels,
-    TargetValues,
     VerboseLevel,
     VerboseType,
 )
@@ -45,7 +43,7 @@ class DummyRegressor(BaseRegressor):
         self,
         strategy: Literal["mean", "median", "quantile", "constant"] = "mean",
         constant: int | float | None = None,
-        quantile: NonNegativeFloat | None = None,
+        quantile: float | None = None,
         verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
         super().__init__(verbose)
@@ -57,13 +55,13 @@ class DummyRegressor(BaseRegressor):
         self.constant = constant
         self.quantile = quantile
 
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Int1D:
         n_samples = x.shape[0]
         return np.full(n_samples, fill_value=self.constant_)
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetValues, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -80,7 +78,7 @@ class DummyRegressor(BaseRegressor):
 
             return self
 
-    def _fit(self, x: Features, y: TargetValues, sample_weight: Samples1D) -> None:
+    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_features = x.shape[1]
 
@@ -150,12 +148,12 @@ class DummyClassifier(BaseClassifier):
         self.strategy = strategy
         self.constant = constant
 
-    def _predict(self, x: Features) -> TargetValues:
+    def _predict(self, x: Float2D) -> Float1D:
         proba = self._predict_proba(x)
         preds = np.argmax(proba, axis=1)
         return self.classes_[preds]
 
-    def _predict_proba(self, x: Features) -> Probs2D:
+    def _predict_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -181,7 +179,7 @@ class DummyClassifier(BaseClassifier):
 
         return proba
 
-    def _predict_log_proba(self, x: Features) -> Probs2D:
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
         """
         Returns probabilities of shape (n_samples, n_classes)
         """
@@ -192,7 +190,7 @@ class DummyClassifier(BaseClassifier):
 
     @_validate_params
     def fit(
-        self, x: Features, y: TargetLabels, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -209,7 +207,7 @@ class DummyClassifier(BaseClassifier):
 
             return self
 
-    def _fit(self, x: Features, y: TargetValues, sample_weight: Samples1D) -> None:
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_features = x.shape[1]
             classes = np.unique(y)

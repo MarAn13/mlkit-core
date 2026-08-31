@@ -1,6 +1,7 @@
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseProjection
@@ -8,15 +9,9 @@ from mlkit.decomposition import PCA
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
     Float2D,
     MetricType,
-    NonNegativeFloat,
-    PositiveFloat,
-    PositiveInt,
-    ProjectedFeatures,
     RandomStateType,
-    Samples2D,
     VerboseLevel,
     VerboseType,
 )
@@ -65,13 +60,13 @@ class TSNE(BaseProjection):
 
     def __init__(
         self,
-        n_components: PositiveInt = 2,
-        perplexity: PositiveFloat = 30.0,
-        early_exaggeration: PositiveFloat = 12.0,
-        learning_rate: PositiveFloat | Literal["auto"] = "auto",
-        max_iter: PositiveInt = 300,
-        n_iter_without_progress: PositiveInt = 100,
-        min_grad_norm: NonNegativeFloat = 1e-7,
+        n_components: int = 2,
+        perplexity: float = 30.0,
+        early_exaggeration: float = 12.0,
+        learning_rate: float | Literal["auto"] = "auto",
+        max_iter: int = 300,
+        n_iter_without_progress: int = 100,
+        min_grad_norm: float = 1e-7,
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         init: Literal["random", "pca"] | Float2D = "pca",
@@ -99,7 +94,7 @@ class TSNE(BaseProjection):
         self.init = init
 
     @_validate_params
-    def fit(self, x: Features, y: None = None) -> Self:
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
         x, y, _ = self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -127,7 +122,7 @@ class TSNE(BaseProjection):
 
             return self
 
-    def _fit(self, x: Features, y: None = None) -> None:
+    def _fit(self, x: Float2D, y: None = None) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
 
@@ -227,11 +222,11 @@ class TSNE(BaseProjection):
                 f"Iterations: {self.n_iter_} | Cost: {self.kl_divergence_:.4f}"
             )
 
-    def fit_transform(self, x: Features, y: None = None) -> ProjectedFeatures:
+    def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
         self.fit(x)
         return self.embedding_
 
-    def _cost_fn(self, p: Samples2D, q: Samples2D) -> float:
+    def _cost_fn(self, p: Float2D, q: Float2D) -> float:
         q_safe = np.clip(q, 1e-12, None)
 
         nonzero = p > 1e-12

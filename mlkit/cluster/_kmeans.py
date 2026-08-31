@@ -4,20 +4,16 @@ from dataclasses import dataclass
 from typing import Literal, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseClusterer
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    ClusterLabels,
-    Features,
+    Float1D,
     Float2D,
     Int1D,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveInt,
     RandomStateType,
-    Samples1D,
     VerboseLevel,
     VerboseType,
 )
@@ -43,12 +39,12 @@ class KMeans(BaseClusterer):
         inertia: float = np.inf
         clusters: Float2D | None = None
         labels: Int1D | None = None
-        n_iter: NonNegativeInt | None = None
+        n_iter: int | None = None
 
     @dataclass(slots=True, frozen=True)
     class IterInit:
         inertia: float = np.inf
-        cluster_index: NonNegativeInt | None = None
+        cluster_index: int | None = None
 
     _parameter_constraints = {
         "n_clusters": [Interval(int, 1, None, "left")],
@@ -62,11 +58,11 @@ class KMeans(BaseClusterer):
 
     def __init__(
         self,
-        n_clusters: PositiveInt = 8,
+        n_clusters: int = 8,
         init: Literal["k-means++", "random"] | Callable | np.ndarray = "k-means++",
-        n_init: Literal["auto"] | PositiveInt = "auto",
-        max_iter: PositiveInt = 300,
-        tol: NonNegativeFloat = 0.0001,
+        n_init: Literal["auto"] | int = "auto",
+        max_iter: int = 300,
+        tol: float = 0.0001,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
     ):
@@ -84,13 +80,13 @@ class KMeans(BaseClusterer):
         self.max_iter = max_iter
         self.tol = tol
 
-    def predict(self, x: Features) -> ClusterLabels:
+    def predict(self, x: ArrayLike) -> Int1D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self._predict(x)
 
-    def _predict(self, x: Features) -> ClusterLabels:
+    def _predict(self, x: Float2D) -> Int1D:
         """
         Returns:
             labels: indices of clusters assigned; shape (n_samples,)
@@ -99,13 +95,13 @@ class KMeans(BaseClusterer):
         labels = np.argmin(distance, axis=1)
         return labels
 
-    def transform(self, x: Features) -> Float2D:
+    def transform(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
         return self._transform(x)
 
-    def _transform(self, x: Features) -> Float2D:
+    def _transform(self, x: Float2D) -> Float2D:
         """
         Returns:
             distance: Euclidean distance
@@ -114,14 +110,14 @@ class KMeans(BaseClusterer):
         return distance
 
     def fit_transform(
-        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
     ) -> Float2D:
         self.fit(x, y, sample_weight)
         return self._transform(x)
 
     @_validate_params
     def fit(
-        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
     ) -> Self:
         x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
@@ -179,8 +175,8 @@ class KMeans(BaseClusterer):
             return self
 
     def _fit_lloyd(
-        self, x: Features, sample_weight: Samples1D
-    ) -> tuple[float, Float2D, Int1D, NonNegativeInt]:
+        self, x: Float2D, sample_weight: Float1D
+    ) -> tuple[float, Float2D, Int1D, int]:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples, n_features = x.shape
 
@@ -244,9 +240,9 @@ class KMeans(BaseClusterer):
 
     def _init_kmeans_pp(
         self,
-        x: Features,
-        sample_weight: Samples1D,
-        n_trials: NonNegativeInt | None = None,
+        x: Float2D,
+        sample_weight: Float1D,
+        n_trials: int | None = None,
     ) -> Float2D:
         """
         Greedy k-means++ algorithm implementation. Analogous to sklearn's.
@@ -296,7 +292,7 @@ class KMeans(BaseClusterer):
 
         return clusters
 
-    def _init_random(self, x: Features) -> Float2D:
+    def _init_random(self, x: Float2D) -> Float2D:
         """
         Returns:
             clusters: np.ndarray; shape (n_clusters, n_features)
@@ -312,7 +308,7 @@ class KMeans(BaseClusterer):
         return clusters
 
     def _score(
-        self, x: Features, y: None = None, sample_weight: Samples1D | None = None
+        self, x: Float2D, y: None = None, sample_weight: Float1D | None = None
     ) -> float:
         """
         Opposite of the value of x on the K-means objective.

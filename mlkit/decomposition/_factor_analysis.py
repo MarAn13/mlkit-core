@@ -3,19 +3,14 @@ from dataclasses import dataclass
 from typing import Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
-    Features1D,
-    Features2D,
+    Float1D,
     Float2D,
-    NonNegativeFloat,
-    NonNegativeInt,
-    PositiveInt,
     RandomStateType,
-    Samples1D,
     VerboseLevel,
     VerboseType,
 )
@@ -45,10 +40,10 @@ class FactorAnalysis(BaseProjection):
         log_ll: float = -np.inf
         loglike_: list[float] | None = None
         converged: bool | None = None
-        means: Features1D | None = None
-        psi: Features1D | None = None
+        means: Float1D | None = None
+        psi: Float1D | None = None
         Lambda: Float2D | None = None
-        n_iter: NonNegativeInt | None = None
+        n_iter: int | None = None
 
     _parameter_constraints = {
         "n_components": [Interval(int, 1, None, "left"), None],
@@ -63,14 +58,14 @@ class FactorAnalysis(BaseProjection):
 
     def __init__(
         self,
-        n_components: PositiveInt | None = None,
-        tol: NonNegativeFloat = 0.01,
-        max_iter: PositiveInt = 1000,
-        n_init: PositiveInt = 1,
-        noise_variance_init: Features1D | None = None,
+        n_components: int | None = None,
+        tol: float = 0.01,
+        max_iter: int = 1000,
+        n_init: int = 1,
+        noise_variance_init: Float1D | None = None,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-        verbose_interval: PositiveInt = 10,
+        verbose_interval: int = 10,
     ):
         super().__init__(verbose, random_state)
         # internally created
@@ -87,7 +82,7 @@ class FactorAnalysis(BaseProjection):
         self.noise_variance_init = noise_variance_init
         self.verbose_interval = verbose_interval
 
-    def _init_fn(self, x: Features) -> tuple[Features1D, Features1D, Float2D]:
+    def _init_fn(self, x: Float2D) -> tuple[Float1D, Float1D, Float2D]:
         """
         Computes initial estimates for means, psi and Lambda.
 
@@ -137,7 +132,7 @@ class FactorAnalysis(BaseProjection):
         return means, psi, Lambda
 
     @_validate_params
-    def fit(self, x: Features, y: None = None) -> Self:
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
         x, y, _ = self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -164,9 +159,7 @@ class FactorAnalysis(BaseProjection):
 
             return self
 
-    def _fit(
-        self, x: Features
-    ) -> tuple[Features1D, Features1D, Float2D, list[float], NonNegativeInt]:
+    def _fit(self, x: Float2D) -> tuple[Float1D, Float1D, Float2D, list[float], int]:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples = x.shape[0]
 
@@ -256,7 +249,7 @@ class FactorAnalysis(BaseProjection):
 
             return means, psi, Lambda, loglike, n_iter
 
-    def get_covariance(self) -> Features2D:
+    def get_covariance(self) -> Float2D:
         """
         Estimate data covariance using the model.
 
@@ -268,7 +261,7 @@ class FactorAnalysis(BaseProjection):
         cov = self.components_.T @ self.components_ + np.diag(self.noise_variance_)
         return cov
 
-    def _transform(self, x: Features) -> Float2D:
+    def _transform(self, x: Float2D) -> Float2D:
         """
         Apply dimensionality reduction to x using the model.
 
@@ -282,7 +275,7 @@ class FactorAnalysis(BaseProjection):
 
         return means_zx.T
 
-    def score_samples(self, x: Features) -> Samples1D:
+    def score_samples(self, x: ArrayLike) -> Float1D:
         """
         Compute the log-likelihood of each sample.
 
@@ -299,7 +292,7 @@ class FactorAnalysis(BaseProjection):
 
         return log_likelihood
 
-    def score(self, x: Features, y: None = None) -> float:
+    def score(self, x: ArrayLike, y: None = None) -> float:
         """
         Compute the average log-likelihood of the samples.
 
@@ -319,7 +312,7 @@ class FactorAnalysis(BaseProjection):
         matrix = matrix + np.eye(*matrix.shape) * reg_covar
         return matrix
 
-    def _get_log_gaussian(self, x_centered: Features, cov: Features2D) -> Samples1D:
+    def _get_log_gaussian(self, x_centered: Float2D, cov: Float2D) -> Float1D:
         """
         Logarithmic implementation of Gaussian PDF.
 

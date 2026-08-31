@@ -5,28 +5,13 @@ from functools import wraps
 from typing import Any, Literal, get_args, get_origin
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from ._typing import (
-    ClusterLabels,
-    Features,
-    Features1D,
-    Features2D,
     Float1D,
     Float2D,
-    Gradient1D,
-    Gradient2D,
     Int1D,
     Int2D,
-    Logits1D,
-    Logits2D,
-    PositiveInt,
-    Probs1D,
-    Probs2D,
-    ProjectedFeatures,
-    Samples1D,
-    Samples2D,
-    TargetLabels,
-    TargetValues,
 )
 
 
@@ -87,31 +72,18 @@ def _check_array_type(val: Any, alias: Any) -> bool:
 
     # 1D float
     if alias in [
-        Samples1D,
-        Features1D,
-        TargetValues,
-        Logits1D,
-        Probs1D,
-        Gradient1D,
         Float1D,
     ]:
         return val.ndim == 1 and np.issubdtype(val.dtype, np.floating)
 
     # 2D float
     if alias in [
-        Features,
-        Features2D,
-        Samples2D,
-        ProjectedFeatures,
-        Logits2D,
-        Probs2D,
-        Gradient2D,
         Float2D,
     ]:
         return val.ndim == 2 and np.issubdtype(val.dtype, np.floating)
 
     # 1D int
-    if alias in [TargetLabels, ClusterLabels, Int1D]:
+    if alias in [Int1D]:
         return val.ndim == 1 and np.issubdtype(val.dtype, np.integer)
 
     # 2D int
@@ -231,7 +203,7 @@ def _validate_params(constraints: dict | Callable | None = None):
     return decorator
 
 
-def _check_sample_weight(sample_weight: Any, n_samples: PositiveInt) -> Samples1D:
+def _check_sample_weight(sample_weight: Any, n_samples: int) -> Float1D:
     """
     Validates sample weights against the number of samples.
     """
@@ -264,7 +236,7 @@ def _check_sample_weight(sample_weight: Any, n_samples: PositiveInt) -> Samples1
     return sw_arr
 
 
-def _check_array(x: Any, ensure_2d: bool = True) -> Features:
+def _check_array(x: ArrayLike, ensure_2d: bool = True) -> Float2D:
     try:
         x_arr = np.asarray(x, dtype=np.float64)
     except (ValueError, TypeError) as e:
@@ -282,7 +254,9 @@ def _check_array(x: Any, ensure_2d: bool = True) -> Features:
     return x_arr
 
 
-def _check_x_y(x: Any, y: Any, ensure_2d: bool = True) -> tuple[np.ndarray, np.ndarray]:
+def _check_x_y(
+    x: ArrayLike, y: ArrayLike, ensure_2d: bool = True
+) -> tuple[np.ndarray, np.ndarray]:
     x_arr = _check_array(x, ensure_2d=ensure_2d)
     try:
         y_arr = np.asarray(y)

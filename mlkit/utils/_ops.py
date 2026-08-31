@@ -4,10 +4,9 @@ from dataclasses import dataclass
 from typing import Self
 
 import numpy as np
-import numpy.typing as npt
+from numpy.typing import ArrayLike
 
-from ._typing import Features, Int2D, Literal, NonNegativeFloat, PositiveInt
-from ._validation import _check_array
+from ._typing import Float2D, Int2D, Literal
 
 
 @dataclass(slots=True, frozen=True)
@@ -126,7 +125,9 @@ def weighted_median(
             return preds
 
 
-def safe_divide(numer: npt.ArrayLike, denom: npt.ArrayLike, fill_val: float = 0.0):
+def safe_divide(
+    numer: ArrayLike, denom: ArrayLike, fill_val: float = 0.0
+) -> np.ndarray:
     """
     Safely process zero division case (if any).
     """
@@ -141,8 +142,8 @@ def safe_divide(numer: npt.ArrayLike, denom: npt.ArrayLike, fill_val: float = 0.
 
 
 def dijkstra(
-    root: Hashable, adj_list: dict[Hashable, list[tuple[NonNegativeFloat, Hashable]]]
-) -> dict[Hashable, NonNegativeFloat]:
+    root: Hashable, adj_list: dict[Hashable, list[tuple[float, Hashable]]]
+) -> dict[Hashable, float]:
     """
     Computes the shortest paths from a single source node using Dijkstra's algorithm.
 
@@ -173,9 +174,7 @@ def dijkstra(
 
 
 class Binarizer:
-    def __init__(
-        self, max_bins: PositiveInt, method: Literal["linear", "quantile"]
-    ) -> None:
+    def __init__(self, max_bins: int, method: Literal["linear", "quantile"]) -> None:
         # internal
         self.bins_edges_ = None
         self.bins_values_ = None
@@ -186,15 +185,15 @@ class Binarizer:
         self.max_bins = max_bins
         self.method = method
 
-    def fit_transform(self, x: Features) -> Int2D:
+    def fit_transform(self, x: Float2D) -> Int2D:
         self.fit(x)
         return self.transform(x)
 
-    def fit(self, x: Features) -> Self:
+    def fit(self, x: Float2D) -> Self:
         self._fit(x)
         return self
 
-    def _fit(self, x: Features) -> None:
+    def _fit(self, x: Float2D) -> None:
         n_features = x.shape[1]
 
         self.bins_edges_ = []
@@ -242,7 +241,7 @@ class Binarizer:
 
         self.n_features_in_ = n_features
 
-    def transform(self, x: Features) -> Int2D:
+    def transform(self, x: Float2D) -> Int2D:
         n_features = x.shape[1]
         if n_features != self.n_features_in_:
             raise RuntimeError(
@@ -251,7 +250,7 @@ class Binarizer:
 
         return self._transform(x)
 
-    def _transform(self, x: Features) -> Int2D:
+    def _transform(self, x: Float2D) -> Int2D:
         n_samples, n_features = x.shape
 
         bins_indices = np.zeros((n_samples, n_features), dtype=np.uint8)
@@ -265,7 +264,7 @@ class Binarizer:
 
         return bins_indices
 
-    def inverse_transform(self, x: Int2D) -> Features:
+    def inverse_transform(self, x: Int2D) -> Float2D:
         x = x.astype(np.uint8)
         n_features = x.shape[1]
 
@@ -276,7 +275,7 @@ class Binarizer:
 
         return self._inverse_transform(x)
 
-    def _inverse_transform(self, x: Int2D) -> Features:
+    def _inverse_transform(self, x: Int2D) -> Float2D:
         x_real = np.stack(
             [self.bins_values_[i][x[:, i]] for i in range(self.n_features_in_)], axis=1
         )

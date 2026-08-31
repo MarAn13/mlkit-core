@@ -4,7 +4,7 @@ from typing import Literal, override
 import numpy as np
 
 from mlkit.utils._ops import EPS, safe_divide, weighted_median
-from mlkit.utils._typing import Float1D, PositiveInt, TargetLabels, TargetValues
+from mlkit.utils._typing import Float1D, Int1D
 
 
 class BaseCriterion(ABC): ...
@@ -15,7 +15,7 @@ class BaseRegressionCriterion(BaseCriterion):
         super().__init__()
         self.value_method = value_method
 
-    def node_value(self, y: TargetValues, sample_weight: Float1D) -> float:
+    def node_value(self, y: Float1D, sample_weight: Float1D) -> float:
         """Calculate a node value (average or median)."""
         match self.value_method:
             case "average":
@@ -30,17 +30,17 @@ class BaseRegressionCriterion(BaseCriterion):
 
     @abstractmethod
     def impurity(
-        self, y: TargetValues, node_value: np.floating, sample_weight: Float1D, /
+        self, y: Float1D, node_value: np.floating, sample_weight: Float1D, /
     ) -> float:
         """Calculate the impurity of a node."""
 
 
 class BaseClassificationCriterion(BaseCriterion):
-    def __init__(self, n_classes: PositiveInt) -> None:
+    def __init__(self, n_classes: int) -> None:
         super().__init__()
         self.n_classes = n_classes
 
-    def node_value(self, y: TargetLabels, sample_weight: Float1D) -> Float1D:
+    def node_value(self, y: Int1D, sample_weight: Float1D) -> Float1D:
         """Calculate a node value (weighted class proportions)."""
         class_counts_weighted = np.bincount(
             y, weights=sample_weight, minlength=self.n_classes
@@ -66,7 +66,7 @@ class SquaredErrorCriterion(BaseRegressionCriterion):
 
     @override
     def impurity(
-        self, y: TargetValues, y_mean: np.floating, sample_weight: Float1D, /
+        self, y: Float1D, y_mean: np.floating, sample_weight: Float1D, /
     ) -> float:
         sq_error = (y - y_mean) ** 2
         impurity = float(
@@ -86,7 +86,7 @@ class AbsoluteErrorCriterion(BaseRegressionCriterion):
 
     @override
     def impurity(
-        self, y: TargetValues, y_median: np.floating, sample_weight: Float1D, /
+        self, y: Float1D, y_median: np.floating, sample_weight: Float1D, /
     ) -> float:
         abs_error = np.abs(y - y_median)
         impurity = float(
@@ -104,7 +104,7 @@ class PoissonCriterion(BaseRegressionCriterion):
 
     @override
     def impurity(
-        self, y: TargetValues, y_mean: np.floating, sample_weight: Float1D, /
+        self, y: Float1D, y_mean: np.floating, sample_weight: Float1D, /
     ) -> float:
         error_scale = safe_divide(y, y_mean, fill_val=EPS.SMOOTH)
         # to avoid log(0)

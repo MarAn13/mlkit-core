@@ -1,18 +1,14 @@
 from typing import Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
-    Features,
-    Features2D,
     Float1D,
     Float2D,
     Int1D,
-    PositiveInt,
-    ProjectedFeatures,
-    Samples1D,
     VerboseLevel,
     VerboseType,
 )
@@ -42,11 +38,11 @@ class PCA(BaseProjection):
 
     def __init__(
         self,
-        n_components: PositiveInt | None = None,
+        n_components: int | None = None,
         use_std: bool = True,
         whiten: bool = False,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose)
         # internally created
         self.n_components_ = None
@@ -64,7 +60,7 @@ class PCA(BaseProjection):
         self.whiten = whiten
 
     @_validate_params
-    def fit(self, x: Features, y: None = None) -> Self:
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
         x, y, _ = self._validate_data(x, y, reset=True)
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             scope_logger.info("Configuring parameters...")
@@ -104,7 +100,7 @@ class PCA(BaseProjection):
             return self
 
     def _fit(
-        self, x: Features, y: None = None
+        self, x: Float2D, y: None = None
     ) -> tuple[Int1D, Float1D, Float1D, float, Float1D]:
         n_samples, n_features = x.shape
         # pre-process data
@@ -129,9 +125,7 @@ class PCA(BaseProjection):
             singular_values,
         )
 
-    def _process_data(
-        self, x: Features | ProjectedFeatures, backward: bool = False
-    ) -> Features | ProjectedFeatures:
+    def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
         """
         Apply data processing: center, scale.
         If backward=True, restore the original data.
@@ -149,7 +143,7 @@ class PCA(BaseProjection):
 
         return x
 
-    def _transform(self, x: Features) -> ProjectedFeatures:
+    def _transform(self, x: Float2D) -> Float2D:
         """
         Apply dimensionality reduction to x using the model.
 
@@ -164,7 +158,7 @@ class PCA(BaseProjection):
 
         return x_new
 
-    def _inverse_transform(self, x: ProjectedFeatures) -> Features:
+    def _inverse_transform(self, x: Float2D) -> Float2D:
         """
         Apply inverse dimensionality reduction (return back to the original) to x using the model.
 
@@ -185,7 +179,7 @@ class PCA(BaseProjection):
         x_original = self._process_data(x_original, backward=True)
         return x_original
 
-    def get_covariance(self) -> Features2D:
+    def get_covariance(self) -> Float2D:
         """
         Estimates the original covariance matrix (emulates PPCA).
         Formula from Bishop 12.2 PPCA:
@@ -202,7 +196,7 @@ class PCA(BaseProjection):
 
         return cov
 
-    def score_samples(self, x: Features) -> Samples1D:
+    def score_samples(self, x: ArrayLike) -> Float1D:
         """
         Compute the log-likelihood of each sample (emulates PPCA).
 
@@ -219,7 +213,7 @@ class PCA(BaseProjection):
 
         return log_likelihood
 
-    def score(self, x: Features, y: None = None) -> float:
+    def score(self, x: ArrayLike, y: None = None) -> float:
         """
         Compute the average log-likelihood of the samples (emulates PPCA).
 
@@ -230,7 +224,7 @@ class PCA(BaseProjection):
         x, y, _ = self._validate_data(x, y)
         return np.mean(self.score_samples(x))
 
-    def _get_log_gaussian(self, x_centered: Features, cov: Features2D) -> Samples1D:
+    def _get_log_gaussian(self, x_centered: Float2D, cov: Float2D) -> Float1D:
         """
         Logarithmic implementation of Gaussian PDF.
 
