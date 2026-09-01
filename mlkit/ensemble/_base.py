@@ -55,7 +55,7 @@ class BaseGradientBoosting:
         "validation_fraction": [Interval(float, 0.0, 1.0, "neither")],
         "n_iter_no_change": [Interval(int, 1, None, "left"), None],
         "tol": [Interval(float, 0.0, None, "left")],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -79,6 +79,8 @@ class BaseGradientBoosting:
         validation_fraction: float,
         n_iter_no_change: int | None,
         tol: float,
+        random_state: RandomStateType,
+        verbose: VerboseType,
     ) -> None:
         self._is_classification = None
         # internal
@@ -115,6 +117,8 @@ class BaseGradientBoosting:
         self.validation_fraction = validation_fraction
         self.n_iter_no_change = n_iter_no_change
         self.tol = tol
+        self.verbose = verbose
+        self.random_state = random_state
 
     def apply(self, x: ArrayLike) -> Int2D | Int3D:
         """
@@ -142,30 +146,21 @@ class BaseGradientBoosting:
 
         return x_node_ids
 
-    def _fit(
+    def _fit_base(
         self,
         x: Float2D,
         y: Int1D | Float1D,
-        sample_weight: Float1D | None,
+        sample_weight: Float1D,
     ) -> None:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+        if self.warm_start:
+            if self.n_estimators_ is None:
+                msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
+                warnings.warn(msg)
+            elif self.n_estimators_ >= self.n_estimators:
+                msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified n_estimators ({self.n_estimators}). Training skipped."
+                warnings.warn(msg)
 
-            if sample_weight is None:
-                sample_weight = np.ones(x.shape[0], dtype=np.float64)
-
-            if self.warm_start:
-                if self.n_estimators_ is None:
-                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
-                    warnings.warn(msg)
-                elif self.n_estimators_ >= self.n_estimators:
-                    msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified n_estimators ({self.n_estimators}). Training skipped."
-                    warnings.warn(msg)
-
-            self._fit_ensemble(x, y, sample_weight)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
+        self._fit_ensemble(x, y, sample_weight)
 
     def _fit_ensemble(
         self, x: Float2D, y: Int1D | Float1D, sample_weight: Float1D
@@ -463,7 +458,7 @@ class BaseHistGradientBoosting:
         ],
         "n_iter_no_change": [Interval(int, 1, None, "left")],
         "tol": [Interval(float, 0.0, None, "left")],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -537,7 +532,7 @@ class BaseHistGradientBoosting:
         )
         return self._predict(x)
 
-    def _fit(
+    def _fit_base(
         self,
         x: Float2D,
         y: Float1D,
@@ -564,8 +559,6 @@ class BaseHistGradientBoosting:
             )
 
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
-
             n_samples = x.shape[0]
             n_samples_val = x_val.shape[0] if x_val is not None else None
 
@@ -597,9 +590,6 @@ class BaseHistGradientBoosting:
                 self.do_early_stopping_ = self.early_stopping
 
             self._fit_ensemble(x, y, sample_weight, x_val, y_val, sample_weight_val)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
 
     def _fit_ensemble(
         self,

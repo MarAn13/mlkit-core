@@ -10,6 +10,7 @@ from mlkit.utils._ops import EPS, weighted_median
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
+    Int1D,
     RandomStateType,
     VerboseLevel,
     VerboseType,
@@ -100,6 +101,8 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
             validation_fraction=validation_fraction,
             n_iter_no_change=n_iter_no_change,
             tol=tol,
+            random_state=self._rng,
+            verbose=self._verbose,
         )
 
     def _predict(self, x: Float2D) -> Float1D:
@@ -113,8 +116,16 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
+        x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
+        if sw_arr is None:
+            sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
+        self._fit(x_arr, y_arr, sw_arr)
+        self.is_fitted_ = True
+
+        return self
+
+    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
         self.loss_ = _LOSSES[self.loss]()
         match self.loss:
             case "squared_error":
@@ -142,9 +153,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
 
         self.n_trees_per_iteration_ = 1
 
-        self._fit(x, y, sample_weight)
-
-        return self
+        self._fit_base(x, y, sample_weight)
 
     def _gamma_squared_error(self, y: Float1D, y_pred: Float1D, w: Float1D) -> float:
         return np.average(y - y_pred, weights=w)
@@ -260,6 +269,8 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
             validation_fraction=validation_fraction,
             n_iter_no_change=n_iter_no_change,
             tol=tol,
+            random_state=self._rng,
+            verbose=self._verbose,
         )
 
         self.classes_ = None
@@ -319,8 +330,16 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
+        x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
+        if sw_arr is None:
+            sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
+        self._fit(x_arr, y_arr, sw_arr)
+        self.is_fitted_ = True
+
+        return self
+
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         self.classes_ = np.unique(y)
         self.n_classes_ = self.classes_.size
 
@@ -357,9 +376,7 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         else:
             self.n_trees_per_iteration_ = 1
 
-        self._fit(x, y, sample_weight)
-
-        return self
+        self._fit_base(x, y, sample_weight)
 
     def _gamma_log_loss(
         self,

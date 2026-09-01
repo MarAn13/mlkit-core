@@ -1,8 +1,6 @@
 import random
-from typing import Self
 
 import numpy as np
-from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseRegressor
@@ -13,7 +11,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class LinearRegression(BaseRegressor):
@@ -40,16 +38,13 @@ class LinearRegression(BaseRegressor):
         self.theta_ = None
         self.batch_size = 32
         self.alpha = alpha  # lr
+        self.verbose = verbose
 
     def _predict(self, x: Float2D) -> Float1D:
         return self.intercept_ + self.theta_ @ x.T
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             scope_logger.info("Fitting using the normal equations.")
             try:
                 self._fit_normal_equations(x, y, sample_weight)
@@ -58,14 +53,9 @@ class LinearRegression(BaseRegressor):
                     "Normal equations failed. Fitting using gradient method"
                 )
                 self._fit_gradient(x, y, sample_weight)
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-        return self
 
-    def _fit_gradient(
-        self, x: Float2D, y: Float1D, sample_weight: Float1D | None
-    ) -> None:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+    def _fit_gradient(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             # params init
             self.intercept_ = 0
             self.theta_ = np.zeros((x.shape[1],))
@@ -87,7 +77,7 @@ class LinearRegression(BaseRegressor):
                 desc="Running gradient descent...",
                 total=max_epoch,
                 mininterval=0.5,
-                disable=self.verbose == VerboseLevel.SILENT,
+                disable=self._verbose == VerboseLevel.SILENT,
             )
             while stop_iter < max_stop_iter and epoch < max_epoch:
                 random.shuffle(batches)
@@ -123,7 +113,7 @@ class LinearRegression(BaseRegressor):
             scope_logger.info(f"Epochs: {epoch} | Best cost: {best_cost:.4f}")
 
     def _fit_normal_equations(
-        self, x: Float2D, y: Float1D, sample_weight: Float1D | None = None
+        self, x: Float2D, y: Float1D, sample_weight: Float1D
     ) -> None:
         # add intercept term
         X = np.concat([np.ones((x.shape[0], 1)), x], axis=1)

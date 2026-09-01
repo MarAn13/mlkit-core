@@ -1,14 +1,12 @@
 import copy
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
-from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.metrics import accuracy, coefficient_of_determination
 from mlkit.tree import DecisionTreeClassifier, DecisionTreeRegressor
-from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -19,7 +17,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class BaggingRegressor(BaseRegressor):
@@ -53,7 +51,7 @@ class BaggingRegressor(BaseRegressor):
         "bootstrap": [bool],
         "bootstrap_features": [bool],
         "oob_score": [bool],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -84,6 +82,8 @@ class BaggingRegressor(BaseRegressor):
         self.bootstrap = bootstrap
         self.bootstrap_features = bootstrap_features
         self.oob_score = oob_score
+        self.verbose = verbose
+        self.random_state = random_state
 
     def _predict(self, x: Float2D) -> Int1D:
         preds = self._estimator_predict(x)
@@ -110,25 +110,12 @@ class BaggingRegressor(BaseRegressor):
             result[i] = estimator.predict(x[:, feature_indices])
         return result
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: Float1D | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
+        if self.estimator is None:
+            self.estimator_ = DecisionTreeRegressor(verbose=self.verbose)
+        else:
+            self.estimator_ = self.estimator
 
-            if self.estimator is None:
-                self.estimator_ = DecisionTreeRegressor(verbose=self.verbose)
-            else:
-                self.estimator_ = self.estimator
-
-            self._fit(x, y, sample_weight)
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-        return self
-
-    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D | None) -> None:
         n_samples, n_features = x.shape
 
         match self.max_samples:
@@ -241,7 +228,7 @@ class BaggingClassifier(BaseClassifier):
         "bootstrap": [bool],
         "bootstrap_features": [bool],
         "oob_score": [bool],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -256,7 +243,7 @@ class BaggingClassifier(BaseClassifier):
         oob_score: bool = False,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose, random_state)
         # internally created
         self.classes_ = None
@@ -274,6 +261,8 @@ class BaggingClassifier(BaseClassifier):
         self.bootstrap = bootstrap
         self.bootstrap_features = bootstrap_features
         self.oob_score = oob_score
+        self.verbose = verbose
+        self.random_state = random_state
 
     def _predict(self, x: Float2D) -> Int1D:
         preds = None
@@ -350,30 +339,15 @@ class BaggingClassifier(BaseClassifier):
                     result[i] = estimator.predict(x[:, feature_indices])
         return result
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        self.classes_ = np.unique(y)
+        self.n_classes_ = self.classes_.size
 
-            self.classes_ = np.unique(y)
-            self.n_classes_ = self.classes_.size
+        if self.estimator is None:
+            self.estimator_ = DecisionTreeClassifier(verbose=self.verbose)
+        else:
+            self.estimator_ = self.estimator
 
-            if self.estimator is None:
-                self.estimator_ = DecisionTreeClassifier(verbose=self.verbose)
-            else:
-                self.estimator_ = self.estimator
-
-            self._fit(x, y, sample_weight)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> None:
         n_samples, n_features = x.shape
 
         match self.max_samples:
@@ -417,6 +391,7 @@ class BaggingClassifier(BaseClassifier):
             self.estimators_samples_.append(_samples_indices)
             self.estimators_features_.append(_feature_indices)
             pbar.update(1)
+
         pbar.close()
 
         if self.oob_score:

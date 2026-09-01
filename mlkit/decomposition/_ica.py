@@ -1,8 +1,7 @@
 from collections.abc import Callable
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
-from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection
 from mlkit.utils._logging import scope_logger_level
@@ -13,7 +12,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class ICA(BaseProjection):
@@ -38,7 +37,7 @@ class ICA(BaseProjection):
         "tol": [Interval(float, 0.0, None, "left")],
         "alpha": [Interval(float, 0.0, None, "neither")],
         "w_init": [Float2D, None],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -65,12 +64,11 @@ class ICA(BaseProjection):
         self.tol = tol
         self.alpha = alpha
         self.w_init = w_init
+        self.verbose = verbose
+        self.random_state = random_state
 
-    @_validate_params
-    def fit(self, x: ArrayLike, y: None = None) -> Self:
-        x, y, _ = self._validate_data(x, y, reset=True)
+    def _fit(self, x: Float2D) -> None:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
             n_features = x.shape[1]
 
             if self.n_components is None:
@@ -82,20 +80,6 @@ class ICA(BaseProjection):
                 self.w_init_ = self.w_init
             else:
                 self.w_init_ = self._rng.normal(size=(self.n_components, n_features))
-
-            components, mixing, n_iter = self._fit(x)
-            self.components_ = components
-            self.mixing_ = mixing
-            self.n_iter_ = n_iter
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit(self, x: Float2D, y: None = None) -> tuple[Float2D, Float2D, int]:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
 
             x = self._process_data(x)
             W = self.w_init_
@@ -120,7 +104,9 @@ class ICA(BaseProjection):
             mixing = np.linalg.pinv(W)
             n_iter = i + 1
 
-            return components, mixing, n_iter
+            self.components_ = components
+            self.mixing_ = mixing
+            self.n_iter_ = n_iter
 
     def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
         """
@@ -203,7 +189,7 @@ class FastICA(BaseProjection):
         "tol": [Interval(float, 0.0, None, "left")],
         "w_init": [Float2D, None],
         "whiten_solver": ["eigh", "svd"],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -242,73 +228,53 @@ class FastICA(BaseProjection):
         self.tol = tol
         self.w_init = w_init
         self.whiten_solver = whiten_solver
+        self.random_state = random_state
+        self.verbose = verbose
 
-    @_validate_params
-    def fit(self, x: ArrayLike, y: None = None) -> Self:
-        x, y, _ = self._validate_data(x, y, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+    def _fit(self, x: Float2D) -> None:
+        n_features = x.shape[1]
 
-            n_features = x.shape[1]
-            self.n_features_in_ = n_features
+        if self.n_components is None:
+            self.n_components = n_features
 
-            if self.n_components is None:
-                self.n_components = n_features
+        if self.whiten not in [False, "arbitrary-variance", "unit-variance"]:
+            raise ValueError(
+                f"whiten: Expected False or 'arbitrary-variance' or 'unit-variance'. Got {self.whiten} instead."
+            )
 
-            if self.whiten not in [False, "arbitrary-variance", "unit-variance"]:
-                raise ValueError(
-                    f"whiten: Expected False or 'arbitrary-variance' or 'unit-variance'. Got {self.whiten} instead."
-                )
-
-            if self.whiten:
-                self.mean_ = x.mean(axis=0)
-                x_centered = x - self.mean_
-                EVec, EVal = self._get_eigen(x_centered, method=self.whiten_solver)
-                EVec_q, EVal_q = EVec[: self.n_components], EVal[: self.n_components]
-                if self.whiten == "unit-variance":
-                    eps = 1e-10
-                    EVal_q = np.clip(
-                        EVal_q, a_min=eps, a_max=None
-                    )  # numerical stability
-                    D_q = np.diag(1.0 / np.sqrt(EVal_q))  # inverse of diagonal
-                    self.whitening_ = D_q @ EVec_q
-                else:
-                    self.whitening_ = EVec_q
-
-            match self.fun:
-                case _ if callable(self.fun):
-                    self.fun_ = self.fun
-                case "logcosh":
-                    self.fun_ = self._fun_logcosh
-                case "exp":
-                    self.fun_ = self._fun_exp
-                case "cube":
-                    self.fun_ = self._fun_cube
-
-            if self.fun_args is None:
-                self.fun_args_ = {}
+        if self.whiten:
+            self.mean_ = x.mean(axis=0)
+            x_centered = x - self.mean_
+            EVec, EVal = self._get_eigen(x_centered, method=self.whiten_solver)
+            EVec_q, EVal_q = EVec[: self.n_components], EVal[: self.n_components]
+            if self.whiten == "unit-variance":
+                eps = 1e-10
+                EVal_q = np.clip(EVal_q, a_min=eps, a_max=None)  # numerical stability
+                D_q = np.diag(1.0 / np.sqrt(EVal_q))  # inverse of diagonal
+                self.whitening_ = D_q @ EVec_q
             else:
-                self.fun_args_ = self.fun_args
+                self.whitening_ = EVec_q
 
-            if self.w_init is not None:
-                self.w_init_ = self.w_init
-            else:
-                self.w_init_ = self._rng.normal(
-                    size=(self.n_components, self.n_components)
-                )
+        match self.fun:
+            case _ if callable(self.fun):
+                self.fun_ = self.fun
+            case "logcosh":
+                self.fun_ = self._fun_logcosh
+            case "exp":
+                self.fun_ = self._fun_exp
+            case "cube":
+                self.fun_ = self._fun_cube
 
-            components, mixing, n_iter = self._fit(x)
-            self.components_ = components
-            self.mixing_ = mixing
-            self.n_iter_ = n_iter
+        if self.fun_args is None:
+            self.fun_args_ = {}
+        else:
+            self.fun_args_ = self.fun_args
 
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
+        if self.w_init is not None:
+            self.w_init_ = self.w_init
+        else:
+            self.w_init_ = self._rng.normal(size=(self.n_components, self.n_components))
 
-            return self
-
-    def _fit(self, x: Float2D, y: None = None) -> tuple[Float2D, Float2D, int]:
-        n_samples, n_features = x.shape
         if self.whiten:
             x = (x - self.mean_) @ self.whitening_.T
         W = self.w_init_
@@ -324,7 +290,9 @@ class FastICA(BaseProjection):
             components = W
         mixing = np.linalg.pinv(components)
 
-        return components, mixing, n_iter
+        self.components_ = components
+        self.mixing_ = mixing
+        self.n_iter_ = n_iter
 
     def _cu_parallel(self, x: Float2D, W: Float2D) -> tuple[Float2D, int]:
         """

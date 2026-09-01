@@ -1,6 +1,6 @@
 import copy
 from collections.abc import Callable
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -17,7 +17,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class SVR(BaseRegressor):
@@ -62,7 +62,7 @@ class SVR(BaseRegressor):
         gamma: Literal["scale", "auto"] | float = "scale",
         verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
-        super().__init__(verbose)
+        super().__init__(verbose=verbose)
         self.max_iter = max_iter
         self.dual_coef_ = None  # dual coefficients (non-zero Lagrange)
         self.intercept_ = None
@@ -87,45 +87,27 @@ class SVR(BaseRegressor):
         )
         return preds
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Setting prior statistics...")
-            if callable(self.kernel):
-                self._kernel_fn = self.kernel
-            else:
-                self._kernel_fn = self._get_kernel_fn(self.kernel)
+    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
+        if callable(self.kernel):
+            self._kernel_fn = self.kernel
+        else:
+            self._kernel_fn = self._get_kernel_fn(self.kernel)
 
-            if self.gamma == "scale":
-                self._gamma = 1 / (x.shape[1] * x.var())
-            elif self.gamma == "auto":
-                self._gamma = 1 / x.shape[1]
-            elif isinstance(self.gamma, (int, float)):
-                self._gamma = float(self.gamma)
+        if self.gamma == "scale":
+            self._gamma = 1 / (x.shape[1] * x.var())
+        elif self.gamma == "auto":
+            self._gamma = 1 / x.shape[1]
+        elif isinstance(self.gamma, (int, float)):
+            self._gamma = float(self.gamma)
 
-            try:
-                alphas, intercept = self._fit_smo(x, y, sample_weight)
-            except Exception as e:
-                msg = "SMO fitting has not finished successfully."
-                scope_logger.critical(msg)
-                raise RuntimeError(msg) from e
+        try:
+            self._fit_smo(x, y, sample_weight)
+        except Exception as e:
+            msg = "SMO fitting has not finished successfully."
+            raise RuntimeError(msg) from e
 
-            self.support_ = np.arange(x.shape[0])[alphas != 0]
-            self.support_vectors_ = x[self.support_]
-            self.dual_coef_ = alphas[self.support_]
-            self.intercept_ = intercept
-
-            self.is_fitted_ = True
-
-            return self
-
-    def _fit_smo(
-        self, x: Float2D, y: Float1D, sample_weight: Float1D | None
-    ) -> tuple[Float1D, float]:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+    def _fit_smo(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             # init params
             n_samples = x.shape[0]
             alphas = np.zeros(n_samples)
@@ -191,7 +173,10 @@ class SVR(BaseRegressor):
                     "SMO failed to converge within the iteration limit."
                 )
 
-            return alphas, intercept
+            self.support_ = np.arange(n_samples)[alphas != 0]
+            self.support_vectors_ = x[self.support_]
+            self.dual_coef_ = alphas[self.support_]
+            self.intercept_ = intercept
 
     def _get_kernel_fn(
         self, kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable
@@ -523,75 +508,54 @@ class SVCBinary(BaseClassifier):
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         raise NotImplementedError()
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            if self.probability:
-                model = copy.deepcopy(self)
-                model.probability = False
-                self.model_ = CalibratedClassifier(model, "sigmoid")
-                self.model_.fit(x, y, sample_weight)
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        if self.probability:
+            model = copy.deepcopy(self)
+            model.probability = False
+            self.model_ = CalibratedClassifier(model, "sigmoid")
+            self.model_.fit(x, y, sample_weight)
 
-                # aggregate statistics
-                cv_models = self.model_.models_
-                all_support = []
-                all_sv = []
-                for model in cv_models:
-                    all_support.append(model.support_)
-                    all_sv.append(model.support_vectors_)
+            # aggregate statistics
+            cv_models = self.model_.models_
+            all_support = []
+            all_sv = []
+            for model in cv_models:
+                all_support.append(model.support_)
+                all_sv.append(model.support_vectors_)
 
-                self.support_vectors_ = np.unique(np.vstack(all_sv), axis=0)
-                self.support_ = all_support
-                self.intercept_ = np.mean([model.intercept_ for model in cv_models])
-                self.dual_coef_ = [model.dual_coef_ for model in cv_models]
+            self.support_vectors_ = np.unique(np.vstack(all_sv), axis=0)
+            self.support_ = all_support
+            self.intercept_ = np.mean([model.intercept_ for model in cv_models])
+            self.dual_coef_ = [model.dual_coef_ for model in cv_models]
+        else:
+            self.model_ = self
+            y = self._convert_target(y)
+            if callable(self.kernel):
+                self._kernel_fn = self.kernel
             else:
-                scope_logger.info("Configuring parameters...")
-                self.model_ = self
-                y = self._convert_target(y)
-                if callable(self.kernel):
-                    self._kernel_fn = self.kernel
-                else:
-                    self._kernel_fn = self._get_kernel_fn(self.kernel)
+                self._kernel_fn = self._get_kernel_fn(self.kernel)
 
-                if self.gamma == "scale":
-                    self._gamma = 1 / (x.shape[1] * x.var())
-                elif self.gamma == "auto":
-                    self._gamma = 1 / x.shape[1]
-                elif isinstance(self.gamma, (int, float)):
-                    self._gamma = float(self.gamma)
+            if self.gamma == "scale":
+                self._gamma = 1 / (x.shape[1] * x.var())
+            elif self.gamma == "auto":
+                self._gamma = 1 / x.shape[1]
+            elif isinstance(self.gamma, (int, float)):
+                self._gamma = float(self.gamma)
 
-                try:
-                    alphas, intercept = self._fit_smo(x, y, sample_weight)
-                except Exception as e:
-                    msg = "SMO fitting has not finished successfully."
-                    scope_logger.critical(msg)
-                    raise RuntimeError(msg) from e
+            try:
+                self._fit_smo(x, y, sample_weight)
+            except Exception as e:
+                msg = "SMO fitting has not finished successfully."
+                raise RuntimeError(msg) from e
 
-                self.support_ = np.arange(x.shape[0])[alphas > 0]
-                self.support_vectors_ = x[self.support_]
-                self.dual_coef_ = alphas[self.support_] * y[self.support_]
-                self.intercept_ = intercept
-                scope_logger.info("Model training completed successfully.")
-
-            self.is_fitted_ = True
-            return self
-
-    def _fit_smo(
-        self, x: Float2D, y: Int1D, sample_weight: Float1D | None
-    ) -> tuple[Float1D, float]:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+    def _fit_smo(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             # init params
             n_samples = x.shape[0]
             alphas = np.zeros(n_samples)
             intercept = 0.0
-            if sample_weight is not None:
-                weights = sample_weight / sample_weight.mean()
-                C = weights * self.C
-            else:
-                C = np.full((n_samples), self.C)
+            weights = sample_weight / sample_weight.mean()
+            C = weights * self.C
 
             cached_kernel = self._kernel_fn(x, x)
             E = self._get_error(cached_kernel, y, alphas, intercept)
@@ -649,7 +613,10 @@ class SVCBinary(BaseClassifier):
                     "SMO failed to converge within the iteration limit."
                 )
 
-            return alphas, intercept
+            self.support_ = np.arange(x.shape[0])[alphas > 0]
+            self.support_vectors_ = x[self.support_]
+            self.dual_coef_ = alphas[self.support_] * y[self.support_]
+            self.intercept_ = intercept
 
     def _get_kernel_fn(
         self, kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable
@@ -1018,82 +985,72 @@ class SVC(BaseClassifier):
             "Base uncalibrated OvO model does not produce native log-probabilities."
         )
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        if self.probability:
+            self.classes_ = np.unique(y)
+            n_classes = len(self.classes_)
+            calibration_method = "temperature" if n_classes > 2 else "sigmoid"
 
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            if self.probability:
-                self.classes_ = np.unique(y)
-                n_classes = len(self.classes_)
-                calibration_method = "temperature" if n_classes > 2 else "sigmoid"
+            self.model_ = CalibratedClassifier(
+                self, method=calibration_method, cv=5, ensemble=False
+            )
+            self.model_.fit(x, y, sample_weight)
+            model_fitted = self.model_.models_[0]
 
-                self.model_ = CalibratedClassifier(
-                    self, method=calibration_method, cv=5, ensemble=False
+            # aggregate statistics
+            self.classes_ = model_fitted.classes_
+            self.class_pairs_ = model_fitted.class_pairs_
+            self.models_ = model_fitted.models_
+            self.support_vectors_ = model_fitted.support_vectors_
+            self.support_ = model_fitted.support_
+            self.intercept_ = model_fitted.intercept_
+            self.dual_coef_ = model_fitted.dual_coef_
+        else:
+            self.model_ = self
+            self.classes_ = np.unique(y)
+            n_classes = self.classes_.shape[0]
+            self.intercept_ = np.zeros(int(n_classes * (n_classes - 1) / 2))
+            self.dual_coef_ = []
+            self.support_ = []
+            self.support_vectors_ = []
+
+            pairs = self._get_pairs(x, y)
+            self.models_, self.class_pairs_ = (
+                np.zeros(len(pairs), dtype=object),
+                np.zeros(len(pairs), dtype=object),
+            )
+            pbar = tqdm(
+                desc="Training binary SVCs...",
+                total=len(pairs),
+                mininterval=0.5,
+                disable=self.verbose == VerboseLevel.SILENT,
+            )
+            for i, [[c1, c2], [x_c, y_c]] in enumerate(pairs):
+                model = SVCBinary(
+                    kernel=self.kernel,
+                    C=self.C,
+                    max_iter=self.max_iter,
+                    tol=self.tol,
+                    degree=self.degree,
+                    gamma=self.gamma,
+                    probability=False,
+                    verbose=VerboseLevel.SILENT,
                 )
-                self.model_.fit(x, y, sample_weight)
-                model_fitted = self.model_.models_[0]
+                weights = None
+                if sample_weight is not None:
+                    pair_mask = (y == c1) | (y == c2)
+                    weights = sample_weight[pair_mask]
+                model.fit(x_c, y_c, weights)
+                self.models_[i] = model
+                self.class_pairs_[i] = (c1, c2)
+                self.dual_coef_.append(model.dual_coef_)
+                self.intercept_[i] = model.intercept_
+                self.support_.append(model.support_)
+                self.support_vectors_.append(model.support_vectors_)
+                pbar.update(1)
 
-                # aggregate statistics
-                self.classes_ = model_fitted.classes_
-                self.class_pairs_ = model_fitted.class_pairs_
-                self.models_ = model_fitted.models_
-                self.support_vectors_ = model_fitted.support_vectors_
-                self.support_ = model_fitted.support_
-                self.intercept_ = model_fitted.intercept_
-                self.dual_coef_ = model_fitted.dual_coef_
-            else:
-                scope_logger.info("Configuring parameters...")
-                self.model_ = self
-                self.classes_ = np.unique(y)
-                n_classes = self.classes_.shape[0]
-                self.intercept_ = np.zeros(int(n_classes * (n_classes - 1) / 2))
-                self.dual_coef_ = []
-                self.support_ = []
-                self.support_vectors_ = []
-
-                pairs = self._get_pairs(x, y)
-                self.models_, self.class_pairs_ = (
-                    np.zeros(len(pairs), dtype=object),
-                    np.zeros(len(pairs), dtype=object),
-                )
-                pbar = tqdm(
-                    desc="Training binary SVCs...",
-                    total=len(pairs),
-                    mininterval=0.5,
-                    disable=self.verbose == VerboseLevel.SILENT,
-                )
-                for i, [[c1, c2], [x_c, y_c]] in enumerate(pairs):
-                    model = SVCBinary(
-                        kernel=self.kernel,
-                        C=self.C,
-                        max_iter=self.max_iter,
-                        tol=self.tol,
-                        degree=self.degree,
-                        gamma=self.gamma,
-                        probability=False,
-                        verbose=VerboseLevel.SILENT,
-                    )
-                    weights = None
-                    if sample_weight is not None:
-                        pair_mask = (y == c1) | (y == c2)
-                        weights = sample_weight[pair_mask]
-                    model.fit(x_c, y_c, weights)
-                    self.models_[i] = model
-                    self.class_pairs_[i] = (c1, c2)
-                    self.dual_coef_.append(model.dual_coef_)
-                    self.intercept_[i] = model.intercept_
-                    self.support_.append(model.support_)
-                    self.support_vectors_.append(model.support_vectors_)
-                    pbar.update(1)
-
-                pbar.close()
-                self._transform_sklearn()
-
-            self.is_fitted_ = True
-            return self
+            pbar.close()
+            self._transform_sklearn()
 
     def _transform_sklearn(self) -> None:
         """

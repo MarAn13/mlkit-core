@@ -1,8 +1,7 @@
 import copy
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
-from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, BaseRegressor
@@ -17,7 +16,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class AdaBoostRegressor(BaseRegressor):
@@ -42,7 +41,7 @@ class AdaBoostRegressor(BaseRegressor):
             Interval(float, 0.0, None, "neither"),
         ],
         "loss": ["linear", "square", "exponential"],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -68,6 +67,8 @@ class AdaBoostRegressor(BaseRegressor):
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
         self.loss = loss
+        self.verbose = verbose
+        self.random_state = random_state
 
     def _predict(self, x: Float2D) -> Float1D:
         n_samples = x.shape[0]
@@ -99,39 +100,26 @@ class AdaBoostRegressor(BaseRegressor):
         loss = 1 - np.exp(-np.abs(y_pred - y) / D)
         return loss
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
+        if self.estimator is None:
+            self.estimator_ = DecisionTreeRegressor(
+                max_depth=3, random_state=self._rng, verbose=self.verbose
+            )
+        else:
+            self.estimator_ = self.estimator
 
-            if self.estimator is None:
-                self.estimator_ = DecisionTreeRegressor(
-                    max_depth=3, random_state=self._rng, verbose=self.verbose
+        match self.loss:
+            case "linear":
+                self._loss_fn = self._loss_linear
+            case "square":
+                self._loss_fn = self._loss_square
+            case "exponential":
+                self._loss_fn = self._loss_exp
+            case _:
+                raise ValueError(
+                    f"loss: Expected 'linear', 'square' or 'exponential', got {self.loss} instead."
                 )
-            else:
-                self.estimator_ = self.estimator
 
-            match self.loss:
-                case "linear":
-                    self._loss_fn = self._loss_linear
-                case "square":
-                    self._loss_fn = self._loss_square
-                case "exponential":
-                    self._loss_fn = self._loss_exp
-                case _:
-                    raise ValueError(
-                        f"loss: Expected 'linear', 'square' or 'exponential', got {self.loss} instead."
-                    )
-
-            self._fit_r2(x, y, sample_weight)
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-        return self
-
-    def _fit_r2(self, x: Float2D, y: Float1D, sample_weight: Float1D | None) -> None:
         n_samples = x.shape[0]
         self.estimators_ = []
         self.estimator_weights_ = np.zeros((self.n_estimators))
@@ -139,15 +127,12 @@ class AdaBoostRegressor(BaseRegressor):
 
         indices = np.arange(n_samples)
 
-        if sample_weight is None:
-            sample_weight = np.full((n_samples), 1.0 / n_samples)
-        else:
-            sample_weight /= sample_weight.sum()
+        sample_weight /= sample_weight.sum()
 
         pbar = tqdm(
             desc="Training regressors...",
             total=self.n_estimators,
-            disable=self.verbose == VerboseLevel.SILENT,
+            disable=self._verbose == VerboseLevel.SILENT,
         )
         self.n_estimators_ = 0
         for i in range(self.n_estimators):
@@ -168,7 +153,7 @@ class AdaBoostRegressor(BaseRegressor):
                 self.estimator_weights_ = self.estimator_weights_[: self.n_estimators_]
                 self.estimator_errors_ = self.estimator_errors_[: self.n_estimators_]
                 with scope_logger_level(
-                    self.__class__.__name__, self.verbose
+                    self.__class__.__name__, self._verbose
                 ) as scope_logger:
                     msg = f"Boosting is terminated... Weak learner is not better than random (loss): {loss_mean:.2f} >= 0.5"
                     scope_logger.warning(msg)
@@ -184,6 +169,7 @@ class AdaBoostRegressor(BaseRegressor):
             self.estimator_weights_[i] = weights
             self.n_estimators_ += 1
             pbar.update(1)
+
         pbar.close()
 
 
@@ -207,7 +193,7 @@ class AdaBoostClassifier(BaseClassifier):
         "learning_rate": [
             Interval(float, 0.0, None, "neither"),
         ],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -231,6 +217,8 @@ class AdaBoostClassifier(BaseClassifier):
         self.estimator = estimator
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
+        self.verbose = verbose
+        self.random_state = random_state
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
@@ -261,32 +249,17 @@ class AdaBoostClassifier(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        self.classes_ = np.unique(y)
+        self.n_classes_ = self.classes_.size
 
-            self.classes_ = np.unique(y)
-            self.n_classes_ = self.classes_.size
+        if self.estimator is None:
+            self.estimator_ = DecisionTreeClassifier(
+                max_depth=1, random_state=self._rng, verbose=self.verbose
+            )
+        else:
+            self.estimator_ = self.estimator
 
-            if self.estimator is None:
-                self.estimator_ = DecisionTreeClassifier(
-                    max_depth=1, random_state=self._rng, verbose=self.verbose
-                )
-            else:
-                self.estimator_ = self.estimator
-
-            self._fit_samme(x, y, sample_weight)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit_samme(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> None:
         n_samples = x.shape[0]
         self.estimators_ = [None] * self.n_estimators
         self.estimator_weights_ = np.zeros((self.n_estimators))
@@ -300,7 +273,7 @@ class AdaBoostClassifier(BaseClassifier):
         pbar = tqdm(
             desc="Training classifiers...",
             total=self.n_estimators,
-            disable=self.verbose == VerboseLevel.SILENT,
+            disable=self._verbose == VerboseLevel.SILENT,
         )
         for i in range(self.n_estimators):
             estimator = copy.deepcopy(self.estimator_)
@@ -319,4 +292,5 @@ class AdaBoostClassifier(BaseClassifier):
             self.estimator_errors_[i] = error
             self.estimator_weights_[i] = alphas
             pbar.update(1)
+
         pbar.close()

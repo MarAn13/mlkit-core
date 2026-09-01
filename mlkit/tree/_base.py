@@ -35,7 +35,7 @@ class BaseDecisionTree:
         ],
         "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
         "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -104,7 +104,7 @@ class BaseDecisionTree:
 
         return self.tree_.n_leaves
 
-    def _fit(
+    def _fit_base(
         self,
         x: Float2D,
         y: Int1D | Float1D,

@@ -1,10 +1,6 @@
-from typing import Self
-
 import numpy as np
-from numpy.typing import ArrayLike
 
 from .base import BaseClassifier
-from .utils._logging import scope_logger_level
 from .utils._ops import safe_divide
 from .utils._typing import (
     Float1D,
@@ -13,7 +9,6 @@ from .utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from .utils._validation import _validate_params
 
 
 class GDA(BaseClassifier):
@@ -34,13 +29,14 @@ class GDA(BaseClassifier):
         self,
         is_cov_shared: bool = True,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose)
         self.prior_ = None
         self.mean_ = None
         self.log_det_ = None
         self.cov_inv_ = None
         self.is_cov_shared = is_cov_shared
+        self.verbose = verbose
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
@@ -77,18 +73,8 @@ class GDA(BaseClassifier):
         log_proba = log_likelihood - log_p_x
         return log_proba.T
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Setting prior statistics.")
-            self._set_stats(x, y, sample_weight)
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        self._set_stats(x, y, sample_weight)
 
     def _set_stats(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> None:
         if sample_weight is None:

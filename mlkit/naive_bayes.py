@@ -1,10 +1,7 @@
-from typing import Self
-
 import numpy as np
 from numpy.typing import ArrayLike
 
 from .base import BaseClassifier
-from .utils._logging import scope_logger_level
 from .utils._typing import (
     Float1D,
     Float2D,
@@ -12,7 +9,7 @@ from .utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from .utils._validation import Interval, _validate_params
+from .utils._validation import Interval
 
 
 class MultinomialNB(BaseClassifier):
@@ -31,7 +28,7 @@ class MultinomialNB(BaseClassifier):
         "alpha": [Interval(float, 0.0, None, "neither")],
         "force_alpha": [bool],
         "fit_prior": [bool],
-        "class_prior": [Probs1D, None],
+        "class_prior": [Float1D, None],
         "verbose": [VerboseType],
     }
 
@@ -42,7 +39,7 @@ class MultinomialNB(BaseClassifier):
         fit_prior: bool = True,
         class_prior: Float1D | None = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose)
         # internally created
         self.classes_ = None
@@ -56,6 +53,7 @@ class MultinomialNB(BaseClassifier):
         self.force_alpha = force_alpha
         self.fit_prior = fit_prior
         self.class_prior = class_prior
+        self.verbose = verbose
 
     def _predict(self, x: Float2D) -> Int1D:
         log_joint = self._predict_joint_log_proba(x)
@@ -114,28 +112,11 @@ class MultinomialNB(BaseClassifier):
         log_joint = log_likelihood + self.class_log_prior_[np.newaxis, :]
         return log_joint
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Setting prior statistics.")
-            self.classes_ = np.unique(y)
-            self.n_classes_ = self.classes_.size
-            if not self.force_alpha:
-                self.alpha = np.clip(self.alpha, 1e-10, None)
-
-            self._fit(x, y, sample_weight)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> None:
-        if sample_weight is None:
-            sample_weight = np.ones(x.shape[0], dtype=np.float64)
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        self.classes_ = np.unique(y)
+        self.n_classes_ = self.classes_.size
+        if not self.force_alpha:
+            self.alpha = np.clip(self.alpha, 1e-10, None)
 
         n_features = x.shape[1]
 

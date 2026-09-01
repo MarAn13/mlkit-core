@@ -1,7 +1,6 @@
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
-from numpy.typing import ArrayLike
 
 from .base import BaseClassifier, BaseRegressor
 from .utils._logging import scope_logger_level
@@ -14,7 +13,7 @@ from .utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from .utils._validation import Interval, _validate_params
+from .utils._validation import Interval
 
 
 class DummyRegressor(BaseRegressor):
@@ -54,34 +53,14 @@ class DummyRegressor(BaseRegressor):
         self.strategy = strategy
         self.constant = constant
         self.quantile = quantile
+        self.verbose = verbose
 
     def _predict(self, x: Float2D) -> Int1D:
         n_samples = x.shape[0]
         return np.full(n_samples, fill_value=self.constant_)
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
-
-            n_samples = len(y)
-            if sample_weight is None:
-                sample_weight = np.ones(n_samples)
-
-            self._fit(x, y, sample_weight)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
     def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            n_features = x.shape[1]
-
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             match self.strategy:
                 case "mean":
                     self.constant_ = np.average(y, weights=sample_weight)
@@ -103,8 +82,6 @@ class DummyRegressor(BaseRegressor):
                         raise ValueError(msg)
 
                     self.constant_ = self.constant
-
-            self.n_features_in_ = n_features
 
 
 class DummyClassifier(BaseClassifier):
@@ -147,6 +124,7 @@ class DummyClassifier(BaseClassifier):
         # ui
         self.strategy = strategy
         self.constant = constant
+        self.verbose = verbose
 
     def _predict(self, x: Float2D) -> Float1D:
         proba = self._predict_proba(x)
@@ -188,28 +166,8 @@ class DummyClassifier(BaseClassifier):
         log_proba = np.log(proba_clip)
         return log_proba
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
-
-            n_samples = len(y)
-            if sample_weight is None:
-                sample_weight = np.ones(n_samples)
-
-            self._fit(x, y, sample_weight)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            n_features = x.shape[1]
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             classes = np.unique(y)
             cls_counts = np.zeros(len(classes))
             for cls_idx, cls_name in enumerate(classes):
@@ -229,4 +187,3 @@ class DummyClassifier(BaseClassifier):
             self.classes_ = classes
             self.n_classes_ = len(classes)
             self.class_prior_ = cls_counts
-            self.n_features_in_ = n_features

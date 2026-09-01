@@ -1,21 +1,19 @@
 import copy
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
 import scipy.optimize as opt
-from numpy.typing import ArrayLike
 from sklearn.model_selection import KFold
 
 from .base import BaseClassifier
 from .linear_model import LogisticRegressionBinary
-from .utils._logging import scope_logger_level
 from .utils._typing import (
     Float1D,
     Float2D,
     Int1D,
     VerboseLevel,
 )
-from .utils._validation import Interval, _validate_params
+from .utils._validation import Interval
 
 
 class CalibratedClassifier(BaseClassifier):
@@ -57,68 +55,56 @@ class CalibratedClassifier(BaseClassifier):
         self.models_ = None
         self.classes_ = None
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        n_samples = x.shape[0]
+        self.classes_ = np.unique(y)
+        n_classes = len(self.classes_)
+        is_multiclass = n_classes > 2
 
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            n_samples = x.shape[0]
-            self.classes_ = np.unique(y)
-            n_classes = len(self.classes_)
-            is_multiclass = n_classes > 2
+        if (is_multiclass and self.method == "sigmoid") or (
+            not is_multiclass and self.method == "temperature"
+        ):
+            msg = f"'{self.method}' was specified, but y with {n_classes} classes was passed."
+            raise RuntimeError(msg)
 
-            if (is_multiclass and self.method == "sigmoid") or (
-                not is_multiclass and self.method == "temperature"
-            ):
-                msg = f"'{self.method}' was specified, but y with {n_classes} classes was passed."
-                scope_logger.critical(msg)
-                raise RuntimeError(msg)
+        n_models = int(n_classes * (n_classes - 1) / 2) if is_multiclass else 1
+        self.models_ = []
+        kfold = KFold(n_splits=self.cv, shuffle=True)
 
-            n_models = int(n_classes * (n_classes - 1) / 2) if is_multiclass else 1
-            self.models_ = []
-            kfold = KFold(n_splits=self.cv, shuffle=True)
+        # out-of-fold scores
+        scores = np.zeros((n_samples, n_models))
+        fold_models = []
+        for train_index, test_index in kfold.split(x):
+            model = copy.deepcopy(self.model)
+            if hasattr(model, "probability"):
+                model.probability = False
 
-            # out-of-fold scores
-            scores = np.zeros((n_samples, n_models))
-            fold_models = []
-            for train_index, test_index in kfold.split(x):
-                model = copy.deepcopy(self.model)
-                if hasattr(model, "probability"):
-                    model.probability = False
+            weights = sample_weight[train_index] if sample_weight is not None else None
+            model.fit(x[train_index], y[train_index], weights)
 
-                weights = (
-                    sample_weight[train_index] if sample_weight is not None else None
-                )
-                model.fit(x[train_index], y[train_index], weights)
-
-                fold_scores = model.decision_function(x[test_index])
-                if fold_scores.ndim == 1:
-                    scores[test_index, 0] = fold_scores
-                else:
-                    scores[test_index, :] = fold_scores
-
-                fold_models.append(model)
-
-            if is_multiclass:
-                self.temperature_ = self._optimize_temperature(scores, y)
+            fold_scores = model.decision_function(x[test_index])
+            if fold_scores.ndim == 1:
+                scores[test_index, 0] = fold_scores
             else:
-                self.logistic_ = LogisticRegressionBinary(verbose=VerboseLevel.SILENT)
-                self.logistic_.fit(scores[:, 0:1], y, sample_weight)
+                scores[test_index, :] = fold_scores
 
-            if self.ensemble:
-                self.models_ = fold_models
-            else:
-                model = copy.deepcopy(self.model)
-                if hasattr(model, "probability"):
-                    model.probability = False
+            fold_models.append(model)
 
-                model.fit(x, y, sample_weight)
-                self.models_ = [model]
+        if is_multiclass:
+            self.temperature_ = self._optimize_temperature(scores, y)
+        else:
+            self.logistic_ = LogisticRegressionBinary(verbose=VerboseLevel.SILENT)
+            self.logistic_.fit(scores[:, 0:1], y, sample_weight)
 
-            self.is_fitted_ = True
-            return self
+        if self.ensemble:
+            self.models_ = fold_models
+        else:
+            model = copy.deepcopy(self.model)
+            if hasattr(model, "probability"):
+                model.probability = False
+
+            model.fit(x, y, sample_weight)
+            self.models_ = [model]
 
     def _optimize_temperature(self, scores: Float2D, y: Int1D) -> float:
         """

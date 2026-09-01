@@ -1,5 +1,4 @@
 from collections import deque
-from typing import Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -7,7 +6,6 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseClusterer
 from mlkit.metrics import pairwise_distances
-from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -16,7 +14,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class DBSCAN(BaseClusterer):
@@ -64,6 +62,7 @@ class DBSCAN(BaseClusterer):
         self.metric = metric
         self.metric_params = metric_params
         self.p = p
+        self.verbose = verbose
 
     def fit_predict(
         self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
@@ -71,33 +70,13 @@ class DBSCAN(BaseClusterer):
         self.fit(x, y, sample_weight)
         return self.labels_
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
-
-            n_samples = x.shape[0]
-
-            if sample_weight is None:
-                sample_weight = np.ones(n_samples, dtype=np.float64)
-
-            if self.p is None:
-                self.p_ = 2.0
-            else:
-                self.p_ = self.p
-
-            self._fit(x, y, sample_weight)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit(self, x: Float2D, y: None, sample_weight: Float1D) -> None:
+    def _fit(self, x: Float2D, sample_weight: Float1D) -> None:
         n_samples, n_features = x.shape
+
+        if self.p is None:
+            self.p_ = 2.0
+        else:
+            self.p_ = self.p
 
         if self.metric_params is None:
             metric_params = {"p": self.p_}
@@ -164,5 +143,3 @@ class DBSCAN(BaseClusterer):
             self.components_ = x[self.core_sample_indices_]
         else:
             self.components = np.array([])
-
-        self.n_features_in_ = n_features

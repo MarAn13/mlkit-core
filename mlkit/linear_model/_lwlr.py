@@ -6,7 +6,6 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseRegressor
 from mlkit.metrics import pairwise_distances
-from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -43,6 +42,7 @@ class LWLR(BaseRegressor):
         self.theta_ = None
         self.verbose = verbose
         self.tau = tau
+        self.verbose = verbose
 
     def _predict(self, x: Float2D) -> Int1D:
         y_pred = np.zeros((x.shape[0],))
@@ -66,14 +66,16 @@ class LWLR(BaseRegressor):
 
     @_validate_params
     def fit(self, x: ArrayLike, y: ArrayLike) -> Self:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            x, y, _ = self._validate_data(x, y, reset=True)
-            self.x_ = x
-            self.y_ = y
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
+        x_arr, y_arr, _ = self._validate_data(x, y, reset=True)
 
-            return self
+        self._fit(x_arr, y_arr)
+        self.is_fitted_ = True
+
+        return self
+
+    def _fit(self, x: Float2D, y: Float1D) -> None:
+        self.x_ = x
+        self.y_ = y
 
     def _fit_normal_equations(self, weights: Float1D) -> None:
         # add intercept term

@@ -9,6 +9,7 @@ from numpy.typing import ArrayLike
 from mlkit.base import BaseClusterer
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._ops import EPS, safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -73,7 +74,7 @@ class GaussianMixture(BaseClusterer):
         "weights_init": [Float1D, None],
         "means_init": [Float2D, None],
         "precisions_init": [np.ndarray, None],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
         "verbose_interval": [Interval(int, 1, None, "left")],
     }
@@ -82,8 +83,8 @@ class GaussianMixture(BaseClusterer):
         self,
         n_components: int = 1,
         covariance_type: Literal["full", "tied", "diag", "spherical"] = "full",
-        tol: float = 0.001,
-        reg_covar: float = 1e-06,
+        tol: float = 1e-3,
+        reg_covar: float = 1e-6,
         max_iter: int = 100,
         n_init: int = 1,
         init_params: Literal[
@@ -119,6 +120,8 @@ class GaussianMixture(BaseClusterer):
         self.means_init = means_init
         self.precisions_init = precisions_init
         self.verbose_interval = verbose_interval
+        self.verbose = verbose
+        self.random_state = random_state
 
     def _init_fn(
         self, x: Float2D
@@ -270,22 +273,17 @@ class GaussianMixture(BaseClusterer):
 
     @_validate_params
     def fit(self, x: ArrayLike, y: None = None) -> Self:
-        x, y, _ = self._validate_data(x, y, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+        x_arr, _, _ = self._validate_data(x, reset=True)
 
-            self._fit(x)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
+        self._fit(x_arr)
+        self.is_fitted_ = True
+        return self
 
     def _fit(self, x: Float2D) -> None:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             n_samples, n_features = x.shape
 
-            best_iter = self.FitIter()
+            best_iter = self.FitIter()  # tracks the best across runs
             for i in range(self.n_init):
                 time_init_start = time.perf_counter()
 
@@ -294,6 +292,8 @@ class GaussianMixture(BaseClusterer):
                 )
 
                 scope_logger.debug(f"Initialization {i}")
+
+                best_local_iter = self.FitIter()  # tracks the best within the run
 
                 # run iteration
                 converged = False
@@ -313,30 +313,34 @@ class GaussianMixture(BaseClusterer):
                     log_posterior = log_joint - log_marginal[:, np.newaxis]
                     sample_weights = np.exp(log_posterior)
                     # M-step
-                    weights = sample_weights.sum(axis=0) / n_samples
-                    means = (sample_weights.T @ x) / sample_weights.sum(axis=0)[
-                        :, np.newaxis
-                    ]
+                    col_sums = sample_weights.sum(axis=0, keepdims=True).T
+                    weights = col_sums.ravel() / n_samples
+                    means = safe_divide(sample_weights.T @ x, col_sums)
+
                     for k in range(self.n_components):
                         x_centered = x - means[k]
-                        covariances[k] = (
+                        nk = sample_weights[:, k].sum() + eps
+
+                        # compute weighted covariance matrix
+                        cov_matrix = (
                             sample_weights[:, k][:, np.newaxis] * x_centered
                         ).T @ x_centered
-                        covariances[k] /= sample_weights[:, k].sum()
-                        # regularization
-                        covariances[k] += (
-                            np.eye(n_features, n_features) * self.reg_covar
-                        )
+                        covariances[k] = safe_divide(cov_matrix, nk)
+                        covariances[k] += np.eye(n_features) * self.reg_covar
 
+                        # compute precisions
                         precisions[k] = np.linalg.inv(covariances[k])
                         precisions_cholesky[k] = np.linalg.cholesky(precisions[k])
 
                     # convergence check
                     log_likelihood = log_marginal.sum() / n_samples  # per sample
                     lower_bounds.append(log_likelihood)
+
                     ll_change = log_likelihood - prev_log_ll
-                    if ll_change < self.tol:
+                    # ensure that check is robust to numerical approximations
+                    if abs(ll_change) < self.tol:
                         converged = True
+
                     prev_log_ll = log_likelihood
 
                     cur_iter = self.FitIter(
@@ -352,9 +356,12 @@ class GaussianMixture(BaseClusterer):
                     )
                     time_iter_end = time.perf_counter()
 
+                    if cur_iter.lower_bound_ > best_local_iter.lower_bound_:
+                        best_local_iter = copy.deepcopy(cur_iter)
+
                     if (j + 1) % self.verbose_interval == 0:
                         tab_short = "  "
-                        log = f"{tab_short}Iteration: {j + 1} | Duration: {(time_iter_end - time_iter_start):.4f}s | Log-likelihood change {ll_change:.4f}"
+                        log = f"{tab_short}Iteration: {j + 1} | Duration: {(time_iter_end - time_iter_start):.4f}s | Log-likelihood: {log_likelihood:.4f} | Log-likelihood change: {ll_change:.4f}"
                         scope_logger.debug(log)
 
                     if converged:
@@ -362,16 +369,16 @@ class GaussianMixture(BaseClusterer):
 
                 time_init_end = time.perf_counter()
 
-                log = ""
-                if cur_iter.converged:
-                    log += "Initialization converged"
-                else:
-                    log += "Initialization did not converge"
-                log += f" | Duration: {(time_init_end - time_init_start):.4f}s | Lower bound: {cur_iter.lower_bound_:.4f}"
+                log = (
+                    "Initialization converged"
+                    if best_local_iter.converged
+                    else "Initialization did not converge"
+                )
+                log += f" | Duration: {(time_init_end - time_init_start):.4f}s | Lower bound: {best_local_iter.lower_bound_:.4f}"
                 scope_logger.info(log)
 
-                if cur_iter.lower_bound_ > best_iter.lower_bound_:
-                    best_iter = copy.deepcopy(cur_iter)
+                if best_local_iter.lower_bound_ > best_iter.lower_bound_:
+                    best_iter = copy.deepcopy(best_local_iter)
 
             if not best_iter.converged:
                 scope_logger.warning(

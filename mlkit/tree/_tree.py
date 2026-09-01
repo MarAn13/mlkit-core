@@ -86,6 +86,9 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
 
         return self
 
+    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
+        self._fit_base(x, y, sample_weight)
+
 
 class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
     """
@@ -176,3 +179,6 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
         self._fit(x, y, sample_weight)
 
         return self
+
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        self._fit_base(x, y, sample_weight)
