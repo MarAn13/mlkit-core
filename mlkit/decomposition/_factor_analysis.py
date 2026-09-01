@@ -1,6 +1,5 @@
 import copy
 from dataclasses import dataclass
-from typing import Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -14,7 +13,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class FactorAnalysis(BaseProjection):
@@ -50,8 +49,8 @@ class FactorAnalysis(BaseProjection):
         "tol": [Interval(float, 0.0, None, "left")],
         "max_iter": [Interval(int, 1, None, "left")],
         "n_init": [Interval(int, 1, None, "left")],
-        "noise_variance_init": [Features1D, None],
-        "_rng": [RandomStateType],
+        "noise_variance_init": [Float1D, None],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
         "verbose_interval": [Interval(int, 1, None, "left")],
     }
@@ -81,6 +80,8 @@ class FactorAnalysis(BaseProjection):
         self.n_init = n_init
         self.noise_variance_init = noise_variance_init
         self.verbose_interval = verbose_interval
+        self.verbose = verbose
+        self.random_state = random_state
 
     def _init_fn(self, x: Float2D) -> tuple[Float1D, Float1D, Float2D]:
         """
@@ -131,13 +132,9 @@ class FactorAnalysis(BaseProjection):
 
         return means, psi, Lambda
 
-    @_validate_params
-    def fit(self, x: ArrayLike, y: None = None) -> Self:
-        x, y, _ = self._validate_data(x, y, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
-
-            n_features = x.shape[1]
+    def _fit(self, x: Float2D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
+            n_samples, n_features = x.shape
 
             if self.n_components is None:
                 self.n_components = n_features
@@ -146,22 +143,6 @@ class FactorAnalysis(BaseProjection):
                 raise ValueError(
                     f"max_iter: Expected an int in the range [1, inf), got {self.max_iter} instead."
                 )
-
-            means, psi, Lambda, loglike, n_iter = self._fit(x)
-            self.mean_ = means
-            self.components_ = Lambda.T  # adhere to sklearn's shape
-            self.noise_variance_ = psi
-            self.loglike_ = loglike
-            self.n_iter_ = n_iter
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit(self, x: Float2D) -> tuple[Float1D, Float1D, Float2D, list[float], int]:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            n_samples = x.shape[0]
 
             best_iter = self.FitIter()
             for i in range(self.n_init):
@@ -247,7 +228,11 @@ class FactorAnalysis(BaseProjection):
                 best_iter.n_iter,
             )
 
-            return means, psi, Lambda, loglike, n_iter
+            self.mean_ = means
+            self.components_ = Lambda.T  # adhere to sklearn's shape
+            self.noise_variance_ = psi
+            self.loglike_ = loglike
+            self.n_iter_ = n_iter
 
     def get_covariance(self) -> Float2D:
         """

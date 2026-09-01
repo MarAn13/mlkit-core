@@ -1,7 +1,7 @@
 import copy
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -17,7 +17,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class KMeans(BaseClusterer):
@@ -52,7 +52,7 @@ class KMeans(BaseClusterer):
         "n_init": ["auto", Interval(int, 1, None, "left")],
         "max_iter": [Interval(int, 1, None, "left")],
         "tol": [Interval(float, 0.0, None, "neither")],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -65,7 +65,7 @@ class KMeans(BaseClusterer):
         tol: float = 0.0001,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
-    ):
+    ) -> None:
         super().__init__(verbose, random_state)
         # internally created
         self.cluster_centers_ = None
@@ -79,6 +79,8 @@ class KMeans(BaseClusterer):
         self.n_init = n_init
         self.max_iter = max_iter
         self.tol = tol
+        self.verbose = verbose
+        self.random_state = random_state
 
     def predict(self, x: ArrayLike) -> Int1D:
         self._check_is_fitted()
@@ -115,21 +117,13 @@ class KMeans(BaseClusterer):
         self.fit(x, y, sample_weight)
         return self._transform(x)
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
-
+    def _fit(self, x: Float2D, sample_weight: Float1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             n_samples, n_features = x.shape
-            if sample_weight is None:
-                sample_weight = np.ones(n_samples, dtype=np.float64)
 
             # center data (numerical stability) with weighting
             x_mean = np.average(x, axis=0, weights=sample_weight)
-            _x = x - x_mean
+            x_centered = x - x_mean
 
             match self.init:
                 case "k-means++":
@@ -163,23 +157,6 @@ class KMeans(BaseClusterer):
                     msg = f"Expected 'auto' or int, got {self.n_init} instead."
                     raise ValueError(msg)
 
-            inertia, clusters, labels, n_iter = self._fit_lloyd(_x, sample_weight)
-            self.cluster_centers_ = clusters + x_mean
-            self.labels_ = labels
-            self.inertia_ = inertia
-            self.n_iter_ = n_iter
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit_lloyd(
-        self, x: Float2D, sample_weight: Float1D
-    ) -> tuple[float, Float2D, Int1D, int]:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            n_samples, n_features = x.shape
-
             # run k-means
             best_iter = self.IterFit()
             for i in range(self._n_init):
@@ -188,7 +165,7 @@ class KMeans(BaseClusterer):
                     np.zeros((n_samples), dtype=np.int64),
                 )
 
-                clusters = self._init_fn(x)
+                clusters = self._init_fn(x_centered)
 
                 scope_logger.info(f"Initialization {i} complete.")
 
@@ -196,7 +173,9 @@ class KMeans(BaseClusterer):
                 for j in range(self.max_iter):
                     # compute distance for each centroid
                     # pick centroid for each sample based on the least distance
-                    distance = pairwise_distances(x, clusters, metric="euclidean")
+                    distance = pairwise_distances(
+                        x_centered, clusters, metric="euclidean"
+                    )
                     labels = np.argmin(distance, axis=1)
 
                     # recalculate clusters
@@ -205,13 +184,17 @@ class KMeans(BaseClusterer):
                         mask_c = labels == k
                         if mask_c.any():
                             clusters[k] = np.average(
-                                x[mask_c], axis=0, weights=sample_weight[mask_c]
+                                x_centered[mask_c],
+                                axis=0,
+                                weights=sample_weight[mask_c],
                             )
                         else:
                             index = self._rng.integers(0, n_samples)
-                            clusters[k] = x[index]
+                            clusters[k] = x_centered[index]
 
-                    distance = pairwise_distances(x, clusters, metric="euclidean")
+                    distance = pairwise_distances(
+                        x_centered, clusters, metric="euclidean"
+                    )
                     distance_nearest = distance.min(axis=1)
                     inertia = (sample_weight * distance_nearest**2).sum()
 
@@ -231,12 +214,10 @@ class KMeans(BaseClusterer):
 
             scope_logger.info(f"Best inertia: {best_iter.inertia:4f}")
 
-            return (
-                best_iter.inertia,
-                best_iter.clusters,
-                best_iter.labels,
-                best_iter.n_iter,
-            )
+            self.cluster_centers_ = best_iter.clusters + x_mean
+            self.labels_ = best_iter.labels
+            self.inertia_ = best_iter.inertia
+            self.n_iter_ = best_iter.n_iter
 
     def _init_kmeans_pp(
         self,

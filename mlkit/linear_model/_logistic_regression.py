@@ -1,8 +1,7 @@
 import random
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
-from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier
@@ -14,7 +13,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class LogisticRegressionBinary(BaseClassifier):
@@ -41,6 +40,7 @@ class LogisticRegressionBinary(BaseClassifier):
         self.theta_ = None
         self.batch_size = 32
         self.alpha = alpha
+        self.verbose = verbose
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
@@ -64,23 +64,16 @@ class LogisticRegressionBinary(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Fitting using the Newton's method.")
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             try:
+                scope_logger.info("Fitting using the Newton's method.")
                 self._fit_newton_method(x, y, sample_weight)
             except Exception:
                 scope_logger.warning(
                     "Newton's method failed. Fitting using gradient method"
                 )
                 self._fit_gradient(x, y, sample_weight)
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-        return self
 
     def _fit_gradient(
         self, x: Float2D, y: Int1D, sample_weight: Float1D | None
@@ -259,6 +252,7 @@ class LogisticRegression(BaseClassifier):
         self.theta_ = None
         self.batch_size = 32
         self.alpha = alpha
+        self.verbose = verbose
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
@@ -281,12 +275,8 @@ class LogisticRegression(BaseClassifier):
         log_proba = np.log(proba)
         return log_proba
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        x, y, sample_weight = self._validate_data(x, y, sample_weight, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             scope_logger.info("Fitting using the Newton's method.")
             try:
                 self._fit_newton_method(x, y, sample_weight)
@@ -295,9 +285,6 @@ class LogisticRegression(BaseClassifier):
                     "Newton's method failed. Fitting using gradient method"
                 )
                 self._fit_gradient(x, y, sample_weight)
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-        return self
 
     def _fit_gradient(
         self, x: Float2D, y: Int1D, sample_weight: Float1D | None

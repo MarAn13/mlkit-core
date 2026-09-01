@@ -1,4 +1,4 @@
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
 import scipy
@@ -19,7 +19,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 from ._ops import (
     _umap_compute_gradient_step,
@@ -57,7 +57,7 @@ class UMAP(BaseProjection):
         "metric": [MetricType],
         "metric_params": [dict, None],
         "init": ["random", "pca", "spectral", Float2D],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -76,7 +76,7 @@ class UMAP(BaseProjection):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
-        super().__init__(verbose, random_state)
+        super().__init__(verbose=verbose, random_state=random_state)
         # internally created
         self.embedding_ = None
         self.cross_entropy_ = None
@@ -94,22 +94,11 @@ class UMAP(BaseProjection):
         self.metric = metric
         self.metric_params = metric_params
         self.init = init
+        self.verbose = verbose
+        self.random_state = random_state
 
-    @_validate_params
-    def fit(self, x: ArrayLike, y: None = None) -> Self:
-        x, y, _ = self._validate_data(x, y, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
-
-            self._fit(x)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit(self, x: Float2D, y: None = None) -> None:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
+    def _fit(self, x: Float2D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             n_samples, n_features = x.shape
 
             if self.metric_params is None:
@@ -164,7 +153,7 @@ class UMAP(BaseProjection):
                 desc="Running distribution optimization...",
                 total=self.max_iter,
                 mininterval=0.5,
-                disable=self.verbose == VerboseLevel.SILENT,
+                disable=self._verbose == VerboseLevel.SILENT,
             )
 
             iter_idx = 0

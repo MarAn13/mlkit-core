@@ -203,7 +203,7 @@ def _validate_params(constraints: dict | Callable | None = None):
     return decorator
 
 
-def _check_sample_weight(sample_weight: Any, n_samples: int) -> Float1D:
+def _check_sample_weight(sample_weight: ArrayLike, n_samples: int) -> Float1D:
     """
     Validates sample weights against the number of samples.
     """
@@ -256,10 +256,14 @@ def _check_array(x: ArrayLike, ensure_2d: bool = True) -> Float2D:
 
 def _check_x_y(
     x: ArrayLike, y: ArrayLike, ensure_2d: bool = True
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[Float2D, Int1D | Float1D]:
     x_arr = _check_array(x, ensure_2d=ensure_2d)
     try:
         y_arr = np.asarray(y)
+
+        if not np.issubdtype(y_arr.dtype, np.integer):
+            y_arr = y_arr.astype(np.float64)
+
     except (ValueError, TypeError) as e:
         msg = "Expected numeric array target variable."
         raise TypeError(msg) from e

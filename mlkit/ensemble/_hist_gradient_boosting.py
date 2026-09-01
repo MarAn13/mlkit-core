@@ -89,8 +89,8 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
             validation_fraction=validation_fraction,
             n_iter_no_change=n_iter_no_change,
             tol=tol,
-            random_state=random_state,
-            verbose=verbose,
+            random_state=self._rng,
+            verbose=self._verbose,
         )
 
     def staged_predict(self, x: ArrayLike) -> Float1D:
@@ -131,7 +131,28 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
             sample_weight_val=sample_weight_val,
         )
 
+        self.is_fitted_ = True
+
         return self
+
+    def _fit(
+        self,
+        x: ArrayLike,
+        y: ArrayLike,
+        sample_weight: ArrayLike | None = None,
+        *,
+        x_val: ArrayLike | None = None,
+        y_val: ArrayLike | None = None,
+        sample_weight_val: ArrayLike | None = None,
+    ) -> None:
+        self._fit_base(
+            x,
+            y,
+            sample_weight,
+            x_val=x_val,
+            y_val=y_val,
+            sample_weight_val=sample_weight_val,
+        )
 
     def _init_validation(
         self,
@@ -226,8 +247,8 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
             validation_fraction=validation_fraction,
             n_iter_no_change=n_iter_no_change,
             tol=tol,
-            random_state=random_state,
-            verbose=verbose,
+            random_state=self._rng,
+            verbose=self._verbose,
         )
 
         # internal ui
@@ -313,7 +334,28 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
             sample_weight_val=sample_weight_val,
         )
 
+        self.is_fitted_ = True
+
         return self
+
+    def _fit(
+        self,
+        x: ArrayLike,
+        y: ArrayLike,
+        sample_weight: ArrayLike | None = None,
+        *,
+        x_val: ArrayLike | None = None,
+        y_val: ArrayLike | None = None,
+        sample_weight_val: ArrayLike | None = None,
+    ) -> None:
+        self._fit_base(
+            x,
+            y,
+            sample_weight,
+            x_val=x_val,
+            y_val=y_val,
+            sample_weight_val=sample_weight_val,
+        )
 
     def _init_validation(
         self,

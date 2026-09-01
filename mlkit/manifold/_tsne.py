@@ -1,4 +1,4 @@
-from typing import Literal, Self
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -15,7 +15,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 from ._ops import (
     _tsne_compute_gradient_step,
@@ -54,7 +54,7 @@ class TSNE(BaseProjection):
         "metric": [MetricType],
         "metric_params": [dict, None],
         "init": ["random", "pca", Float2D],
-        "_rng": [RandomStateType],
+        "random_state": [RandomStateType],
         "verbose": [VerboseType],
     }
 
@@ -73,7 +73,7 @@ class TSNE(BaseProjection):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
-        super().__init__(verbose)
+        super().__init__(verbose=verbose, random_state=random_state)
         # internally created
         self.perplexity_ = None
         self.embedding_ = None
@@ -92,14 +92,12 @@ class TSNE(BaseProjection):
         self.metric = metric
         self.metric_params = metric_params
         self.init = init
+        self.verbose = verbose
+        self.random_state = random_state
 
-    @_validate_params
-    def fit(self, x: ArrayLike, y: None = None) -> Self:
-        x, y, _ = self._validate_data(x, y, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
-
-            n_samples = x.shape[0]
+    def _fit(self, x: Float2D) -> None:
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
+            n_samples, n_features = x.shape
 
             if self.perplexity > n_samples:
                 scope_logger.warning(
@@ -114,17 +112,6 @@ class TSNE(BaseProjection):
                     )
                 case float():
                     self.learning_rate_ = self.learning_rate
-
-            self._fit(x)
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit(self, x: Float2D, y: None = None) -> None:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            n_samples, n_features = x.shape
 
             if self.metric_params is None:
                 metric_params = {}

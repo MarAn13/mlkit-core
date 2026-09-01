@@ -1,18 +1,14 @@
-from typing import Self
-
 import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection
-from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
-    Int1D,
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class PCA(BaseProjection):
@@ -58,51 +54,24 @@ class PCA(BaseProjection):
         self.n_components = n_components
         self.use_std = use_std
         self.whiten = whiten
+        self.verbose = verbose
 
-    @_validate_params
-    def fit(self, x: ArrayLike, y: None = None) -> Self:
-        x, y, _ = self._validate_data(x, y, reset=True)
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
-            n_samples, n_features = x.shape
-            self.n_features_in_ = n_features
-
-            match self.n_components:
-                case None:
-                    self.n_components_ = min(n_samples, n_features)
-                case int():
-                    self.n_components_ = self.n_components
-
-            self.mean_ = x.mean(axis=0)
-
-            if self.use_std:
-                self.std_ = x.std(axis=0)
-            else:
-                self.std_ = None
-
-            (
-                components,
-                explained_var,
-                explained_var_ratio,
-                noise_var,
-                singular_values,
-            ) = self._fit(x)
-
-            self.components_ = components
-            self.explained_variance_ = explained_var
-            self.explained_variance_ratio_ = explained_var_ratio
-            self.noise_variance_ = noise_var
-            self.singular_values_ = singular_values
-
-            self.is_fitted_ = True
-            scope_logger.info("Model training completed successfully.")
-
-            return self
-
-    def _fit(
-        self, x: Float2D, y: None = None
-    ) -> tuple[Int1D, Float1D, Float1D, float, Float1D]:
+    def _fit(self, x: Float2D) -> None:
         n_samples, n_features = x.shape
+
+        match self.n_components:
+            case None:
+                self.n_components_ = min(n_samples, n_features)
+            case int():
+                self.n_components_ = self.n_components
+
+        self.mean_ = x.mean(axis=0)
+
+        if self.use_std:
+            self.std_ = x.std(axis=0)
+        else:
+            self.std_ = None
+
         # pre-process data
         x = self._process_data(x)
         # decomposition
@@ -117,13 +86,11 @@ class PCA(BaseProjection):
         noise_var = np.mean(EVal[self.n_components_ :])
         singular_values = S[: self.n_components_]
 
-        return (
-            components,
-            explained_var,
-            explained_var_ratio,
-            noise_var,
-            singular_values,
-        )
+        self.components_ = components
+        self.explained_variance_ = explained_var
+        self.explained_variance_ratio_ = explained_var_ratio
+        self.noise_variance_ = noise_var
+        self.singular_values_ = singular_values
 
     def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
         """

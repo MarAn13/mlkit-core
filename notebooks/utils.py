@@ -23,7 +23,7 @@ from mlkit.metrics import (
     projection_report,
     regression_report,
 )
-from mlkit.utils._typing import Features, PositiveInt, TargetLabels, TargetValues
+from mlkit.utils._typing import Float1D, Float2D, Int1D
 
 
 def _fit_and_predict(
@@ -97,8 +97,8 @@ def _fit_and_predict(
 
 def get_results(
     problem: Literal["regression", "classification", "clustering", "projection"],
-    arr_x: list[Features],
-    arr_y: list[TargetLabels | TargetValues],
+    arr_x: list[Float2D],
+    arr_y: list[Int1D | Float1D],
     models: list[BaseModel],
     model_names: list[str] | None = None,
 ) -> dict:
@@ -117,8 +117,8 @@ def get_results(
 
 def plot_performance(
     problem: Literal["regression", "classification", "clustering", "projection"],
-    arr_x: list[Features],
-    arr_y: list[TargetLabels | TargetValues],
+    arr_x: list[Float2D],
+    arr_y: list[Int1D | Float1D],
     results: dict | None = None,
     class_names: list[str] | None = None,
     response_method: Literal["predict", "predict_proba"] = "predict",
@@ -321,8 +321,8 @@ def plot_performance(
 
 def get_performance_report(
     problem: Literal["regression", "classification", "clustering", "projection"],
-    arr_x: list[Features],
-    arr_y: list[TargetLabels | TargetValues],
+    arr_x: list[Float2D],
+    arr_y: list[Int1D | Float1D],
     results: dict,
 ) -> pd.DataFrame:
     titles = ["Linear", "Non-Linear"]
@@ -521,7 +521,9 @@ class TitanicFeatureProcessor(BaseEstimator, TransformerMixin):
 
         return pd.DataFrame(scaled_arr, columns=self.final_columns_, index=x.index)
 
-    def get_feature_names_out(self, input_features=None) -> np.ndarray[int, str]:
+    def get_feature_names_out(
+        self, input_features=None
+    ) -> np.ndarray[tuple[int], np.dtype[np.str_]]:
         return self.feature_names_out_
 
 
@@ -550,7 +552,7 @@ class SMSFeatureProcessor(BaseEstimator, TransformerMixin):
     def __init__(
         self,
         tokenizer_type: Literal["classic", "modern"] = "modern",
-        max_len: PositiveInt = 12,
+        max_len: int = 12,
     ) -> None:
         self.tokenizer_type = tokenizer_type
         self.max_len = max_len
@@ -591,7 +593,9 @@ class SMSFeatureProcessor(BaseEstimator, TransformerMixin):
         x_clean = self.scaler_.transform(x_clean)
         return pd.DataFrame(x_clean, columns=self.final_columns_, index=x.index)
 
-    def get_feature_names_out(self, input_features=None) -> np.ndarray[int, str]:
+    def get_feature_names_out(
+        self, input_features=None
+    ) -> np.ndarray[tuple[int], np.dtype[np.str_]]:
         return self.feature_names_out_
 
 
@@ -678,7 +682,9 @@ class ObesityFeatureProcessor(BaseEstimator, TransformerMixin):
 
         return pd.DataFrame(scaled_arr, columns=self.final_columns_, index=x.index)
 
-    def get_feature_names_out(self, input_features=None) -> np.ndarray[int, str]:
+    def get_feature_names_out(
+        self, input_features=None
+    ) -> np.ndarray[tuple[int], np.dtype[np.str_]]:
         return self.feature_names_out_
 
 
@@ -715,7 +721,7 @@ class VehicleFeatureProcessor(BaseEstimator, TransformerMixin):
     Adheres to sklearn API for compatibility with Pipeline.
     """
 
-    def __init__(self, top_k: PositiveInt = 20, n_neighbors: PositiveInt = 17) -> None:
+    def __init__(self, top_k: int = 20, n_neighbors: int = 17) -> None:
         super().__init__()
         self.top_k = top_k
         self.n_neighbors = n_neighbors
@@ -883,7 +889,9 @@ class VehicleFeatureProcessor(BaseEstimator, TransformerMixin):
         self.fit(x, y)
         return self.x_fitted_
 
-    def get_feature_names_out(self, input_features=None) -> np.ndarray[int, str]:
+    def get_feature_names_out(
+        self, input_features=None
+    ) -> np.ndarray[tuple[int], np.dtype[np.str_]]:
         return self.feature_names_out_
 
 
