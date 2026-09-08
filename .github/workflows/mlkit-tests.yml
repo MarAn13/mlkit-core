@@ -1,14 +1,6 @@
 name: mlkit tests
 
 on:
-  push:
-    branches: [ main ]
-    # trigger
-    paths:
-      - 'mlkit/**'
-      - 'tests/**'
-      - 'pixi.toml'
-      - 'pyproject.toml'
   pull_request:
     branches: [ main ]
     # trigger
