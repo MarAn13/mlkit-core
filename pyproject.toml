@@ -35,5 +35,8 @@ exclude = [
 ignore = ["**/*.ipynb"] 
 typeCheckingMode = "basic"
 reportMissingImports = true
+
+extraPaths = ["."]
+
 venvPath = "."
 venv = ".pixi/envs/default"

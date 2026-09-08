@@ -4,6 +4,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import BaseClassifier, BaseRegressor
+from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
     Float1D,
     Float2D,

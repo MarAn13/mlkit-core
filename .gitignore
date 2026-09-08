@@ -27,3 +27,7 @@ conda_pypi_map.json
 
 # package
 *.egg-info/
+
+# test-caching
+.ruff_cache/
+.pytest_cache/

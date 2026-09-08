@@ -467,7 +467,10 @@ class SVCBinary(BaseClassifier):
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
-        return self.model_._decision_function(x)
+        if self.probability:
+            return self.model_._decision_function(x)
+
+        return self._decision_function(x)
 
     def _decision_function(self, x: Float2D) -> Float1D:
         return (
@@ -479,7 +482,10 @@ class SVCBinary(BaseClassifier):
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
-        return self.model_.predict(x)
+        if self.probability:
+            return self.model_._predict(x)
+
+        return self._predict(x)
 
     def _predict(self, x: Float2D) -> Int1D:
         """
@@ -494,6 +500,9 @@ class SVCBinary(BaseClassifier):
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
 
+        if not self.probability:
+            raise RuntimeError("probability=True must be set to call predict_proba")
+
         return self.model_._predict_proba(x)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
@@ -502,6 +511,9 @@ class SVCBinary(BaseClassifier):
     def predict_log_proba(self, x: ArrayLike) -> Float2D:
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
+
+        if not self.probability:
+            raise RuntimeError("probability=True must be set to call predict_log_proba")
 
         return self.model_._predict_log_proba(x)
 
@@ -528,7 +540,7 @@ class SVCBinary(BaseClassifier):
             self.intercept_ = np.mean([model.intercept_ for model in cv_models])
             self.dual_coef_ = [model.dual_coef_ for model in cv_models]
         else:
-            self.model_ = self
+            self.model_ = None
             y = self._convert_target(y)
             if callable(self.kernel):
                 self._kernel_fn = self.kernel

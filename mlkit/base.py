@@ -160,6 +160,9 @@ class BaseClassifier(BaseModel):
         if sw_arr is None:
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
+        self.classes_ = np.unique(y)
+        self.n_classes_ = self.classes_.size
+
         self._fit(x_arr, y_arr, sw_arr)
         self.is_fitted_ = True
         return self
@@ -201,16 +204,14 @@ class BaseClassifier(BaseModel):
         pass
 
     def score(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> float:
         self._check_is_fitted()
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight)
 
         return self._score(x_arr, y_arr, sw_arr)
 
-    def _score(
-        self, x: Float2D, y: Int1D, sample_weight: Float1D | None = None
-    ) -> float:
+    def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float:
         """
         Compute accuracy.
         """
@@ -263,16 +264,14 @@ class BaseRegressor(BaseModel):
         pass
 
     def score(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> float:
         self._check_is_fitted()
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight)
 
         return self._score(x_arr, y_arr, sw_arr)
 
-    def _score(
-        self, x: Float2D, y: Float1D, sample_weight: Float1D | None = None
-    ) -> float:
+    def _score(self, x: Float2D, y: Float1D, sample_weight: Float1D | None) -> float:
         """
         Compute the coefficient of determination (R2).
         """
@@ -319,7 +318,7 @@ class BaseClusterer(BaseModel):
         return self._predict(x)
 
     def score(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None
+        self, x: ArrayLike, y: ArrayLike | None, sample_weight: ArrayLike | None = None
     ) -> float:
         self._check_is_fitted()
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight)
@@ -329,8 +328,8 @@ class BaseClusterer(BaseModel):
     def _score(
         self,
         x: Float2D,
-        y: Int1D | None = None,
-        sample_weight: Float1D | None = None,
+        y: Int1D | None,
+        sample_weight: Float1D | None,
     ) -> float:
         """
         Calculate adjusted rand index (ARI) when true cluster labels are provided.
