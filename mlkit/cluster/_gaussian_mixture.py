@@ -24,31 +24,30 @@ from ._kmeans import KMeans
 
 
 class GaussianMixture(BaseClusterer):
-    """
-    Mixture of Gaussians implementation via EM algorithm.
+    """Mixture of Gaussians implementation via EM algorithm.
 
     Args:
-        n_components: the number of mixture components
-        covariance_type: the type of covariance parameters to use
-            'full': each component has its own general covariance matrix
-            'tied': all components share the same general covariance matrix
-            'diag': each component has its own diagonal covariance matrix
-            'spherical': each component has its own single variance
-        tol: the convergence threshold for EM
-        reg_covar: regularization added to the diagonal of covariance
-        max_iter: the number of EM iterations to perform
-        n_init: the number of initializations to perform (the best results are kept)
-        init_params: the method used to initialize the weights, the means and the precisions
-            'kmeans': responsibilities are initialized using kmeans
-            'k-means++': use the k-means++ method to initialize
-            'random': responsibilities are initialized randomly
-            'random_from_data': initial means are randomly selected data points
-        weights_init: the user-provided initial weights; if None, weights are initialized using the 'init_params' method
-        means_init: the user-provided initial means; if None, means are initialized using the 'init_params' method
-        precisions_init: the user-provided initial precisions (inverse of the covariance matrices); if None, precisions are initialized using the 'init_params' method. The shape depends on 'covariance_type'
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
-        verbose_interval: number of iteration done before the next info-logging
+        n_components: The number of mixture components.
+        covariance_type: The type of covariance parameters to use.
+            - `"full"`: Each component has its own general covariance matrix
+            - `"tied"`: All components share the same general covariance matrix
+            - `"diag"`: Each component has its own diagonal covariance matrix
+            - `"spherical"`: Each component has its own single variance
+        tol: The convergence threshold for EM.
+        reg_covar: Regularization added to the diagonal of covariance.
+        max_iter: The number of EM iterations to perform.
+        n_init: The number of initializations to perform (the best results are kept).
+        init_params: The method used to initialize the weights, the means and the precisions.
+            - `"kmeans"`: Responsibilities are initialized using kmeans
+            - `"k-means++"`: Use the k-means++ method to initialize
+            - `"random"`: Responsibilities are initialized randomly
+            - `"random_from_data"`: Initial means are randomly selected data points
+        weights_init: The user-provided initial weights; if `None`, weights are initialized using the 'init_params' method.
+        means_init: The user-provided initial means; if `None`, means are initialized using the 'init_params' method.
+        precisions_init: The user-provided initial precisions (inverse of the covariance matrices); if `None`, precisions are initialized using the 'init_params' method. The shape depends on 'covariance_type'.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
+        verbose_interval: The number of iterations done before the next logging.
     """
 
     @dataclass(slots=True, frozen=True)
@@ -94,7 +93,7 @@ class GaussianMixture(BaseClusterer):
         means_init: Float2D | None = None,
         precisions_init: np.ndarray | None = None,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
         verbose_interval: int = 10,
     ) -> None:
         super().__init__(verbose, random_state)
@@ -222,9 +221,7 @@ class GaussianMixture(BaseClusterer):
         return self._predict_proba(x)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns cluster assignment probabilities (soft labels); shape (n_samples, n_clusters)
-        """
+        """Returns cluster assignment probabilities (soft labels); shape (n_samples, n_clusters)."""
         log_joint = self._predict_joint_log_proba(x)
         log_marginal = np.logaddexp.reduce(log_joint, axis=1)
         log_posterior = log_joint - log_marginal[:, np.newaxis]
@@ -244,12 +241,11 @@ class GaussianMixture(BaseClusterer):
 
     @_validate_params({"n_samples": [Interval(int, 1, None, "left")]})
     def sample(self, n_samples: int = 1) -> tuple[Float2D, Int1D]:
-        """
-        Generate random samples from the fitted Gaussian distribution.
+        """Generate random samples from the fitted Gaussian distribution.
 
         Returns:
-          x: randomly generated features
-          labels: component labels (hard labels); shape (n_samples,)
+          x: randomly generated features.
+          labels: component labels (hard labels); shape (n_samples,).
         """
         self._check_is_fitted()
 
@@ -382,7 +378,7 @@ class GaussianMixture(BaseClusterer):
 
             if not best_iter.converged:
                 scope_logger.warning(
-                    "Best performing initialization did not converge. Try different init parameters, or increase max_iter, tol, or check for degenerate data."
+                    "Best performing initialization did not converge. Try different init parameters, or increase 'max_iter', 'tol', or check for degenerate data"
                 )
 
             self.lower_bound_ = best_iter.lower_bound_
@@ -398,11 +394,10 @@ class GaussianMixture(BaseClusterer):
     def _get_log_gaussian(
         self, x: Float2D, means: Float2D, precisions_cholesky: np.ndarray
     ) -> Float2D:
-        """
-        Logarithmic implementation of Gaussian PDF.
+        """Logarithmic implementation of Gaussian PDF.
 
         Returns:
-            Per component log-likelihood/densities; shape (n_samples, n_components)
+            Per component log-likelihood/densities; shape (n_samples, n_components).
         """
         n_samples, n_features = x.shape
         log_gaussians = np.zeros((self.n_components, n_samples))
@@ -420,11 +415,10 @@ class GaussianMixture(BaseClusterer):
         return log_gaussians.T
 
     def _score(self, x: Float2D, y: None = None) -> float:
-        """
-        Compute the per-sample average log-likelihood of the given data x.
+        """Compute the per-sample average log-likelihood of the given data `x`.
 
         Returns:
-            Log-likelihood of x under the Gaussian mixture model
+            Log-likelihood of `x` under the Gaussian mixture model.
         """
         n_samples = len(x)
         log_gaussians = self._get_log_gaussian(

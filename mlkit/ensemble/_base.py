@@ -1,4 +1,5 @@
 import warnings
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -15,7 +16,6 @@ from mlkit.utils._typing import (
     Int1D,
     Int2D,
     Int3D,
-    Literal,
     RandomStateType,
     VerboseLevel,
     VerboseType,
@@ -121,12 +121,12 @@ class BaseGradientBoosting:
         self.random_state = random_state
 
     def apply(self, x: ArrayLike) -> Int2D | Int3D:
-        """
-        Return the index of the leaf that each sample is predicted as.
+        """Return the index of the leaf that each sample is predicted as.
+
         Applies to the ensemble of trees.
 
         Returns:
-            Node ids; shape (n_samples, n_estimators, n_classes) with n_classes=1 in binary case or (n_samples, n_estimators) in regression case
+            Node ids; shape (n_samples, n_estimators, n_classes) with `n_classes=1` in binary case or (n_samples, n_estimators) in regression case.
         """
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
@@ -154,10 +154,10 @@ class BaseGradientBoosting:
     ) -> None:
         if self.warm_start:
             if self.n_estimators_ is None:
-                msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
+                msg = "Fitting with 'warm_start'=True but the number of currently fitted estimators is zero. Training a new model from scratch"
                 warnings.warn(msg)
             elif self.n_estimators_ >= self.n_estimators:
-                msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified n_estimators ({self.n_estimators}). Training skipped."
+                msg = f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified 'n_estimators' ({self.n_estimators}). Training skipped"
                 warnings.warn(msg)
 
         self._fit_ensemble(x, y, sample_weight)
@@ -170,7 +170,7 @@ class BaseGradientBoosting:
 
             is_classification = getattr(self, "_estimator_type", None)
             if is_classification is None:
-                raise RuntimeError("Incorrect estimator type provided.")
+                raise RuntimeError("Incorrect estimator type provided")
             else:
                 self._is_classification = is_classification == "classifier"
 
@@ -551,7 +551,7 @@ class BaseHistGradientBoosting:
         if x_val is not None or y_val is not None or sample_weight is not None:
             if x_val is None or y_val is None:
                 raise RuntimeError(
-                    "Both x_val and y_val are expected to be passed for early stopping validation."
+                    "Both 'x_val' and 'y_val' are expected to be passed for early stopping validation"
                 )
 
             x_val, y_val, sample_weight_val = self._validate_data(
@@ -575,10 +575,10 @@ class BaseHistGradientBoosting:
 
             if self.warm_start:
                 if self.n_iter_ is None:
-                    msg = "Fitting with warm_start=True but the number of currently fitted estimators is zero. Training a new model from scratch."
+                    msg = "Fitting with 'warm_start'=True but the number of currently fitted estimators is zero. Training a new model from scratch"
                     warnings.warn(msg)
                 elif self.n_iter_ >= self.max_iter:
-                    msg = f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified max_iter ({self.max_iter}). Training skipped."
+                    msg = f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified 'max_iter' ({self.max_iter}). Training skipped"
                     warnings.warn(msg)
                     return
 
@@ -603,7 +603,7 @@ class BaseHistGradientBoosting:
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             is_classification = getattr(self, "_estimator_type", None)
             if is_classification is None:
-                raise RuntimeError("Incorrect estimator type provided.")
+                raise RuntimeError("Incorrect estimator type provided")
             else:
                 self._is_classification = is_classification == "classifier"
 

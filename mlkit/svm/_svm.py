@@ -21,21 +21,20 @@ from mlkit.utils._validation import Interval
 
 
 class SVR(BaseRegressor):
-    """
-    SVR (solving QP using SMO) generalized from Platt's classification to regression
-    implementation according to Flake's and Lawrence's paper
-    https://link.springer.com/content/pdf/10.1023/A:1012474916001.pdf
+    """SVR (solving QP using SMO) generalized from Platt's classification to regression implementation according to Flake's and Lawrence's paper.
+
+    Paper source: https://link.springer.com/content/pdf/10.1023/A:1012474916001.pdf.
 
     Args:
-        kernel: kernel type
-        C: regularization term (iversely proportional)
-        max_iter: SMO maximum iterations
-        tol: KKT tolerance
-        epsilon: specifies epsilon-tube
-        degree: 'poly' kernel parameter
-        coef0: 'poly', 'sigmoid' kernels parameter
-        gamma: 'poly', 'rbf', 'sigmoid' kernels parameter
-        verbose: verbosity level
+        kernel: Kernel type.
+        C: Regularization term (iversely proportional).
+        max_iter: SMO maximum iterations.
+        tol: KKT tolerance.
+        epsilon: Specifies epsilon-tube.
+        degree: `"poly"` kernel parameter.
+        coef0: `"poly"`, `"sigmoid"` kernels parameter.
+        gamma: `"poly"`, `"rbf"`, `"sigmoid"` kernels parameter.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -103,7 +102,7 @@ class SVR(BaseRegressor):
         try:
             self._fit_smo(x, y, sample_weight)
         except Exception as e:
-            msg = "SMO fitting has not finished successfully."
+            msg = "SMO fitting has not finished successfully"
             raise RuntimeError(msg) from e
 
     def _fit_smo(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
@@ -122,7 +121,7 @@ class SVR(BaseRegressor):
             E = self._get_error(cached_kernel, y, alphas, intercept)
 
             pbar = tqdm(
-                desc="Running SMO..",
+                desc="Running SMO...",
                 total=self.max_iter,
                 mininterval=0.5,
                 disable=self.verbose == VerboseLevel.SILENT,
@@ -170,7 +169,7 @@ class SVR(BaseRegressor):
 
             if iter_steps != 0:
                 scope_logger.warning(
-                    "SMO failed to converge within the iteration limit."
+                    "SMO failed to converge within the iteration limit"
                 )
 
             self.support_ = np.arange(n_samples)[alphas != 0]
@@ -181,9 +180,7 @@ class SVR(BaseRegressor):
     def _get_kernel_fn(
         self, kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable
     ) -> Callable:
-        """
-        Computes similarity scores of shape (x1_samples, x2_samples).
-        """
+        """Computes similarity scores of shape (x1_samples, x2_samples)."""
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             match kernel:
                 case "linear":
@@ -226,8 +223,8 @@ class SVR(BaseRegressor):
         return scores - y
 
     def _check_kkt(self, alpha: float, error: float, C_i: float) -> bool:
-        """
-        Checks whether a Lagrange multiplier satisfies KKT conditions.
+        """Checks whether a Lagrange multiplier satisfies KKT conditions.
+
         When KKT are satisfied returns True.
         When KKT are violated returns False.
         """
@@ -402,20 +399,20 @@ class SVR(BaseRegressor):
 
 
 class SVCBinary(BaseClassifier):
-    """
-    SVC (solving QP using SMO) implementation according to Platt's paper
-    https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/tr-98-14.pdf
+    """SVC (solving QP using SMO) implementation according to Platt's paper.
+
+    Paper source: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/tr-98-14.pdf.
 
     Args:
-        kernel: kernel type
-        C: regularization term (iversely proportional)
-        max_iter: SMO maximum iterations
-        tol: KKT tolerance
-        degree: 'poly' kernel parameter
-        coef0: 'poly', 'sigmoid' kernels parameter
-        gamma: 'poly', 'rbf', 'sigmoid' kernels parameter
-        probability: whether to estimate probability (via calibration) or not
-        verbose: verbosity level
+        kernel: Kernel type.
+        C: Regularization term (iversely proportional).
+        max_iter: SMO maximum iterations.
+        tol: KKT tolerance.
+        degree: `"poly"` kernel parameter.
+        coef0: `"poly"`, `"sigmoid"` kernels parameter.
+        gamma: `"poly"`, `"rbf"`, `"sigmoid"` kernels parameter.
+        probability: Whether to estimate probability (via calibration) or not.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -488,9 +485,7 @@ class SVCBinary(BaseClassifier):
         return self._predict(x)
 
     def _predict(self, x: Float2D) -> Int1D:
-        """
-        Returns predicted target {0, 1} with 1d shape
-        """
+        """Returns predicted target {0, 1} with 1D shape."""
         logits = self._decision_function(x)
         labels = np.sign(logits)
         labels = self._convert_target(labels, reverse=True)
@@ -501,7 +496,7 @@ class SVCBinary(BaseClassifier):
         x, _, _ = self._validate_data(x)
 
         if not self.probability:
-            raise RuntimeError("probability=True must be set to call predict_proba")
+            raise RuntimeError("'probability'=True must be set to call 'predict_proba'")
 
         return self.model_._predict_proba(x)
 
@@ -513,7 +508,9 @@ class SVCBinary(BaseClassifier):
         x, _, _ = self._validate_data(x)
 
         if not self.probability:
-            raise RuntimeError("probability=True must be set to call predict_log_proba")
+            raise RuntimeError(
+                "'probability'=True must be set to call 'predict_log_proba'"
+            )
 
         return self.model_._predict_log_proba(x)
 
@@ -557,7 +554,7 @@ class SVCBinary(BaseClassifier):
             try:
                 self._fit_smo(x, y, sample_weight)
             except Exception as e:
-                msg = "SMO fitting has not finished successfully."
+                msg = "SMO fitting has not finished successfully"
                 raise RuntimeError(msg) from e
 
     def _fit_smo(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
@@ -622,7 +619,7 @@ class SVCBinary(BaseClassifier):
 
             if iter_steps != 0:
                 scope_logger.warning(
-                    "SMO failed to converge within the iteration limit."
+                    "SMO failed to converge within the iteration limit"
                 )
 
             self.support_ = np.arange(x.shape[0])[alphas > 0]
@@ -633,9 +630,7 @@ class SVCBinary(BaseClassifier):
     def _get_kernel_fn(
         self, kernel: Literal["linear", "rbf", "poly", "sigmoid"] | Callable
     ) -> Callable:
-        """
-        Computes similarity scores of shape (x1_samples, x2_samples).
-        """
+        """Computes similarity scores of shape (x1_samples, x2_samples)."""
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             match kernel:
                 case "linear":
@@ -676,8 +671,8 @@ class SVCBinary(BaseClassifier):
         return scores - y
 
     def _check_kkt(self, alpha: float, error_y: float, C_i: float) -> bool:
-        """
-        Checks whether a Lagrange multiplier satisfies KKT conditions.
+        """Checks whether a Lagrange multiplier satisfies KKT conditions.
+
         When KKT are satisfied returns True.
         When KKT are violated returns False.
         """
@@ -865,20 +860,20 @@ class SVCBinary(BaseClassifier):
 
 
 class SVC(BaseClassifier):
-    """
-    SVC multiclass (OvO) implementation.
-    Behaves like hard margin when C=np.inf.
+    """SVC multiclass (OvO) implementation.
+
+    Behaves like hard margin when `C=np.inf`.
 
     Args:
-        kernel: kernel type
-        C: regularization term (iversely proportional)
-        max_iter: SMO maximum iterations
-        tol: KKT tolerance
-        degree: 'poly' kernel parameter
-        coef0: 'poly', 'sigmoid' kernels parameter
-        gamma: 'poly', 'rbf', 'sigmoid' kernels parameter
-        probability: whether to estimate probability (via calibration) or not
-        verbose: verbosity level
+        kernel: Kernel type.
+        C: Regularization term (inversely proportional).
+        max_iter: SMO maximum iterations.
+        tol: KKT tolerance.
+        degree: `"poly"` kernel parameter.
+        coef0: `"poly"`, `"sigmoid"` kernels parameter.
+        gamma: `"poly"`, `"rbf"`, `"sigmoid"` kernels parameter.
+        probability: Whether to estimate probability (via calibration) or not.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -938,10 +933,9 @@ class SVC(BaseClassifier):
         return self._decision_function(x)
 
     def _decision_function(self, x: Float2D) -> Float1D | Float2D:
-        """
-        Returns scores of each model
-            the resulting shape is (n_samples, n_models)
-            in binary case (1 model) the shape is (n_samples)
+        """Returns scores of each model.
+
+        The resulting shape is (n_samples, n_models). In binary case (1 model) the shape is (n_samples).
         """
         scores = np.zeros((x.shape[0], len(self.models_)))
         for i, model in enumerate(self.models_):
@@ -976,12 +970,12 @@ class SVC(BaseClassifier):
         x, _, _ = self._validate_data(x)
 
         if not self.probability:
-            raise RuntimeError("probability=True must be set to call predict_proba")
+            raise RuntimeError("'probability'=True must be set to call 'predict_proba'")
         return self.model_.predict_proba(x)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         raise NotImplementedError(
-            "Base uncalibrated OvO model does not produce native probabilities."
+            "Base uncalibrated OvO model does not produce native probabilities"
         )
 
     def predict_log_proba(self, x: ArrayLike) -> Float2D:
@@ -989,7 +983,9 @@ class SVC(BaseClassifier):
         x, _, _ = self._validate_data(x)
 
         if not self.probability:
-            raise RuntimeError("probability=True must be set to call predict_log_proba")
+            raise RuntimeError(
+                "'probability'=True must be set to call 'predict_log_proba'"
+            )
         return self.model_.predict_log_proba(x)
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
@@ -1065,12 +1061,10 @@ class SVC(BaseClassifier):
             self._transform_sklearn()
 
     def _transform_sklearn(self) -> None:
-        """
-        Transform parameters to the sklearn representation,
-        where parameters are merged according to the specific scheme (see sklearn user guide):
-          dual_coef_ (n_classes-1, n_sv)
-          support_ (n_sv)
-          support_vectors_ (n_sv, n_features)
+        """Transform parameters to the sklearn representation, where parameters are merged according to the specific scheme (see sklearn user guide):
+        dual_coef_: (n_classes-1, n_sv)
+        support_: (n_sv)
+        support_vectors_: (n_sv, n_features)
         """
         multi_support = self.support_[0]
         multi_sv = self.support_vectors_[0]
@@ -1085,9 +1079,7 @@ class SVC(BaseClassifier):
         # self.dual_coef_ = dual_coef
 
     def _get_pairs(self, x: Float2D, y: Int1D) -> list:
-        """
-        Construct class and data pairs for OvO.
-        """
+        """Construct class and data pairs for OvO."""
         pairs = []
         for i, c1 in enumerate(self.classes_):
             for c2 in self.classes_[i + 1 :]:

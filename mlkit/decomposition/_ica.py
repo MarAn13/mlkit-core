@@ -16,19 +16,19 @@ from mlkit.utils._validation import Interval
 
 
 class ICA(BaseProjection):
-    """
-    ICA (gradient ascent via sigmoid function) implementation according to Andrew Ng 2018 CS229.
+    """ICA (gradient ascent via sigmoid function) implementation according to Andrew Ng 2018 CS229.
+
     Does adhere to sklearn's FastICA API where possible.
-    tol and w_init were appropriated from the sklearn's FastICA.
+    `tol` and `w_init` were appropriated from the sklearn's FastICA.
 
     Args:
-        n_components: number of components to keep; if None, n_components is set to the number of features
-        max_iter: maximum number of iterations during fit
-        tol: a positive scalar giving the tolerance at which the un-mixing matrix is considered to have converged
-        alpha: learning rate
-        w_init: initial un-mixing array; if w_init=None, then an array of values drawn from a normal distribution is used
-        random_state: used to initialize w_init when not specified, with a normal distribution
-        verbose: verbosity level
+        n_components: The number of components to keep; if `None`, `n_components` is set to the number of features.
+        max_iter: The maximum number of iterations during fit.
+        tol: A positive scalar giving the tolerance at which the un-mixing matrix is considered to have converged.
+        alpha: Learning rate.
+        w_init: Initial un-mixing array; if `w_init=None`, then an array of values drawn from a normal distribution is used.
+        random_state: Used to initialize `w_init` when not specified, with a normal distribution.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -49,7 +49,7 @@ class ICA(BaseProjection):
         alpha: float = 0.01,
         w_init: Float2D | None = None,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose, random_state)
         # internally created
@@ -97,7 +97,7 @@ class ICA(BaseProjection):
 
             if not converged:
                 scope_logger.warning(
-                    "Initialization did not converge. You might want to increase max_iter."
+                    "Initialization did not converge. You might want to increase 'max_iter'"
                 )
 
             components = W
@@ -109,9 +109,9 @@ class ICA(BaseProjection):
             self.n_iter_ = n_iter
 
     def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
-        """
-        Apply data processing: center.
-        If backward=True, restore the original data.
+        """Apply data processing: center.
+
+        If `backward=True`, restore the original data.
         """
         if not backward:
             x = x - self.mean_
@@ -121,11 +121,10 @@ class ICA(BaseProjection):
         return x
 
     def _transform(self, x: Float2D) -> Float2D:
-        """
-        Recover the sources from x (apply the unmixing matrix).
+        """Recover the sources from `x` (apply the unmixing matrix).
 
         Returns:
-            Estimated sources obtained by transforming the data with the estimated unmixing matrix; shape (n_samples, n_components)
+            Estimated sources obtained by transforming the data with the estimated unmixing matrix; shape (n_samples, n_components).
         """
         x = self._process_data(x)
         x_new = x @ self.components_.T
@@ -133,14 +132,13 @@ class ICA(BaseProjection):
         return x_new
 
     def _inverse_transform(self, x: Float2D) -> Float2D:
-        """
-        Transform the sources back to the mixed data (apply mixing matrix).
+        """Transform the sources back to the mixed data (apply mixing matrix).
 
         Returns:
-            Reconstructed data obtained with the mixing matrix; shape (n_samples, n_features)
+            Reconstructed data obtained with the mixing matrix; shape (n_samples, n_features).
         """
         assert x.ndim == 2 and x.shape[1] == self.n_components, (
-            f"x: Expected 2D array with shape (n_samples, {self.n_components}), got array with shape ({x.shape}) instead."
+            f"Expected 2D array with shape (n_samples, {self.n_components}), got {x.shape}"
         )
         x_original = x @ self.mixing_.T
         x_original = self._process_data(x_original, backward=True)
@@ -148,35 +146,33 @@ class ICA(BaseProjection):
         return x_original
 
     def _sigmoid(self, z: Float2D) -> Float2D:
-        """
-        Numerically stable sigmoid function to prevent overflow.
-        """
+        """Numerically stable sigmoid function to prevent overflow."""
         return np.where(z >= 0, 1 / (1 + np.exp(-z)), np.exp(z) / (1 + np.exp(z)))
 
 
 class FastICA(BaseProjection):
-    """
-    FastICA (fixed point) implementation according to A. Hyvärinen and E. Oja paper
-    https://www.cs.helsinki.fi/u/ahyvarin/papers/NN00new.pdf.
+    """FastICA (fixed point) implementation according to A. Hyvärinen and E. Oja paper.
+
     Does adhere to sklearn's API.
+    Paper source: https://www.cs.helsinki.fi/u/ahyvarin/papers/NN00new.pdf.
 
     Args:
-        n_components: number of components to keep; if None, n_components is set to the number of features
-        algorithm: specify which algorithm to use for FastICA
-        whiten: specify the whitening strategy to use
-            If 'arbitrary-variance', a whitening with variance arbitrary is used
-            If 'unit-variance', the whitening matrix is rescaled to ensure that each recovered source has unit variance
-            If False, the data is already considered to be whitened, and no whitening is performed
-        fun: the functional form of the g function used in the approximation to neg-entropy
-        fun_args: arguments to send to the functional form
-        max_iter: maximum number of iterations during fit
-        tol: a positive scalar giving the tolerance at which the un-mixing matrix is considered to have converged
-        w_init: initial un-mixing array; if w_init=None, then an array of values drawn from a normal distribution is used
-        whiten_solver: the solver to use for whitening
-            'svd' is more stable numerically if the problem is degenerate, and often faster when n_samples <= n_features
-            'eigh' is generally more memory efficient when n_samples >= n_features, and can be faster when n_samples >= 50 * n_features
-        random_state: used to initialize w_init when not specified, with a normal distribution
-        verbose: verbosity level
+        n_components: The number of components to keep; if `None`, `n_components` is set to the number of features.
+        algorithm: Specify which algorithm to use for FastICA.
+        whiten: Specify the whitening strategy to use.
+            If `"arbitrary-variance"`, a whitening with variance arbitrary is used.
+            If `"unit-variance"`, the whitening matrix is rescaled to ensure that each recovered source has unit variance.
+            If `False`, the data is already considered to be whitened, and no whitening is performed.
+        fun: The functional form of the `g` function used in the approximation to neg-entropy.
+        fun_args: Arguments to send to the functional form.
+        max_iter: The maximum number of iterations during `fit`.
+        tol: A positive scalar giving the tolerance at which the un-mixing matrix is considered to have converged.
+        w_init: Initial un-mixing array; if `w_init=None`, then an array of values drawn from a normal distribution is used.
+        whiten_solver: The solver to use for whitening.
+            - `"svd"`: Is more stable numerically if the problem is degenerate, and often faster when `n_samples <= n_features`
+            - `"eigh"`: Is generally more memory efficient when `n_samples >= n_features`, and can be faster when `n_samples >= 50 * n_features`
+        random_state: Used to initialize `w_init` when not specified, with a normal distribution.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -205,7 +201,7 @@ class FastICA(BaseProjection):
         w_init: Float2D | None = None,
         whiten_solver: Literal["eigh", "svd"] = "svd",
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose, random_state)
         # internally created
@@ -239,7 +235,7 @@ class FastICA(BaseProjection):
 
         if self.whiten not in [False, "arbitrary-variance", "unit-variance"]:
             raise ValueError(
-                f"whiten: Expected False or 'arbitrary-variance' or 'unit-variance'. Got {self.whiten} instead."
+                f"Expected False or 'arbitrary-variance' or 'unit-variance', got {self.whiten}"
             )
 
         if self.whiten:
@@ -295,16 +291,15 @@ class FastICA(BaseProjection):
         self.n_iter_ = n_iter
 
     def _cu_parallel(self, x: Float2D, W: Float2D) -> tuple[Float2D, int]:
-        """
-        Compute "units" in parallel using symmetric decorrelation.
+        """Compute "units" in parallel using symmetric decorrelation.
 
         Args:
-            x: features
-            W: initial unmixing matrix; shape (n_components, n_components)
+            x: Features of shape (n_samples, n_features).
+            W: Initial unmixing matrix; shape (n_components, n_components).
 
         Returns:
-            W: unmixing matrix; shape (n_components, n_components)
-            n_iter: number of iterations
+            W: Unmixing matrix; shape (n_components, n_components).
+            n_iter: The number of iterations.
         """
         n_samples = x.shape[0]
         W = self._decorr_sym(W)
@@ -323,16 +318,15 @@ class FastICA(BaseProjection):
         return W, i + 1
 
     def _cu_deflation(self, x: Float2D, W: Float2D) -> tuple[Float2D, int]:
-        """
-        Compute "units" sequentially using deflation decorrelation.
+        """Compute "units" sequentially using deflation decorrelation.
 
         Args:
-            x: features
-            W: initial unmixing matrix; shape (n_components, n_components)
+            x: Features of shape (n_samples, n_features).
+            W: Initial unmixing matrix; shape (n_components, n_components).
 
         Returns:
-            W: unmixing matrix; shape (n_components, n_components)
-            n_iter: maximum number of iterations
+            W: Unmixing matrix; shape (n_components, n_components).
+            n_iter: The maximum number of iterations.
         """
         n_samples = x.shape[0]
         n_iter = np.zeros(self.n_components)
@@ -360,9 +354,7 @@ class FastICA(BaseProjection):
         return W, n_iter.max()
 
     def _decorr_sym(self, W: Float2D) -> Float2D:
-        """
-        Symmetric decorrelation.
-        """
+        """Symmetric decorrelation."""
         eps = 1e-10
         EVec, EVal = self._get_eigen(W @ W.T, method="eigh", use_cov=False)
         EVal = np.clip(EVal, a_min=eps, a_max=None)  # numerical stability
@@ -374,19 +366,18 @@ class FastICA(BaseProjection):
     def _get_eigen(
         self, x: Float2D, method: Literal["svd", "eigh"], use_cov: bool = True
     ) -> tuple[Float2D, Float1D]:
-        """
-        Computes eigenvectors and eigenvalues.
+        """Computes eigenvectors and eigenvalues.
 
         Args:
-            x: features
-            method: which method to use to compute
-                'svd': using SVD decomposition
-                'eigh': using eigen decomposition
-            use_cov: use covariance instead when computing via method='eigh'
+            x: Features of shape (n_samples, n_features).
+            method: Which method to use to find the eigenvectors and eigenvalues.
+                - `"svd"`: Using SVD decomposition
+                - `"eigh"`: Using eigen decomposition
+            use_cov: Use covariance instead when computing via `method="eigh".
 
         Returns:
-            EVec: eigenvectors in row-wise format
-            EVal: eigenvalues; 1D array
+            EVec: Eigenvectors in row-wise format.
+            EVal: Eigenvalues; 1D array.
         """
         n_samples = x.shape[0]
 
@@ -406,11 +397,10 @@ class FastICA(BaseProjection):
         return EVec, EVal
 
     def _transform(self, x: Float2D) -> Float2D:
-        """
-        Recover the sources from x (apply the unmixing matrix).
+        """Recover the sources from `x` (apply the unmixing matrix).
 
         Returns:
-            Estimated sources obtained by transforming the data with the estimated unmixing matrix, of shape (n_samples, n_components)
+            Estimated sources obtained by transforming the data with the estimated unmixing matrix, of shape (n_samples, n_components).
         """
         if self.whiten:
             x -= self.mean_
@@ -419,14 +409,13 @@ class FastICA(BaseProjection):
         return x_new
 
     def _inverse_transform(self, x: Float2D) -> Float2D:
-        """
-        Transform the sources back to the mixed data (apply mixing matrix).
+        """Transform the sources back to the mixed data (apply mixing matrix).
 
         Returns:
-            Reconstructed data obtained with the mixing matrix, of shape (n_samples, n_features)
+            Reconstructed data obtained with the mixing matrix, of shape (n_samples, n_features).
         """
         assert x.ndim == 2 and x.shape[1] == self.n_components, (
-            f"x: Expected 2D array with shape (n_samples, {self.n_components}), got array with shape ({x.shape}) instead."
+            f"Expected 2D array with shape (n_samples, {self.n_components}), got {x.shape}"
         )
         x_original = x @ self.mixing_.T
         if self.whiten:
@@ -435,13 +424,13 @@ class FastICA(BaseProjection):
         return x_original
 
     def _fun_logcosh(self, x: Float2D, fun_args: dict) -> tuple[Float2D, Float2D]:
-        """
-        Function used in negentropy approximation expression.
+        """Function used in negentropy approximation expression.
+
         G = np.log(np.cosh(alpha * x)) / alpha
 
         Returns:
-            fn_prime: first derivative of G
-            fn_prime_prime: second derivative of G
+            fn_prime: First derivative of G.
+            fn_prime_prime: Second derivative of G.
         """
         alpha = fun_args.get("alpha", 1.0)
 
@@ -451,13 +440,13 @@ class FastICA(BaseProjection):
         return fn_prime, fn_prime_prime
 
     def _fun_exp(self, x: Float2D, fun_args: dict) -> tuple[Float2D, Float2D]:
-        """
-        Function used in negentropy approximation expression.
+        """Function used in negentropy approximation expression.
+
         G = -np.exp(-x**2 / 2)
 
         Returns:
-            fn_prime: first derivative of G
-            fn_prime_prime: second derivative of G
+            fn_prime: First derivative of G.
+            fn_prime_prime: Second derivative of G.
         """
         exp = np.exp(-(x**2) / 2)
         fn_prime = x * exp
@@ -466,13 +455,13 @@ class FastICA(BaseProjection):
         return fn_prime, fn_prime_prime
 
     def _fun_cube(self, x: Float2D, fun_args: dict) -> tuple[Float2D, Float2D]:
-        """
-        Function used in negentropy approximation expression.
+        """Function used in negentropy approximation expression.
+
         G = 0.25 * x**4
 
         Returns:
-            fn_prime: first derivative of G
-            fn_prime_prime: second derivative of G
+            fn_prime: First derivative of G.
+            fn_prime_prime: Second derivative of G.
         """
         fn_prime = x**3
         fn_prime_prime = 3 * x**2

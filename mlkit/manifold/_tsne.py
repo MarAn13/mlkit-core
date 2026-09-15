@@ -24,23 +24,23 @@ from ._ops import (
 
 
 class TSNE(BaseProjection):
-    """
-    t-Distributed Stochastic Neighbor Embedding (t-SNE) implementation.
-    Does adhere to sklearn's API (except 'method', 'angle' and 'n_jobs'; also momentum usage is incorporated for faster convergence).
+    """t-Distributed Stochastic Neighbor Embedding (t-SNE) implementation.
+
+    Does adhere to sklearn's API (except `method`, `angle` and `n_jobs`; also momentum usage is incorporated for faster convergence).
 
     Args:
-        n_components: dimension of the embedded space.
-        perplexity: the perplexity is related to the number of nearest neighbors that is used in other manifold learning algorithms. Larger datasets usually require a larger perplexity. Consider selecting a value between 5 and 50. Different values can result in significantly different results. The perplexity must be less than the number of samples.
-        early_exaggeration: controls how tight natural clusters in the original space are in the embedded space and how much space will be between them. For larger values, the space between natural clusters will be larger in the embedded space. Again, the choice of this parameter is not very critical. If the cost function increases during initial optimization, the early exaggeration factor or the learning rate might be too high.
-        learning_rate: the learning rate for t-SNE is usually in the range [10.0, 1000.0]. If the learning rate is too high, the data may look like a 'ball' with any point approximately equidistant from its nearest neighbours. If the learning rate is too low, most points may look compressed in a dense cloud with few outliers.
-        max_iter: maximum number of iterations for the optimization. Should be at least 150.
-        n_iter_without_progress: maximum number of iterations without progress before we abort the optimization, used after 250 initial iterations with early exaggeration. Note that progress is only checked every 50 iterations so this value is rounded to the next multiple of 50.
-        min_grad_norm: if the gradient norm is below this threshold, the optimization will be stopped.
-        metric: the metric to use when calculating distance between instances in a feature array.
-        metric_params: additional keyword arguments for the metric function.
+        n_components: Dimension of the embedded space.
+        perplexity: The perplexity is related to the number of nearest neighbors that is used in other manifold learning algorithms. Larger datasets usually require a larger perplexity. Consider selecting a value between `5` and `50`. Different values can result in significantly different results. The perplexity must be less than the number of samples.
+        early_exaggeration: Controls how tight natural clusters in the original space are in the embedded space and how much space will be between them. For larger values, the space between natural clusters will be larger in the embedded space. Again, the choice of this parameter is not very critical. If the cost function increases during initial optimization, the early exaggeration factor or the learning rate might be too high.
+        learning_rate: The learning rate for t-SNE is usually in the range `[10.0, 1000.0]`. If the learning rate is too high, the data may look like a 'ball' with any point approximately equidistant from its nearest neighbours. If the learning rate is too low, most points may look compressed in a dense cloud with few outliers.
+        max_iter: The maximum number of iterations for the optimization. Should be at least `150`.
+        n_iter_without_progress: The maximum number of iterations without progress before we abort the optimization, used after `250` initial iterations with early exaggeration. Note that progress is only checked every `50` iterations so this value is rounded to the next multiple of `50`.
+        min_grad_norm: If the gradient norm is below this threshold, the optimization will be stopped.
+        metric: The metric to use when calculating distance between instances in a feature array.
+        metric_params: Additional keyword arguments for the metric function.
         init: Initialization of embedding. PCA initialization cannot be used with precomputed distances and is usually more globally stable than random initialization.
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -71,7 +71,7 @@ class TSNE(BaseProjection):
         metric_params: dict | None = None,
         init: Literal["random", "pca"] | Float2D = "pca",
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose=verbose, random_state=random_state)
         # internally created
@@ -101,7 +101,7 @@ class TSNE(BaseProjection):
 
             if self.perplexity > n_samples:
                 scope_logger.warning(
-                    "Perplexity is set higher than n_samples. Settring the perplexity equal to n_samples..."
+                    "Perplexity is set higher than 'n_samples'. Settring the perplexity equal to 'n_samples'..."
                 )
             self.perplexity_ = min(n_samples, self.perplexity)
 

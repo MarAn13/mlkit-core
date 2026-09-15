@@ -4,8 +4,8 @@ from numba import njit, prange
 
 @njit(parallel=True, fastmath=True)
 def _tsne_optimize_sigma(distances, perplexity):
-    """
-    t-SNE.
+    """t-SNE.
+
     Rewritten optimize loop with adherance to Numba.
     Primarily the usage of iterative loops as vectorized numpy doesn't parallelize well with numba.
     """
@@ -74,8 +74,8 @@ def _tsne_optimize_sigma(distances, perplexity):
 
 @njit(parallel=True, fastmath=True)
 def _tsne_compute_gradient_step(y, p_ij):
-    """
-    t-SNE.
+    """t-SNE.
+
     t-Student & grad computation with adherence to Numba.
     Primarily the usage of iterative loops as vectorized numpy doesn't parallelize well with numba.
     """
@@ -136,9 +136,9 @@ def _tsne_compute_gradient_step(y, p_ij):
 
 @njit(parallel=True, fastmath=True)
 def _umap_optimize_sigma(distances, n_neighbors):
-    """
-    UMAP.
-    Hihg-dimensional optimization loop with adherence to Numba.
+    """UMAP.
+
+    High-dimensional optimization loop with adherence to Numba.
     """
     n_samples = distances.shape[0]
     p_ji = np.zeros((n_samples, n_samples), dtype=np.float32)
@@ -196,8 +196,8 @@ def _umap_optimize_sigma(distances, n_neighbors):
 
 @njit(parallel=True, fastmath=True)
 def _umap_compute_gradient_step(y, p_ij, a, b, n_negative_samples):
-    """
-    UMAP.
+    """UMAP.
+
     Low-dimensional Fuzzy Cross-Entropy gradient computation via Numba.
     """
     n_samples, n_components = y.shape

@@ -15,12 +15,11 @@ from mlkit.utils._validation import Interval
 
 
 class LinearRegression(BaseRegressor):
-    """
-    Classic Least Squares implementation.
+    """Classic Least Squares implementation.
 
     Args:
-        alpha: learning rate
-        verbose: verbosity level
+        alpha: Learning rate.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -31,7 +30,7 @@ class LinearRegression(BaseRegressor):
     def __init__(
         self,
         alpha: float = 0.1,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose)
         self.intercept_ = None
@@ -45,7 +44,7 @@ class LinearRegression(BaseRegressor):
 
     def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            scope_logger.info("Fitting using the normal equations.")
+            scope_logger.info("Fitting using the normal equations")
             try:
                 self._fit_normal_equations(x, y, sample_weight)
             except Exception:
@@ -131,9 +130,7 @@ class LinearRegression(BaseRegressor):
     def _cost_fn(
         self, y_pred: Float1D, y: Float1D, sample_weight: Float1D | None
     ) -> float:
-        """
-        Compute MSE.
-        """
+        """Compute MSE."""
         sq_errors = (y_pred - y) ** 2
         if sample_weight is not None:
             weighted_errors = sample_weight * sq_errors

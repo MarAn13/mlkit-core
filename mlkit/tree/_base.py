@@ -110,50 +110,47 @@ class BaseDecisionTree:
         y: Int1D | Float1D,
         sample_weight: Float1D | None,
     ) -> None:
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+        n_features = x.shape[1]
+        match self.max_features:
+            case None:
+                self.max_features_ = n_features
+            case "sqrt":
+                self.max_features_ = np.sqrt(n_features)
+            case "log2":
+                self.max_features_ = np.log2(n_features)
+            case int() as val:
+                self.max_features_ = min(n_features, val)
+            case float() as val:
+                self.max_features_ = int(n_features * val)
 
-            n_features = x.shape[1]
-            match self.max_features:
-                case None:
-                    self.max_features_ = n_features
-                case "sqrt":
-                    self.max_features_ = np.sqrt(n_features)
-                case "log2":
-                    self.max_features_ = np.log2(n_features)
-                case int() as val:
-                    self.max_features_ = min(n_features, val)
-                case float() as val:
-                    self.max_features_ = int(n_features * val)
+        match self.criterion:
+            case "squared_error" | "absolute_error" | "poisson":
+                criterion_ = _CRITERIONS[self.criterion]()
+            case "gini":
+                criterion_ = _CRITERIONS["gini"](n_classes=self.n_classes_)
+            case "entropy" | "log_loss":
+                criterion_ = _CRITERIONS["entropy"](n_classes=self.n_classes_)
 
-            match self.criterion:
-                case "squared_error" | "absolute_error" | "poisson":
-                    criterion_ = _CRITERIONS[self.criterion]()
-                case "gini":
-                    criterion_ = _CRITERIONS["gini"](n_classes=self.n_classes_)
-                case "entropy" | "log_loss":
-                    criterion_ = _CRITERIONS["entropy"](n_classes=self.n_classes_)
+        if sample_weight is None:
+            sample_weight = np.ones(x.shape[0], dtype=np.float64)
 
-            if sample_weight is None:
-                sample_weight = np.ones(x.shape[0], dtype=np.float64)
+        self.tree_ = TreeGrower(
+            criterion=criterion_,
+            splitter=self.splitter,
+            max_depth=self.max_depth,
+            max_features=self.max_features_,
+            min_samples_split=self.min_samples_split,
+            min_samples_leaf=self.min_samples_leaf,
+            min_weight_fraction_leaf=self.min_weight_fraction_leaf,
+            min_impurity_decrease=self.min_impurity_decrease,
+            random_state=self._rng,
+            verbose=self.verbose,
+        )
+        self.tree_.fit(x, y, sample_weight)
 
-            self.tree_ = TreeGrower(
-                criterion=criterion_,
-                splitter=self.splitter,
-                max_depth=self.max_depth,
-                max_features=self.max_features_,
-                min_samples_split=self.min_samples_split,
-                min_samples_leaf=self.min_samples_leaf,
-                min_weight_fraction_leaf=self.min_weight_fraction_leaf,
-                min_impurity_decrease=self.min_impurity_decrease,
-                random_state=self._rng,
-                verbose=self.verbose,
-            )
-            self.tree_.fit(x, y, sample_weight)
+        self._compute_feature_importance(n_features)
 
-            self._compute_feature_importance(n_features)
-
-            self.is_fitted_ = True
+        self.is_fitted_ = True
 
     def _compute_feature_importance(self, n_features: int) -> None:
         importances = np.zeros(n_features, dtype=np.float64)

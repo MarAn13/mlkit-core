@@ -2,6 +2,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from .base import BaseClassifier
+from .utils._ops import EPS
 from .utils._typing import (
     Float1D,
     Float2D,
@@ -13,15 +14,14 @@ from .utils._validation import Interval
 
 
 class MultinomialNB(BaseClassifier):
-    """
-    MultinomialNB implementation adhering to sklearn's interface.
+    """MultinomialNB implementation adhering to sklearn's interface.
 
     Args:
-        alpha: smoothing parameter
-        force_alpha: force minimal bound on alpha
-        fit_prior: uniform or data-adjusted
-        class_prior: user-provided prior
-        verbose: verbosity level
+        alpha: Smoothing parameter.
+        force_alpha: Force minimal bound on `alpha`.
+        fit_prior: Uniform or data-adjusted.
+        class_prior: User-provided prior.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -32,28 +32,58 @@ class MultinomialNB(BaseClassifier):
         "verbose": [VerboseType],
     }
 
+    class_count_: Float1D
+    class_log_prior_: Float1D
+    feature_count_: Float2D
+    feature_log_prob_: Float2D
+
     def __init__(
         self,
         alpha: float = 1.0,
         force_alpha: bool = True,
         fit_prior: bool = True,
         class_prior: Float1D | None = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose)
-        # internally created
-        self.classes_ = None
-        self.n_classes_ = None
-        self.class_count_ = None
-        self.class_log_prior_ = None
-        self.feature_count_ = None
-        self.feature_log_prob_ = None
-        # ui
+
         self.alpha = alpha
         self.force_alpha = force_alpha
         self.fit_prior = fit_prior
         self.class_prior = class_prior
         self.verbose = verbose
+
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        if not self.force_alpha:
+            self.alpha = np.clip(self.alpha, 1e-10, None)
+
+        n_features = x.shape[1]
+
+        prior = None
+        if self.fit_prior:
+            prior = np.zeros(self.n_classes_)
+            for i, c in enumerate(self.classes_):
+                mask_c = y == c
+                prior[i] = sample_weight[mask_c].sum()
+            prior /= prior.sum()
+        elif self.class_prior is not None:
+            prior = self.class_prior
+        else:
+            prior = np.full((self.n_classes_), 1.0 / self.n_classes_)
+
+        self.class_count_ = np.zeros((self.n_classes_), dtype=np.float64)
+        self.feature_count_ = np.zeros((self.n_classes_, n_features), dtype=np.float64)
+        theta = np.zeros((self.n_classes_, n_features))
+        for i, c in enumerate(self.classes_):
+            mask_c = y == c
+            self.class_count_[i] = sample_weight[mask_c].sum()
+            N_c = (x[mask_c] * sample_weight[mask_c][:, np.newaxis]).sum(axis=0)
+            self.feature_count_[i] = N_c
+            theta[i] = (N_c + self.alpha) / (N_c.sum() + self.alpha * n_features)
+
+        # numerical stability (avoid zeros in log)
+        prior = np.clip(prior, EPS.SMOOTH, None)
+        self.class_log_prior_, self.feature_log_prob_ = np.log(prior), np.log(theta)
 
     def _predict(self, x: Float2D) -> Int1D:
         log_joint = self._predict_joint_log_proba(x)
@@ -62,10 +92,9 @@ class MultinomialNB(BaseClassifier):
         return preds
 
     def _predict_proba(self, x: Float2D) -> Float2D:
-        """
-        Computes class probabilities of shape (n_samples, n_classes).
-        Warning: NB is known to be a bad estimator,
-          so the probability outputs should not to be taken too seriously.
+        """Computes class probabilities of shape (n_samples, n_classes).
+
+        Warning: NB is known to be a bad estimator, so the probability outputs should not to be taken too seriously.
         """
         log_joint = self._predict_joint_log_proba(x)
         # numerical stability
@@ -82,14 +111,13 @@ class MultinomialNB(BaseClassifier):
         return proba
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
-        """
-        Computes class log-probabilities of shape (n_samples, n_classes).
-        Warning: NB is known to be a bad estimator,
-          so the probability outputs should not to be taken too seriously.
+        """Computes class log-probabilities of shape (n_samples, n_classes).
+
+        Warning: NB is known to be a bad estimator, so the probability outputs should not to be taken too seriously.
         """
         proba = self._predict_proba(x)
         # to avoid log(0)
-        proba = np.clip(proba, 1e-15, None)
+        proba = np.clip(proba, EPS.SMOOTH, None)
         log_proba = np.log(proba)
         return log_proba
 
@@ -100,9 +128,7 @@ class MultinomialNB(BaseClassifier):
         return self._predict_joint_log_proba(x)
 
     def _predict_joint_log_proba(self, x: Float2D) -> Float2D:
-        """
-        Computes joint probability p(x,y) of shape (n_samples, n_classes).
-        """
+        """Computes joint probability p(x,y) of shape (n_samples, n_classes)."""
         # original equation for the joint probability is as follows:
         #   for i in range(self.n_classes_):
         #     likelihood_c = np.prod(self.thetas[i] ** x, axis=1)
@@ -111,37 +137,3 @@ class MultinomialNB(BaseClassifier):
         log_likelihood = x @ self.feature_log_prob_.T
         log_joint = log_likelihood + self.class_log_prior_[np.newaxis, :]
         return log_joint
-
-    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
-        self.classes_ = np.unique(y)
-        self.n_classes_ = self.classes_.size
-        if not self.force_alpha:
-            self.alpha = np.clip(self.alpha, 1e-10, None)
-
-        n_features = x.shape[1]
-
-        prior = None
-        if self.fit_prior:
-            prior = np.zeros((self.n_classes_))
-            for i, c in enumerate(self.classes_):
-                mask_c = y == c
-                prior[i] = sample_weight[mask_c].sum()
-            prior /= prior.sum()
-        elif self.class_prior is not None:
-            prior = self.class_prior
-        else:
-            prior = np.full((self.n_classes_), 1 / self.n_classes_)
-
-        self.class_count_ = np.zeros((self.n_classes_), dtype=np.float64)
-        self.feature_count_ = np.zeros((self.n_classes_, n_features), dtype=np.float64)
-        theta = np.zeros((self.n_classes_, n_features))
-        for i, c in enumerate(self.classes_):
-            mask_c = y == c
-            self.class_count_[i] = sample_weight[mask_c].sum()
-            N_c = (x[mask_c] * sample_weight[mask_c][:, np.newaxis]).sum(axis=0)
-            self.feature_count_[i] = N_c
-            theta[i] = (N_c + self.alpha) / (N_c.sum() + self.alpha * n_features)
-
-        # numerical stability (avoid zeros in log)
-        prior = np.clip(prior, 1e-15, None)
-        self.class_log_prior_, self.feature_log_prob_ = np.log(prior), np.log(theta)
