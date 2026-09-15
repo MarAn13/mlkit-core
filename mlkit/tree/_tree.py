@@ -19,10 +19,10 @@ from ._base import BaseDecisionTree
 
 
 class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
-    """
-    Decision Tree implementation according to CART tree growing algorithm.
-    Interface is similar to sklearn's DecisionTreeRegressor implementation.
-    Doesn't support: max_leaf_nodes, ccp_alpha, monotonic_cst.
+    """Decision Tree implementation according to CART tree growing algorithm.
+
+    Interface is similar to sklearn's `DecisionTreeRegressor` implementation.
+    Doesn't support: `max_leaf_nodes`, `ccp_alpha`, `monotonic_cst`.
 
     Args:
         criterion: Function that measures the quality of a split.
@@ -31,7 +31,7 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
         max_features: Number of features to consider when looking for the best split.
         min_samples_split: Minimum number of samples required to split a node.
         min_samples_leaf: Minimum number of samples required to be at a leaf node.
-        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided.
+        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when `sample_weight` is not provided.
         min_impurity_decrease: Impurity decrease criterion for node splitting.
         random_state: Controls the randomness of the estimator.
         verbose: Verbosity level.
@@ -92,21 +92,21 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
 
 
 class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
-    """
-    Decision Tree implementation according to CART tree growing algorithm.
-    Interface is similar to sklearn's DecisionTreeClassifier implementation.
+    """Decision Tree implementation according to CART tree growing algorithm.
+
+    Interface is similar to sklearn's `DecisionTreeClassifier` implementation.
 
     Args:
-        criterion: function that measures the quality of a split
-        splitter: the strategy used to choose the split at each node
-        max_depth: maximum depth of the tree
-        max_features: number of features to consider when looking for the best split
-        min_samples_split: minimum number of samples required to split a node
-        min_samples_leaf: minimum number of samples required to be at a leaf node
-        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided.
-        min_impurity_decrease: impurity decrease criterion for node splitting
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        criterion: Function that measures the quality of a split.
+        splitter: The strategy used to choose the split at each node.
+        max_depth: Maximum depth of the tree.
+        max_features: Number of features to consider when looking for the best split.
+        min_samples_split: Minimum number of samples required to split a node.
+        min_samples_leaf: Minimum number of samples required to be at a leaf node.
+        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when `sample_weight` is not provided.
+        min_impurity_decrease: Impurity decrease criterion for node splitting.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -152,17 +152,13 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
         return self.classes_[class_idx]
 
     def _predict_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns probabilities of shape (n_samples, n_classes)
-        """
+        """Returns probabilities of shape (n_samples, n_classes)."""
         x_node_id, _ = self.tree_.traverse(x)
         proba = np.array([self.tree_.value[node_id] for node_id in x_node_id])
         return proba
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns log-probabilities of shape (n_samples, n_classes)
-        """
+        """Returns log-probabilities of shape (n_samples, n_classes)."""
         proba = self._predict_proba(x)
         proba_clip = np.clip(proba, a_min=EPS.SMOOTH, a_max=None)
         log_proba = np.log(proba_clip)

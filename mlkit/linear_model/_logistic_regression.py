@@ -17,12 +17,11 @@ from mlkit.utils._validation import Interval
 
 
 class LogisticRegressionBinary(BaseClassifier):
-    """
-    Classic Logistic Regression binary implementation.
+    """Classic Logistic Regression binary implementation.
 
     Args:
-        alpha: learning rate
-        verbose: verbosity level
+        alpha: Learning rate.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -33,7 +32,7 @@ class LogisticRegressionBinary(BaseClassifier):
     def __init__(
         self,
         alpha: float = 0.1,
-        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.INFO,
+        verbose: VerboseLevel | Literal[0, 1, 2] = VerboseLevel.SILENT,
     ):
         super().__init__(verbose)
         self.intercept_ = None
@@ -48,18 +47,14 @@ class LogisticRegressionBinary(BaseClassifier):
         return labels
 
     def _predict_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns probabilities of shape (n_samples, n_classes)
-        """
+        """Returns probabilities of shape (n_samples, n_classes)."""
         z = self.intercept_ + self.theta_ @ x.T
         proba = self._sigmoid(z)
         proba = np.stack([1 - proba, proba], axis=1, dtype=np.float64)
         return proba
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns log-probabilities of shape (n_samples, n_classes)
-        """
+        """Returns log-probabilities of shape (n_samples, n_classes)."""
         proba = self._predict_proba(x)
         log_proba = np.log(proba)
         return log_proba
@@ -67,7 +62,7 @@ class LogisticRegressionBinary(BaseClassifier):
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             try:
-                scope_logger.info("Fitting using the Newton's method.")
+                scope_logger.info("Fitting using the Newton's method")
                 self._fit_newton_method(x, y, sample_weight)
             except Exception:
                 scope_logger.warning(
@@ -178,22 +173,18 @@ class LogisticRegressionBinary(BaseClassifier):
                 pbar.update(1)
             if epoch == max_epoch:
                 scope_logger.warning(
-                    "Newton's method failed to converge within the epoch limit."
+                    "Newton's method failed to converge within the epoch limit"
                 )
             pbar.close()
 
     def _sigmoid(self, z: Float1D) -> Float1D:
-        """
-        Numerically stable sigmoid function to prevent overflow.
-        """
+        """Numerically stable sigmoid function to prevent overflow."""
         return np.where(z >= 0, 1 / (1 + np.exp(-z)), np.exp(z) / (1 + np.exp(z)))
 
     def _cost_fn(
         self, y_proba: Float1D, y: Int1D, sample_weight: Float1D | None = None
     ) -> float:
-        """
-        NLL loss.
-        """
+        """NLL loss."""
         # clip to avoid log(0)
         y_proba = np.clip(y_proba, a_min=1e-15, a_max=1 - 1e-15)
         nll = -(y * np.log(y_proba) + (1 - y) * np.log(1 - y_proba))
@@ -218,9 +209,7 @@ class LogisticRegressionBinary(BaseClassifier):
         return grad
 
     def _hessian(self, y_proba: Float1D, x: Float2D) -> Float2D:
-        """
-        Calculate Hessian and return shape (n_features + 1, n_features + 1) that includes the intercept.
-        """
+        """Calculate Hessian and return shape (n_features + 1, n_features + 1) that includes the intercept."""
         # instead of x.T @ np.diag(D) @ x, use the following for
         # less memory footprint
         D = y_proba * (1 - y_proba)
@@ -228,12 +217,11 @@ class LogisticRegressionBinary(BaseClassifier):
 
 
 class LogisticRegression(BaseClassifier):
-    """
-    Classic Logistic Regression multi-class implementation.
+    """Classic Logistic Regression multi-class implementation.
 
     Args:
-        alpha: learning rate
-        verbose: verbosity level
+        alpha: Learning rate.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -244,7 +232,7 @@ class LogisticRegression(BaseClassifier):
     def __init__(
         self,
         alpha: float = 0.1,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ):
         super().__init__(verbose)
         self.classes_ = None
@@ -260,24 +248,20 @@ class LogisticRegression(BaseClassifier):
         return labels
 
     def _predict_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns probabilities of shape (n_samples, n_classes)
-        """
+        """Returns probabilities of shape (n_samples, n_classes)."""
         z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
         proba = self._softmax(z)
         return proba
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns log-probabilities of shape (n_samples, n_classes)
-        """
+        """Returns log-probabilities of shape (n_samples, n_classes)."""
         proba = self._predict_proba(x)
         log_proba = np.log(proba)
         return log_proba
 
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            scope_logger.info("Fitting using the Newton's method.")
+            scope_logger.info("Fitting using the Newton's method")
             try:
                 self._fit_newton_method(x, y, sample_weight)
             except Exception:
@@ -390,14 +374,12 @@ class LogisticRegression(BaseClassifier):
                 pbar.update(1)
             if epoch == max_epoch:
                 scope_logger.warning(
-                    "Newton's method failed to converge within the epoch limit."
+                    "Newton's method failed to converge within the epoch limit"
                 )
             pbar.close()
 
     def _softmax(self, z: Float2D) -> Float2D:
-        """
-        Numerically stable softmax function to prevent overflow.
-        """
+        """Numerically stable softmax function to prevent overflow."""
         exp_z = np.exp(z - np.max(z, axis=1, keepdims=True))
         proba = exp_z / exp_z.sum(axis=1, keepdims=True)
         return proba
@@ -405,9 +387,7 @@ class LogisticRegression(BaseClassifier):
     def _cost_fn(
         self, y_proba: Float2D, y: Int1D, sample_weight: Float1D | None
     ) -> float:
-        """
-        Cross-entropy NLL (multi-class) loss.
-        """
+        """Cross-entropy NLL (multi-class) loss."""
         # clip to avoid log(0)
         y_proba = np.clip(y_proba, a_min=1e-15, a_max=1 - 1e-15)
         y_proba_true = y_proba[np.arange(len(y)), y]
@@ -425,9 +405,7 @@ class LogisticRegression(BaseClassifier):
         x: Float2D,
         sample_weight: Float1D | None,
     ) -> Float2D:
-        """
-        Gradient in the shape of (n_classes, n_features + 1)
-        """
+        """Gradient in the shape of (n_classes, n_features + 1)"""
         error = y_proba.copy()
         error[np.arange(len(y)), y] -= 1.0
         if sample_weight is not None:
@@ -438,9 +416,7 @@ class LogisticRegression(BaseClassifier):
         return grad
 
     def _hessian(self, y_proba: Float2D, x: Float2D) -> Float2D:
-        """
-        Calculate Hessian of shape (n_classes * (n_features + 1), n_classes * (n_features + 1)) that includes the intercept.
-        """
+        """Calculate Hessian of shape (n_classes * (n_features + 1), n_classes * (n_features + 1)) that includes the intercept."""
         n_classes = y_proba.shape[1]
         n_features = x.shape[1]
         H = np.zeros((n_classes * n_features, n_classes * n_features))

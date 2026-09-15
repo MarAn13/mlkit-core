@@ -12,17 +12,16 @@ from mlkit.utils._validation import Interval
 
 
 class PCA(BaseProjection):
-    """
-    PCA implementation according to Andrew Ng 2018 CS229.
+    """PCA implementation according to Andrew Ng 2018 CS229.
+
     Emulates PPCA behavior in some methods (noise_variance, score methods).
     Does adhere to sklearn (not completely; sklearn uses scipy SVD methods).
 
     Args:
-        n_components: number of components to keep; if None, n_components is set to the number of features
-        use_std: use standard deviation in data processing pipeline
-        whiten: whitening removes some information from the transformed signal (the relative variance scales of the components)
-            but can sometime improve the predictive accuracy of the downstream estimators by making their data respect some hard-wired assumptions
-        verbose: verbosity level
+        n_components: The number of components to keep; if `None`, `n_components` is set to the number of features.
+        use_std: Use standard deviation in data processing pipeline.
+        whiten: Whitening removes some information from the transformed signal (the relative variance scales of the components) but can sometime improve the predictive accuracy of the downstream estimators by making their data respect some hard-wired assumptions.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -37,7 +36,7 @@ class PCA(BaseProjection):
         n_components: int | None = None,
         use_std: bool = True,
         whiten: bool = False,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose)
         # internally created
@@ -93,9 +92,9 @@ class PCA(BaseProjection):
         self.singular_values_ = singular_values
 
     def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
-        """
-        Apply data processing: center, scale.
-        If backward=True, restore the original data.
+        """Apply data processing: center, scale.
+
+        If `backward=True`, restore the original data.
         """
         means = self.mean_
         std = np.ones((self.n_features_in_))
@@ -111,11 +110,10 @@ class PCA(BaseProjection):
         return x
 
     def _transform(self, x: Float2D) -> Float2D:
-        """
-        Apply dimensionality reduction to x using the model.
+        """Apply dimensionality reduction to x using the model.
 
         Returns:
-            Points projected onto the first principal components; shape (n_samples, n_components)
+            Points projected onto the first principal components; shape (n_samples, n_components).
         """
         x = self._process_data(x)
         x_new = x @ self.components_.T
@@ -126,14 +124,13 @@ class PCA(BaseProjection):
         return x_new
 
     def _inverse_transform(self, x: Float2D) -> Float2D:
-        """
-        Apply inverse dimensionality reduction (return back to the original) to x using the model.
+        """Apply inverse dimensionality reduction (return back to the original) to `x` using the model.
 
         Returns:
-            Points projected to the original plane (relative to the model training); shape (n_samples, n_features)
+            Points projected to the original plane (relative to the model training); shape (n_samples, n_features).
         """
         assert x.ndim == 2 and x.shape[1] == self.n_components_, (
-            f"x: Expected 2D array with shape (n_samples, {self.n_components_}), got array with shape ({x.shape}) instead."
+            f"Expected 2D array with shape (n_samples, {self.n_components_}), got {x.shape}"
         )
         if self.whiten:
             scaled_components = (
@@ -147,13 +144,13 @@ class PCA(BaseProjection):
         return x_original
 
     def get_covariance(self) -> Float2D:
-        """
-        Estimates the original covariance matrix (emulates PPCA).
+        """Estimates the original covariance matrix (emulates PPCA).
+
         Formula from Bishop 12.2 PPCA:
             cov = W W^T + sigma**2 I
 
         Returns:
-            Covariance matrix; shape (n_features, n_features)
+            Covariance matrix; shape (n_features, n_features).
         """
         self._check_is_fitted()
 
@@ -164,11 +161,10 @@ class PCA(BaseProjection):
         return cov
 
     def score_samples(self, x: ArrayLike) -> Float1D:
-        """
-        Compute the log-likelihood of each sample (emulates PPCA).
+        """Compute the log-likelihood of each sample (emulates PPCA).
 
         Returns:
-            Log-likelihood of each sample under the current model; shape (n_samples,)
+            Log-likelihood of each sample under the current model; shape (n_samples,).
         """
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
@@ -181,22 +177,20 @@ class PCA(BaseProjection):
         return log_likelihood
 
     def score(self, x: ArrayLike, y: None = None) -> float:
-        """
-        Compute the average log-likelihood of the samples (emulates PPCA).
+        """Compute the average log-likelihood of the samples (emulates PPCA).
 
         Returns:
-            Average log-likelihood of the samples under the current model
+            Average log-likelihood of the samples under the current model.
         """
         self._check_is_fitted()
         x, y, _ = self._validate_data(x, y)
         return np.mean(self.score_samples(x))
 
     def _get_log_gaussian(self, x_centered: Float2D, cov: Float2D) -> Float1D:
-        """
-        Logarithmic implementation of Gaussian PDF.
+        """Logarithmic implementation of Gaussian PDF.
 
         Returns:
-            Log-likelihood/densities of shape (n_samples,)
+            Log-likelihood/densities of shape (n_samples,).
         """
         n_features = x_centered.shape[1]
         cov = self._get_reg_matrix(cov)
@@ -212,8 +206,8 @@ class PCA(BaseProjection):
         return log_gaussians
 
     def _get_reg_matrix(self, matrix: Float2D) -> Float2D:
-        """
-        Try to avoid singularity by regularizing (Wishart prior; technically just a small diagonal jitter).
+        """Try to avoid singularity by regularizing (Wishart prior; technically just a small diagonal jitter).
+
         Cholesky decomposition can be used instead.
         """
         reg_covar = 1e-6

@@ -17,21 +17,21 @@ from mlkit.utils._validation import Interval
 
 
 class FactorAnalysis(BaseProjection):
-    """
-    Factor Analysis implementation via EM algorithm.
+    """Factor Analysis implementation via EM algorithm.
+
     Adheres to sklearn's ui (not completely)
         sklearn uses SVD based approach which makes some of the ui meaningless in the context of full EM based implementation
         Post processing ('rotation') is not implemented (may be added in the future)
 
     Args:
-        n_components: dimensionality of latent space, the number of components of x that are obtained after transform; if None, n_components is set to the number of features
-        tol: stopping tolerance for log-likelihood increase
-        max_iter: maximum number of iterations
-        n_init: the number of times the EM algorithm is run; the best iteration based on log-likelihood is picked
-        noise_variance_init: the initial guess of the noise variance for each feature; if None, it defaults to np.ones(n_features)
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
-        verbose_interval: number of iteration done before the next info-logging
+        n_components: Dimensionality of latent space, the number of components of `x` that are obtained after transform; if `None`, `n_components` is set to the number of features.
+        tol: Stopping tolerance for log-likelihood increase.
+        max_iter: The maximum number of iterations.
+        n_init: The number of times the EM algorithm is run; the best iteration based on log-likelihood is picked.
+        noise_variance_init: The initial guess of the noise variance for each feature; if `None`, it defaults to `np.ones(n_features)`.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
+        verbose_interval: The number of iterations done before the next logging.
     """
 
     @dataclass(slots=True, frozen=True)
@@ -63,7 +63,7 @@ class FactorAnalysis(BaseProjection):
         n_init: int = 1,
         noise_variance_init: Float1D | None = None,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
         verbose_interval: int = 10,
     ):
         super().__init__(verbose, random_state)
@@ -84,13 +84,12 @@ class FactorAnalysis(BaseProjection):
         self.random_state = random_state
 
     def _init_fn(self, x: Float2D) -> tuple[Float1D, Float1D, Float2D]:
-        """
-        Computes initial estimates for means, psi and Lambda.
+        """Computes initial estimates for means, psi and Lambda.
 
         Returns:
-            means: feature-wise means; shape (n_features,)
-            psi: noise variance (different for each feature); shape (n_features,)
-            Lambda: factor loadings; shape (n_features, n_components)
+            means: feature-wise means; shape (n_features,).
+            psi: noise variance (different for each feature); shape (n_features,).
+            Lambda: factor loadings; shape (n_features, n_components).
         """
         n_samples = x.shape[0]
         means = x.mean(axis=0)
@@ -141,7 +140,7 @@ class FactorAnalysis(BaseProjection):
 
             if not isinstance(self.max_iter, int) or self.max_iter < 1:
                 raise ValueError(
-                    f"max_iter: Expected an int in the range [1, inf), got {self.max_iter} instead."
+                    f"Expected an `int` in the range `[1, inf)`, got {self.max_iter}"
                 )
 
             best_iter = self.FitIter()
@@ -217,7 +216,7 @@ class FactorAnalysis(BaseProjection):
 
             if not best_iter.converged:
                 scope_logger.warning(
-                    "Best performing initialization did not converge. You might want to increase max_iter."
+                    "Best performing initialization did not converge. You might want to increase `max_iter`"
                 )
 
             means, psi, Lambda, loglike, n_iter = (
@@ -235,11 +234,10 @@ class FactorAnalysis(BaseProjection):
             self.n_iter_ = n_iter
 
     def get_covariance(self) -> Float2D:
-        """
-        Estimate data covariance using the model.
+        """Estimate data covariance using the model.
 
         Returns:
-            Covariance; shape (n_features, n_features)
+            Covariance; shape (n_features, n_features).
         """
         self._check_is_fitted()
 
@@ -247,11 +245,10 @@ class FactorAnalysis(BaseProjection):
         return cov
 
     def _transform(self, x: Float2D) -> Float2D:
-        """
-        Apply dimensionality reduction to x using the model.
+        """Apply dimensionality reduction to `x` using the model.
 
         Returns:
-            Means of latent variables distributions, given x; shape (n_samples, n_components)
+            Means of latent variables distributions, given `x`; shape (n_samples, n_components).
         """
         cov = self.get_covariance()
         cov = self._get_reg_matrix(cov)  # numerical stability
@@ -261,11 +258,10 @@ class FactorAnalysis(BaseProjection):
         return means_zx.T
 
     def score_samples(self, x: ArrayLike) -> Float1D:
-        """
-        Compute the log-likelihood of each sample.
+        """Compute the log-likelihood of each sample.
 
         Returns:
-            Log-likelihood of each sample under the current model; shape (n_samples,)
+            Log-likelihood of each sample under the current model; shape (n_samples,).
         """
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
@@ -278,19 +274,18 @@ class FactorAnalysis(BaseProjection):
         return log_likelihood
 
     def score(self, x: ArrayLike, y: None = None) -> float:
-        """
-        Compute the average log-likelihood of the samples.
+        """Compute the average log-likelihood of the samples.
 
         Returns:
-            Average log-likelihood of the samples under the current model
+            Average log-likelihood of the samples under the current model.
         """
         self._check_is_fitted()
         x, y, _ = self._validate_data(x, y)
         return np.mean(self.score_samples(x))
 
     def _get_reg_matrix(self, matrix: Float2D) -> Float2D:
-        """
-        Try to avoid singularity by regularizing (Wishart prior; technically just a small diagonal jitter).
+        """Try to avoid singularity by regularizing (Wishart prior; technically just a small diagonal jitter).
+
         Cholesky decomposition can be used instead.
         """
         reg_covar = 1e-6
@@ -298,11 +293,10 @@ class FactorAnalysis(BaseProjection):
         return matrix
 
     def _get_log_gaussian(self, x_centered: Float2D, cov: Float2D) -> Float1D:
-        """
-        Logarithmic implementation of Gaussian PDF.
+        """Logarithmic implementation of Gaussian PDF.
 
         Returns:
-          log_gaussians - log likelihood/densities of shape (n_samples,)
+            log_gaussians: log likelihood/densities of shape (n_samples,).
         """
         n_features = x_centered.shape[1]
         cov = self._get_reg_matrix(cov)

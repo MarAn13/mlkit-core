@@ -21,38 +21,37 @@ from ._base import BaseGradientBoosting
 
 
 class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
-    """
-    Gradient Boosting Regressor implementation.
+    """Gradient Boosting Regressor implementation.
 
-    UI is similar to sklern's. Doesn't support: max_leaf_nodes, ccp_alpha.
+    UI is similar to sklern's. Doesn't support: `max_leaf_nodes`, `ccp_alpha`.
 
     Args:
         loss: Loss function to be optimized.
-            'squared_error' refers to the squared error for regression.
-            'absolute_error' refers to the absolute error of regression and is a robust loss function.
-            'huber' is a combination of the two.
-        learning_rate: Learning rate shrinks the contribution of each tree by learning_rate. There is a trade-off between learning_rate and n_estimators. Values must be in the range [0.0, inf).
-        n_estimators: The number of boosting stages to perform. Gradient boosting is fairly robust to over-fitting so a large number usually results in better performance. Values must be in the range [1, inf).
-        subsample: The fraction of samples to be used for fitting the individual base learners. If smaller than 1.0 this results in Stochastic Gradient Boosting. subsample interacts with the parameter n_estimators. Choosing subsample < 1.0 leads to a reduction of variance and an increase in bias. Values must be in the range (0.0, 1.0].
+            - `"squared_error"`": Refers to the squared error for regression
+            - `"absolute_error"`: Refers to the absolute error of regression and is a robust loss function
+            - `"huber"`: Is a combination of the two
+        learning_rate: Learning rate shrinks the contribution of each tree by learning_rate. There is a trade-off between `learning_rate` and `n_estimators`. Values must be in the range `[0.0, inf)`.
+        n_estimators: The number of boosting stages to perform. Gradient boosting is fairly robust to over-fitting so a large number usually results in better performance. Values must be in the range `[1, inf)`.
+        subsample: The fraction of samples to be used for fitting the individual base learners. If smaller than `1.0` this results in Stochastic Gradient Boosting. subsample interacts with the parameter `n_estimators`. Choosing `subsample < 1.0` leads to a reduction of variance and an increase in bias. Values must be in the range `(0.0, 1.0]`.
         min_samples_split: The minimum number of samples required to split an internal node.
         min_samples_leaf: The minimum number of samples required to be at a leaf node.
-        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided. Values must be in the range [0.0, 0.5].
-        max_depth: Maximum depth of the individual regression estimators. The maximum depth limits the number of nodes in the tree. Tune this parameter for best performance; the best value depends on the interaction of the input variables. If None, then nodes are expanded until all leaves are pure or until all leaves contain less than min_samples_split samples.
-        min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. Values must be in the range [0.0, inf).
-        init: An estimator object that is used to compute the initial predictions. init has to provide fit and predict. If 'zero', the initial raw predictions are set to zero. By default a DummyRegressor is used, predicting either the average target value (for loss='squared_error'), or a quantile for the other losses.
+        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when `sample_weight` is not provided. Values must be in the range `[0.0, 0.5]`.
+        max_depth: Maximum depth of the individual regression estimators. The maximum depth limits the number of nodes in the tree. Tune this parameter for best performance; the best value depends on the interaction of the input variables. If `None`, then nodes are expanded until all leaves are pure or until all leaves contain less than `min_samples_split` samples.
+        min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. Values must be in the range `[0.0, inf)`.
+        init: An estimator object that is used to compute the initial predictions. `init` has to provide `fit` and `predict`. If `"zero"`, the initial raw predictions are set to zero. By default a `DummyRegressor` is used, predicting either the average target value (for `loss="squared_error"`), or a quantile for the other losses.
         max_features: The number of features to consider when looking for the best split.
-            If int, values must be in the range [1, inf).
-            If float, values must be in the range (0.0, 1.0] and the features considered at each split will be max(1, int(max_features * n_features_in_)).
-            If 'sqrt', then max_features=sqrt(n_features).
-            If 'log2', then max_features=log2(n_features).
-            If None, then max_features=n_features.
-        alpha: The alpha-quantile of the huber loss function. Only if loss='huber'. Values must be in the range (0.0, 1.0).
-        warm_start: When set to True, reuse the solution of the previous call to fit and add more estimators to the ensemble, otherwise, just erase the previous solution.
-        validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range (0.0, 1.0). Only used if n_iter_no_change is set to an integer.
-        n_iter_no_change: Is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to None to disable early stopping. If set to a number, it will set aside validation_fraction size of the training data as validation and terminate training when validation score is not improving in all of the previous n_iter_no_change numbers of iterations. Values must be in the range [1, inf).
-        tol: Tolerance for the early stopping. When the loss is not improving by at least tol for n_iter_no_change iterations (if set to a number), the training stops. Values must be in the range [0.0, inf).
-        random_state: Controls the randomness of the estimator
-        verbose: Verbosity level
+            If `int`, values must be in the range `[1, inf)`.
+            If `float`, values must be in the range `(0.0, 1.0]` and the features considered at each split will be `max(1, int(max_features * n_features_in_))`.
+            If `"sqrt"`, then `max_features=sqrt(n_features)`.
+            If `"log2"`, then `max_features=log2(n_features)`.
+            If `None`, then `max_features=n_features`.
+        alpha: The alpha-quantile of the huber loss function. Only if `loss="huber"`. Values must be in the range `(0.0, 1.0)`.
+        warm_start: When set to `True`, reuse the solution of the previous call to `fit` and add more estimators to the ensemble, otherwise, just erase the previous solution.
+        validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range `(0.0, 1.0)`. Only used if `n_iter_no_change` is set to an integer.
+        n_iter_no_change: Is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to `None` to disable early stopping. If set to a number, it will set aside `validation_fraction` size of the training data as validation and terminate training when validation score is not improving in all of the previous `n_iter_no_change` numbers of iterations. Values must be in the range `[1, inf)`.
+        tol: Tolerance for the early stopping. When the loss is not improving by at least `tol` for `n_iter_no_change` iterations (if set to a number), the training stops. Values must be in the range `[0.0, inf)`.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -80,7 +79,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         n_iter_no_change: int | None = None,
         tol: float = 1e-4,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         BaseRegressor.__init__(self, verbose, random_state)
         BaseGradientBoosting.__init__(
@@ -174,41 +173,40 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
 
 
 class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
-    """
-    Gradient Boosting Classifier implementation.
+    """Gradient Boosting Classifier implementation.
 
-    UI is similar to sklern's. Doesn't support: max_leaf_nodes, ccp_alpha.
+    UI is similar to sklern's. Doesn't support: `max_leaf_nodes`, `ccp_alpha`.
 
     Args:
-        loss: The loss function to be optimized. 'log_loss' refers to binomial and multinomial deviance, the same as used in logistic regression. It is a good choice for classification with probabilistic outputs. For loss 'exponential', gradient boosting recovers the AdaBoost algorithm.
-        learning_rate: Learning rate shrinks the contribution of each tree by learning_rate. There is a trade-off between learning_rate and n_estimators. Values must be in the range [0.0, inf).
-        n_estimators: The number of boosting stages to perform. Gradient boosting is fairly robust to over-fitting so a large number usually results in better performance. Values must be in the range [1, inf).
-        subsample: The fraction of samples to be used for fitting the individual base learners. If smaller than 1.0 this results in Stochastic Gradient Boosting. subsample interacts with the parameter n_estimators. Choosing subsample < 1.0 leads to a reduction of variance and an increase in bias. Values must be in the range (0.0, 1.0].
+        loss: The loss function to be optimized.
+            - `"log_loss"`: Refers to binomial and multinomial deviance, the same as used in logistic regression. It is a good choice for classification with probabilistic outputs
+            - `"exponential"`: Gradient boosting recovers the AdaBoost algorithm
+        learning_rate: Learning rate shrinks the contribution of each tree by `learning_rate`. There is a trade-off between `learning_rate` and `n_estimators`. Values must be in the range `[0.0, inf)`.
+        n_estimators: The number of boosting stages to perform. Gradient boosting is fairly robust to over-fitting so a large number usually results in better performance. Values must be in the range `[1, inf)`.
+        subsample: The fraction of samples to be used for fitting the individual base learners. If smaller than `1.0` this results in Stochastic Gradient Boosting. subsample interacts with the parameter `n_estimators`. Choosing `subsample < 1.0` leads to a reduction of variance and an increase in bias. Values must be in the range `(0.0, 1.0]`.
         min_samples_split: The minimum number of samples required to split an internal node.
         min_samples_leaf: The minimum number of samples required to be at a leaf node.
-        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided. Values must be in the range [0.0, 0.5].
-        max_depth: Maximum depth of the individual regressors. The maximum depth limits the number of nodes in the tree. Tune this parameter for best performance; the best value depends on the interaction of the input variables. If None, then nodes are expanded until all leaves are pure or until all leaves contain less than min_samples_split samples.
-        min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. Values must be in the range [0.0, inf).
-        init: An estimator object that is used to compute the initial predictions. init has to provide fit and predict_proba. If 'zero', the initial raw predictions are set to zero. By default, a DummyClassifier predicting the classes priors is used.
+        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when `sample_weight` is not provided. Values must be in the range `[0.0, 0.5]`.
+        max_depth: Maximum depth of the individual regressors. The maximum depth limits the number of nodes in the tree. Tune this parameter for best performance; the best value depends on the interaction of the input variables. If `None`, then nodes are expanded until all leaves are pure or until all leaves contain less than `min_samples_split` samples.
+        min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. Values must be in the range `[0.0, inf)`.
+        init: An estimator object that is used to compute the initial predictions. `init` has to provide `fit` and `predict_proba`. If `"zero"`, the initial raw predictions are set to zero. By default, a `DummyClassifier` predicting the classes priors is used.
         max_features: The number of features to consider when looking for the best split.
-            If int, values must be in the range [1, inf).
-            If float, values must be in the range (0.0, 1.0] and the features considered at each split will be max(1, int(max_features * n_features_in_)).
-            If 'sqrt', then max_features=sqrt(n_features).
-            If 'log2', then max_features=log2(n_features).
-            If None, then max_features=n_features.
-        alpha: The alpha-quantile of the huber loss function. Only if loss='huber'. Values must be in the range (0.0, 1.0).
-        warm_start: When set to True, reuse the solution of the previous call to fit and add more estimators to the ensemble, otherwise, just erase the previous solution.
-        validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range (0.0, 1.0). Only used if n_iter_no_change is set to an integer.
-        n_iter_no_change: n_iter_no_change is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to None to disable early stopping. If set to a number, it will set aside validation_fraction size of the training data as validation and terminate training when validation score is not improving in all of the previous n_iter_no_change numbers of iterations. Values must be in the range [1, inf).
-        tol: Tolerance for the early stopping. When the loss is not improving by at least tol for n_iter_no_change iterations (if set to a number), the training stops. Values must be in the range [0.0, inf).
-        random_state: Controls the randomness of the estimator
-        verbose: Verbosity level
+            If `int`, values must be in the range `[1, inf)`.
+            If `float`, values must be in the range `(0.0, 1.0]` and the features considered at each split will be `max(1, int(max_features * n_features_in_))`.
+            If `"sqrt"`, then `max_features=sqrt(n_features)`.
+            If `"log2"`, then `max_features=log2(n_features)`.
+            If `None`, then `max_features=n_features`.
+        alpha: The alpha-quantile of the huber loss function. Only if `loss="huber"`. Values must be in the range `(0.0, 1.0)`.
+        warm_start: When set to `True`, reuse the solution of the previous call to fit and add more estimators to the ensemble, otherwise, just erase the previous solution.
+        validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range `(0.0, 1.0)`. Only used if `n_iter_no_change` is set to an integer.
+        n_iter_no_change: `n_iter_no_change` is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to `None` to disable early stopping. If set to a number, it will set aside `validation_fraction` size of the training data as validation and terminate training when validation score is not improving in all of the previous `n_iter_no_change` numbers of iterations. Values must be in the range `[1, inf)`.
+        tol: Tolerance for the early stopping. When the loss is not improving by at least `tol` for `n_iter_no_change` iterations (if set to a number), the training stops. Values must be in the range `[0.0, inf)`.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     class _ZeroLogProbaInit:
-        """
-        For init='zero' case.
-        """
+        """For `init="zero"` case."""
 
         def fit(self, x: Float2D, y: Float1D, sample_weight: Float1D | None = None):
             self.classes_ = np.unique(y)
@@ -248,7 +246,7 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         n_iter_no_change: int | None = None,
         tol: float = 1e-4,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         BaseClassifier.__init__(self, verbose, random_state)
         BaseGradientBoosting.__init__(
@@ -279,7 +277,7 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
     def decision_function(self, x: ArrayLike) -> Float2D:
         """
         Returns:
-            Scores of each estimator; shape (n_samples, n_classes)
+            Scores of each estimator; shape (n_samples, n_classes).
         """
         self._check_is_fitted()
         x, _, _ = self._validate_data(x)
@@ -355,7 +353,7 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
                 self.gamma_fn_ = self._gamma_log_loss
             case "exponential":
                 if self.n_classes_ != 2:
-                    msg = f"The 'exponential' loss function can only be used for binary classification. Detected {self.n_classes_} classes in your dataset. Please change your loss parameter to 'log_loss'."
+                    msg = f"The 'exponential' loss function can only be used for binary classification. Detected {self.n_classes_} classes in the dataset. Please change the loss parameter to 'log_loss'"
                     raise ValueError(msg)
 
                 self.loss_ = _LOSSES["exponential"]()

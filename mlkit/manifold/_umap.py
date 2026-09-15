@@ -28,22 +28,21 @@ from ._ops import (
 
 
 class UMAP(BaseProjection):
-    """
-    Uniform Manifold Approximation and Projection (UMAP) implementation.
+    """Uniform Manifold Approximation and Projection (UMAP) implementation.
 
     Args:
-        n_components: dimension of the embedded space.
-        n_neighbors: the size of local neighborhood used. Larger values focus on global structure, while smaller values preserve local detail.
-        min_dist: the effective minimum distance between embedded points. Controls how tightly UMAP packs points together.
-        init_lr: the initial learning rate.
-        max_iter: maximum number of iterations for the optimization. Should be at least 150.
-        n_iter_without_progress: maximum number of iterations without progress before we abort the optimization. Note that progress is only checked every 50 iterations so this value is rounded to the next multiple of 50.
-        min_grad_norm: if the gradient norm is below this threshold, the optimization will be stopped.
-        metric: the metric to use when calculating distance between instances in a feature array.
-        metric_params: additional keyword arguments for the metric function.
+        n_components: Dimension of the embedded space.
+        n_neighbors: The size of local neighborhood used. Larger values focus on global structure, while smaller values preserve local detail.
+        min_dist: The effective minimum distance between embedded points. Controls how tightly UMAP packs points together.
+        init_lr: The initial learning rate.
+        max_iter: The maximum number of iterations for the optimization. Should be at least `150`.
+        n_iter_without_progress: The maximum number of iterations without progress before we abort the optimization. Note that progress is only checked every `50` iterations so this value is rounded to the next multiple of `50`.
+        min_grad_norm: If the gradient norm is below this threshold, the optimization will be stopped.
+        metric: The metric to use when calculating distance between instances in a feature array.
+        metric_params: Additional keyword arguments for the metric function.
         init: Initialization of embedding. PCA initialization cannot be used with precomputed distances and is usually more globally stable than random initialization.
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -74,7 +73,7 @@ class UMAP(BaseProjection):
         metric_params: dict | None = None,
         init: Literal["random", "pca", "spectral"] | Float2D = "spectral",
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose=verbose, random_state=random_state)
         # internally created
@@ -113,7 +112,7 @@ class UMAP(BaseProjection):
 
             p_ij = _umap_optimize_sigma(distance, self.n_neighbors)
 
-            scope_logger.debug("Initializing low-dimensional feature-space.")
+            scope_logger.debug("Initializing low-dimensional feature-space")
             eps = 1e-4  # t-Student grad stability
             match self.init:
                 case "random":
@@ -142,7 +141,7 @@ class UMAP(BaseProjection):
 
             y = y.astype(np.float32)
 
-            scope_logger.debug("Fitting parameters to the curve.")
+            scope_logger.debug("Fitting parameters to the curve")
             a, b = self._fit_parameters()
 
             # exponential decay
@@ -225,9 +224,7 @@ class UMAP(BaseProjection):
         return float(np.sum(p * log_ratio1 + (1.0 - p) * log_ratio2))
 
     def _fit_parameters(self) -> tuple[float, float]:
-        """
-        Fits the UMAP non-linear curve to the desired step function to find 'a' and 'b'.
-        """
+        """Fits the UMAP non-linear curve to the desired step function to find `a` and `b`."""
 
         def target_curve(x, a, b):
             return 1.0 / (1.0 + a * x ** (2 * b))
@@ -248,10 +245,10 @@ class UMAP(BaseProjection):
         return a, b
 
     def _init_spectral(self, p_ij: Float2D, n_components: int) -> Float2D | None:
-        """
-        Spectral initialization for better local structure preservance.
+        """Spectral initialization for better local structure preservance.
+
         Optimized via sparse solver for large datasets.
-        Using https://metricgate.com/docs/laplacian-eigenmaps
+        Using https://metricgate.com/docs/laplacian-eigenmaps.
         """
         with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
             n_samples = p_ij.shape[0]
@@ -278,7 +275,7 @@ class UMAP(BaseProjection):
 
             if nonzero.sum() < n_components:
                 scope_logger.warning(
-                    "Spectral initialization failed. Falling back to PCA."
+                    "Spectral initialization failed. Falling back to PCA"
                 )
                 return None
 

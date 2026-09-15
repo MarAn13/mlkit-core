@@ -5,6 +5,7 @@ from numba import njit, prange
 @njit(fastmath=True, parallel=True, cache=True)
 def _numba_make_histogram(x_b, g, h, n_bins):
     """Make gradient, hessian, sample-in-bin count histograms.
+
     Computations are optimized using Numba.
     """
     n_samples, n_features = x_b.shape

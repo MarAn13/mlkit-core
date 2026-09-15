@@ -35,9 +35,9 @@ class TreeGrower:
         max_features: Proportion of randomly chosen features in each and every node split. This is a form of regularization, smaller values make the trees weaker learners and might prevent overfitting.
         min_samples_split: Minimum number of samples required to split a node.
         min_samples_leaf: The minimum number of samples per leaf.
-        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when sample_weight is not provided.
+        min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when `sample_weight` is not provided.
         min_impurity_decrease: Impurity decrease criterion for node splitting.
-        verbose: The verbosity level. If not zero, print some information about the fitting process. 1 prints only summary info, 2 prints info per iteration.
+        verbose: The verbosity level. If not zero, print some information about the fitting process. `1` prints only summary info, `2` prints info per iteration.
         random_state: Controls the randomness of the estimator.
     """
 
@@ -111,17 +111,14 @@ class TreeGrower:
         self._verbose = VerboseLevel(self.verbose)
         self._rng = np.random.default_rng(self.random_state)
 
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            scope_logger.info("Configuring parameters...")
+        if isinstance(self.criterion, BaseClassificationCriterion):
+            self.is_classification_ = True
+        else:
+            self.is_classification_ = False
 
-            if isinstance(self.criterion, BaseClassificationCriterion):
-                self.is_classification_ = True
-            else:
-                self.is_classification_ = False
+        self._fit_cart(x, y, sample_weight)
 
-            self._fit_cart(x, y, sample_weight)
-
-            return self
+        return self
 
     def _fit_cart(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         """Fit using CART algorithm."""
@@ -418,8 +415,8 @@ class TreeGrower:
         """Returns resulting node_id for each sample by traversing the tree. Iterative approach is used to avoid recursion depth limit on big trees.
 
         Args:
-            x: features
-            record_path: whether to record node path
+            x: Features of shape (n_samples, n_features).
+            record_path: Whether to record node path.
         """
         n_samples = x.shape[0]
         x_node_id = np.full((n_samples), -1, dtype=np.int64)
@@ -572,19 +569,22 @@ class HistTreeGrower:
     Args:
         max_depth: The maximum depth of each tree. The depth of a tree is the number of edges to go from the root to the deepest leaf.
         min_samples_leaf: The minimum number of samples per leaf.
-        l2_regularization: The L2 regularization parameter penalizing leaves with small hessians. Use 0 for no regularization (default).
+        l2_regularization: The L2 regularization parameter penalizing leaves with small hessians. Use `0` for no regularization (default).
         max_features: Proportion of randomly chosen features in each and every node split. This is a form of regularization, smaller values make the trees weaker learners and might prevent overfitting.
         n_bins: The number of bins to use for non-missing values.
-        categorical_features: Not Implemented
-        monotonic_cst: Not Implemented
-        interaction_cst: Not Implemented
-        warm_start: When set to True, reuse the solution of the previous call to fit and add more estimators to the ensemble. For results to be valid, the estimator should be re-trained on the same data only.
-        early_stopping: If 'auto', early stopping is enabled if the sample size is larger than 10000 or if x_val and y_val are passed to fit. If True, early stopping is enabled, otherwise early stopping is disabled.
-        scoring: Not Implemented
-        validation_fraction: Proportion (or absolute size) of training data to set aside as validation data for early stopping. If None, early stopping is done on the training data. The value is ignored if either early stopping is not performed, e.g. early_stopping=False, or if x_val and y_val are passed to fit.
-        n_iter_no_change: Used to determine when to "early stop". The fitting process is stopped when none of the last n_iter_no_change scores are better than the n_iter_no_change - 1 -th-to-last one, up to some tolerance. Only used if early stopping is performed.
+        categorical_features: Not Implemented.
+        monotonic_cst: Not Implemented.
+        interaction_cst: Not Implemented.
+        warm_start: When set to `True`, reuse the solution of the previous call to `fit` and add more estimators to the ensemble. For results to be valid, the estimator should be re-trained on the same data only.
+        early_stopping:
+            If `"auto"`, early stopping is enabled if the sample size is larger than `10000` or if `x_val` and `y_val` are passed to `fit`.
+            If `True`, early stopping is enabled.
+            If `False` early stopping is disabled.
+        scoring: Not Implemented.
+        validation_fraction: Proportion (or absolute size) of training data to set aside as validation data for early stopping. If `None`, early stopping is done on the training data. The value is ignored if either early stopping is not performed, e.g. `early_stopping=False`, or if `x_val` and `y_val` are passed to `fit`.
+        n_iter_no_change: Used to determine when to "early stop". The fitting process is stopped when none of the last `n_iter_no_change` scores are better than the `n_iter_no_change - 1` -th-to-last one, up to some tolerance. Only used if early stopping is performed.
         tol: The absolute tolerance to use when comparing scores during early stopping. The higher the tolerance, the more likely we are to early stop: higher tolerance means that it will be harder for subsequent iterations to be considered an improvement upon the reference score.
-        verbose: The verbosity level. If not zero, print some information about the fitting process. 1 prints only summary info, 2 prints info per iteration.
+        verbose: The verbosity level. If not zero, print some information about the fitting process. `1` prints only summary info, `2` prints info per iteration.
         random_state: Controls the randomness of the estimator.
     """
 
@@ -816,28 +816,24 @@ class HistTreeGrower:
         )
 
     def _get_node_id(self) -> int:
-        """
-        Returns a unique node id.
-        """
+        """Returns a unique node id."""
         self._node_id_last += 1
         return self._node_id_last
 
     def _reset_node_id(self) -> None:
-        """
-        Resets the node id counter.
-        """
+        """Resets the node id counter."""
         self._node_id_last = -1
 
     def traverse(
         self, x_binned: Int2D, record_path: bool = False
     ) -> tuple[Int1D, list[list[int]]]:
-        """
-        Returns resulting node_id for each sample by traversing the tree.
+        """Returns resulting `node_id` for each sample by traversing the tree.
+
         Iterative approach is used to avoid recursion depth limit on big trees.
 
         Args:
-            x_binned: binned features
-            record_path: whether to record node path
+            x_binned: Binned features of shape (n_samples, n_features).
+            record_path: Whether to record node path.
         """
         n_samples = x_binned.shape[0]
         x_node_id = np.full((n_samples), -1, dtype=np.int64)
@@ -873,10 +869,10 @@ class HistTreeGrower:
         """Make gradient, hessian, sample-in-bin count histograms.
 
         Args:
-            x_binned: binarized features of shape (n_samples, n_features)
-            grad: gradient array of shape (n_samples,)
-            hessian: hessian array of shape (n_samples,)
-            indices: current region indices (used in _split) of arbitrary shape
+            x_binned: Binned features of shape (n_samples, n_features).
+            grad: Gradient array of shape (n_samples,).
+            hessian: Hessian array of shape (n_samples,).
+            indices: Current region indices (used in _split) of arbitrary shape.
         """
         x_b = x_binned[indices]
         g = grad[indices]

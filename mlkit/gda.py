@@ -12,12 +12,11 @@ from .utils._typing import (
 
 
 class GDA(BaseClassifier):
-    """
-    GDA implementation.
+    """GDA implementation.
 
     Args:
-        is_cov_shared: set True for LDA and False for QDA
-        verbose: verbosity level
+        is_cov_shared: set `True` for LDA and `False` for QDA.
+        verbose: verbosity level.
     """
 
     _parameter_constraints = {
@@ -25,53 +24,20 @@ class GDA(BaseClassifier):
         "verbose": [VerboseType],
     }
 
+    prior_: Float1D
+    mean_: Float2D
+    log_det_: Float1D
+    cov_inv_: Float2D
+
     def __init__(
         self,
         is_cov_shared: bool = True,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose)
-        self.prior_ = None
-        self.mean_ = None
-        self.log_det_ = None
-        self.cov_inv_ = None
+
         self.is_cov_shared = is_cov_shared
         self.verbose = verbose
-
-    def _predict(self, x: Float2D) -> Int1D:
-        proba = self._predict_proba(x)
-        labels = proba.argmax(axis=1)
-        return labels
-
-    def _predict_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns probabilities of shape (n_samples, n_classes)
-        """
-        log_p_xy = self._log_gaussian(x)
-        log_likelihood = log_p_xy + np.log(self.prior_)[:, np.newaxis]
-
-        # log-sum-exp trick (with max for stability)
-        max_ll = log_likelihood.max(axis=0, keepdims=True)
-        likelihood = np.exp(log_likelihood - max_ll)
-
-        p_x = likelihood.sum(axis=0, keepdims=True)
-        proba = safe_divide(likelihood, p_x, fill_val=1.0 / self.prior_.shape[0])
-        return proba.T
-
-    def _predict_log_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns log-probabilities of shape (n_samples, n_classes)
-        """
-        log_p_xy = self._log_gaussian(x)
-        log_likelihood = log_p_xy + np.log(self.prior_)[:, np.newaxis]
-
-        # log-sum-exp trick (with max for stability)
-        max_ll = log_likelihood.max(axis=0, keepdims=True)
-        log_p_x = max_ll + np.log(
-            np.exp(log_likelihood - max_ll).sum(axis=0, keepdims=True)
-        )
-        log_proba = log_likelihood - log_p_x
-        return log_proba.T
 
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         self._set_stats(x, y, sample_weight)
@@ -117,9 +83,40 @@ class GDA(BaseClassifier):
             # use log for stability on high-dimensional datasets
             self.log_det_[i] = np.log(valid_s).sum()
 
+    def _predict(self, x: Float2D) -> Int1D:
+        proba = self._predict_proba(x)
+        labels = proba.argmax(axis=1)
+        return labels
+
+    def _predict_proba(self, x: Float2D) -> Float2D:
+        """Returns probabilities of shape (n_samples, n_classes)."""
+        log_p_xy = self._log_gaussian(x)
+        log_likelihood = log_p_xy + np.log(self.prior_)[:, np.newaxis]
+
+        # log-sum-exp trick (with max for stability)
+        max_ll = log_likelihood.max(axis=0, keepdims=True)
+        likelihood = np.exp(log_likelihood - max_ll)
+
+        p_x = likelihood.sum(axis=0, keepdims=True)
+        proba = safe_divide(likelihood, p_x, fill_val=1.0 / self.prior_.shape[0])
+        return proba.T
+
+    def _predict_log_proba(self, x: Float2D) -> Float2D:
+        """Returns log-probabilities of shape (n_samples, n_classes)."""
+        log_p_xy = self._log_gaussian(x)
+        log_likelihood = log_p_xy + np.log(self.prior_)[:, np.newaxis]
+
+        # log-sum-exp trick (with max for stability)
+        max_ll = log_likelihood.max(axis=0, keepdims=True)
+        log_p_x = max_ll + np.log(
+            np.exp(log_likelihood - max_ll).sum(axis=0, keepdims=True)
+        )
+        log_proba = log_likelihood - log_p_x
+        return log_proba.T
+
     def _log_gaussian(self, x: Float2D) -> Float2D:
-        """
-        Returns log-probabilities of shape (n_classes, n_samples)
+        """Returns log-probabilities of shape (n_classes, n_samples).
+
         Logarithm is used to prevent overflow for high-dimensional datasets.
         """
         n_features = x.shape[1]

@@ -128,9 +128,9 @@ class GiniCriterion(BaseClassificationCriterion):
 class EntropyCriterion(BaseClassificationCriterion):
     """Entropy (cross-entropy) criterion.
 
-    Impurity scale: [0.0, log2(n_classes)]
-        0.0: ideal node purity
-        log2(n_classes): maximum node impurity (each class has equal proportion)
+    Impurity scale: `[0.0, log2(n_classes)]`.
+        `0.0`: Ideal node purity
+        `log2(n_classes)`: Maximum node impurity (each class has equal proportion)
     """
 
     @override

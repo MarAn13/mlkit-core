@@ -21,19 +21,18 @@ from mlkit.utils._validation import Interval
 
 
 class BaggingRegressor(BaseRegressor):
-    """
-    Bagging wrapper around regressors.
+    """Bagging wrapper around regressors.
 
     Args:
-        estimator: base estimator to fit on random subsets of the data
-        n_estimators: the number of base estimators in the ensemble
-        max_samples: the number of samples to draw from x to train each base estimator
-        max_features: the number of features to draw from x to train each base estimator
-        bootstrap: whether to use bootstrap on samples or not
-        bootstrap_features: whether to use bootstrap on features or not
-        oob_score: whether to use OOB samples to estimate generalization error or not
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        estimator: Base estimator to fit on random subsets of the data.
+        n_estimators: The number of base estimators in the ensemble.
+        max_samples: The number of samples to draw from `x` to train each base estimator.
+        max_features: The number of features to draw from `x` to train each base estimator.
+        bootstrap: Whether to use bootstrap on samples or not.
+        bootstrap_features: Whether to use bootstrap on features or not.
+        oob_score: Whether to use OOB samples to estimate generalization error or not.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -65,7 +64,7 @@ class BaggingRegressor(BaseRegressor):
         bootstrap_features: bool = False,
         oob_score: bool = False,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ):
         super().__init__(verbose, random_state)
         # internally created
@@ -94,8 +93,8 @@ class BaggingRegressor(BaseRegressor):
     def _estimator_predict(
         self, x: Float2D, estimator_indices: list[int] | None = None
     ) -> Int2D:
-        """
-        Wrapper method for general estimator prediction.
+        """Wrapper method for general estimator prediction.
+
         Applicable for both oob_score and typical estimation.
         """
         n_samples = x.shape[0]
@@ -198,19 +197,18 @@ class BaggingRegressor(BaseRegressor):
 
 
 class BaggingClassifier(BaseClassifier):
-    """
-    Bagging wrapper around classifiers.
+    """Bagging wrapper around classifiers.
 
     Args:
-        estimator: base estimator to fit on random subsets of the data
-        n_estimators: the number of base estimators in the ensemble
-        max_samples: the number of samples to draw from x to train each base estimator
-        max_features: the number of features to draw from x to train each base estimator
-        bootstrap: whether to use bootstrap on samples or not
-        bootstrap_features: whether to use bootstrap on features or not
-        oob_score: whether to use OOB samples to estimate generalization error or not
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        estimator: Base estimator to fit on random subsets of the data.
+        n_estimators: The number of base estimators in the ensemble.
+        max_samples: The number of samples to draw from `x` to train each base estimator.
+        max_features: The number of features to draw from `x` to train each base estimator.
+        bootstrap: Whether to use bootstrap on samples or not.
+        bootstrap_features: Whether to use bootstrap on features or not.
+        oob_score: Whether to use OOB samples to estimate generalization error or not.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -242,7 +240,7 @@ class BaggingClassifier(BaseClassifier):
         bootstrap_features: bool = False,
         oob_score: bool = False,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose, random_state)
         # internally created
@@ -275,9 +273,7 @@ class BaggingClassifier(BaseClassifier):
         return preds
 
     def _predict_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns probabilities of shape (n_samples, n_classes)
-        """
+        """Returns probabilities of shape (n_samples, n_classes)."""
         probs = None
         if callable(getattr(self.estimator_, "predict_proba", None)):
             probs = self._estimator_predict(x, "predict_proba")
@@ -288,9 +284,7 @@ class BaggingClassifier(BaseClassifier):
         return probs
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns probabilities of shape (n_samples, n_classes)
-        """
+        """Returns probabilities of shape (n_samples, n_classes)."""
         probs = self._predict_proba(x)
         log_probs = np.log(probs)
         return log_probs
@@ -312,8 +306,8 @@ class BaggingClassifier(BaseClassifier):
         method: Literal["predict", "predict_proba"],
         estimator_indices: list[int] | None = None,
     ) -> Float3D | Int2D:
-        """
-        Wrapper method for general estimator prediction.
+        """Wrapper method for general estimator prediction.
+
         Applicable for both oob_score and typical estimation.
         """
         n_samples = x.shape[0]

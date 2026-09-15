@@ -1,16 +1,18 @@
 import heapq
 from collections.abc import Hashable
 from dataclasses import dataclass
-from typing import Self
+from typing import Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._typing import Float2D, Int2D, Literal
+from ._typing import Float1D, Float2D, FloatND, Int1D, Int2D
 
 
 @dataclass(slots=True, frozen=True)
 class EPSILON:
+    """Numerical stability constants and optimization tolerances."""
+
     # float64 machine epsilon
     # best used for zero division
     SMOOTH: float = 1e-15
@@ -20,9 +22,11 @@ class EPSILON:
     REG: float = 1e-12
 
     # numerically stable computations involving exponent
-    # [-20,20] or [-50,50] are commonly used
-    EXP_MIN: float = -50.0
-    EXP_MAX: float = 50.0
+    # for float32 and float64
+    EXP_MIN_32: float = -88.0
+    EXP_MAX_32: float = 88.0
+    EXP_MIN_64: float = -700.0
+    EXP_MAX_64: float = 700.0
 
     # common convergence tolerance
     # used in optimization stopping criteria
@@ -32,54 +36,55 @@ class EPSILON:
 EPS = EPSILON()
 
 
-def logit(x):
+def logit(x: FloatND) -> FloatND:
     """Computes logits (log-odds) for probabilities.
 
     Args:
-        x: continuous values in range [0.0, 1.0]
+        x: Continuous values in range `[0.0, 1.0]`.
 
     Returns:
-        Continuous values in range (-inf, inf)
+        Continuous values in range `(-inf, inf)`.
     """
     x_clip = np.clip(x, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
     return np.log(x_clip / (1.0 - x_clip))
 
 
-def expit(x):
+def expit(x: FloatND) -> FloatND:
     """Numerically stable sigmoid function (probabilities from logits).
 
     Args:
-        x: continuous values in range (-inf, inf)
+        x: Continuous values in range `(-inf, inf)`.
 
     Returns:
-        Continuous values in range [0.0, 1.0]
+        Continuous values in range `[0.0, 1.0]`.
     """
-    x_clip = np.clip(x, EPS.EXP_MIN, None)
+    # guard against positive overflow (-x_clip)
+    x_clip = np.clip(x, EPS.EXP_MIN_64, None)
     return 1.0 / (1.0 + np.exp(-x_clip))
 
 
-def softmax(x, axis=-1):
+def softmax(x: FloatND, axis: int = -1) -> FloatND:
     """Numerically stable softmax function to prevent overflow.
 
     Args:
-        x: continuous values in range (-inf, inf)
+        x: Continuous values in range `(-inf, inf)`.
 
     Returns:
-        Continuous values in range [0.0, 1.0]
+        Continuous values in range `[0.0, 1.0]`.
     """
     x_shift = x - np.max(x, axis=axis, keepdims=True)
     exp_x = np.exp(x_shift)
     return exp_x / exp_x.sum(axis=axis, keepdims=True)
 
 
-def log_softmax(x, axis=-1):
+def log_softmax(x: FloatND, axis: int = -1) -> FloatND:
     """Computes log(softmax(x)) without underflow/overflow.
 
     Args:
-        x: continuous values in range (-inf, inf)
+        x: Continuous values in range `(-inf, inf)`.
 
     Returns:
-        Continuous values in range (-inf, 0.0]
+        Continuous values in range `(-inf, 0.0]`.
     """
     x_max = np.max(x, axis=axis, keepdims=True)
     # log-sum-exp trick
@@ -87,56 +92,31 @@ def log_softmax(x, axis=-1):
     return x - log_sum_exp
 
 
-def weighted_median(
-    y: np.ndarray, sample_weight: np.ndarray, axis: int | None = None
-) -> float | np.ndarray:
+def weighted_median(x: Float1D, sample_weight: Float1D) -> float:
     """
-    Computes the weighted median along a specified axis.
+    Computes the weighted median.
     """
-    match axis:
-        case None:
-            sort_idx = np.argsort(y)
-            y_sorted = y[sort_idx]
-            w_sorted = sample_weight[sort_idx]
-            cum_weights = np.cumsum(w_sorted)
-            cutoff = cum_weights[-1] / 2.0
-            median_idx = np.searchsorted(cum_weights, cutoff, side="left")
-            return float(y_sorted[median_idx])
-        case _:
-            n_samples = y.shape[0]
-            sort_idx = np.argsort(y, axis=axis)
-            y_sorted = np.take_along_axis(y, sort_idx, axis=axis)
-
-            if sample_weight.ndim == 1:
-                w_broadcast = np.broadcast_to(sample_weight, y.shape)
-            else:
-                w_broadcast = sample_weight
-
-            w_sorted = np.take_along_axis(w_broadcast, sort_idx, axis=axis)
-            w_sorted = np.maximum(w_sorted, 1e-15)
-            w_sorted_norm = w_sorted / w_sorted.sum(axis=axis, keepdims=True)
-            cum_weights = np.cumsum(w_sorted_norm, axis=axis)
-
-            preds = np.zeros(n_samples, dtype=np.float64)
-            for i in range(n_samples):
-                median_idx = np.searchsorted(cum_weights[i], 0.5, side="left")
-                median_idx = min(median_idx, y.shape[1] - 1)
-                preds[i] = y_sorted[i, median_idx]
-            return preds
+    sort_idx = np.argsort(x)
+    x_sorted = x[sort_idx]
+    w_sorted = sample_weight[sort_idx]
+    cum_weights = np.cumsum(w_sorted)
+    cutoff = cum_weights[-1] / 2.0
+    median_idx = np.searchsorted(cum_weights, cutoff, side="left")
+    return float(x_sorted[median_idx])
 
 
-def safe_divide(
-    numer: ArrayLike, denom: ArrayLike, fill_val: float = 0.0
-) -> np.ndarray:
+def safe_divide(numer: ArrayLike, denom: ArrayLike, fill_val: float = 0.0) -> FloatND:
     """
     Safely process zero division case (if any).
     """
     numer_ = np.asarray(numer, dtype=np.float64)
     denom_ = np.asarray(denom, dtype=np.float64)
+    shape_ = np.broadcast_shapes(numer_.shape, denom_.shape)
+
     return np.divide(
         numer_,
         denom_,
-        out=np.full_like(numer_, fill_val, dtype=np.float64),
+        out=np.full(shape_, fill_val, dtype=np.float64),
         where=denom_ != 0,
     )
 
@@ -148,11 +128,11 @@ def dijkstra(
     Computes the shortest paths from a single source node using Dijkstra's algorithm.
 
     Args:
-        root: the starting node for the pathfinding
-        adj_list: an adjacency list representing the graph
+        root : The starting node for the pathfinding.
+        adj_list : An adjacency list representing the graph.
 
     Returns:
-        A dictionary mapping each reachable node to its minimum distance from the root
+        A dictionary mapping each reachable node to its minimum distance from the root.
     """
     min_distance = {}
     min_heap = [(0.0, root)]
@@ -174,14 +154,19 @@ def dijkstra(
 
 
 class Binarizer:
-    def __init__(self, max_bins: int, method: Literal["linear", "quantile"]) -> None:
-        # internal
-        self.bins_edges_ = None
-        self.bins_values_ = None
-        self.n_bins_per_feature_ = None
-        self.n_features_in_ = None
+    """Transform 2D floating-valued arrays into integer-valued bins.
 
-        # ui
+    Args:
+        max_bins: The maximum number of bins allowed. If the number of unique values is less than max_bins then they are used as the number of bins.
+        method: Method to calculate the bins edges. `"linear"` divides the space linearly while `"quantile"` divides according to the data density.
+    """
+
+    bins_edges_: list[Float1D]
+    bins_values_: list[Float1D]
+    n_bins_per_feature_: list[int]
+    n_features_in_: int
+
+    def __init__(self, max_bins: int, method: Literal["linear", "quantile"]) -> None:
         self.max_bins = max_bins
         self.method = method
 
@@ -245,7 +230,7 @@ class Binarizer:
         n_features = x.shape[1]
         if n_features != self.n_features_in_:
             raise RuntimeError(
-                f"The passed x with {n_features} features is not compatible with trained data of {self.n_features_in_} features."
+                f"Expected {self.n_features_in_}, got 'x' with {n_features}"
             )
 
         return self._transform(x)
@@ -270,7 +255,7 @@ class Binarizer:
 
         if n_features != self.n_features_in_:
             raise RuntimeError(
-                f"The passed x with {n_features} features is not compatible with trained data of {self.n_features_in_} features."
+                f"Expected {self.n_features_in_}, got 'x' with {n_features}"
             )
 
         return self._inverse_transform(x)
@@ -280,3 +265,9 @@ class Binarizer:
             [self.bins_values_[i][x[:, i]] for i in range(self.n_features_in_)], axis=1
         )
         return x_real
+
+
+def encode_target(y: Int1D) -> tuple[Int1D, int, Int1D]:
+    """Encode arbitrary targets into 0-indexed contiguous integers."""
+    classes, y_enc = np.unique(y, return_inverse=True)
+    return classes, len(classes), y_enc

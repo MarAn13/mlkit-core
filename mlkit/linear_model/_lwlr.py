@@ -17,12 +17,11 @@ from mlkit.utils._validation import Interval, _validate_params
 
 
 class LWLR(BaseRegressor):
-    """
-    Locally Weighted Linear Regression implementation.
+    """Locally Weighted Linear Regression implementation.
 
     Args:
-        tau: bandwidth used to compute the weights
-        verbose: verbosity level
+        tau: Bandwidth used to compute the weights.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -33,7 +32,7 @@ class LWLR(BaseRegressor):
     def __init__(
         self,
         tau: float = 0.5,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose)
         self.x_ = None

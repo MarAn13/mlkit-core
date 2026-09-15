@@ -18,17 +18,17 @@ from mlkit.utils._validation import Interval
 
 
 class DBSCAN(BaseClusterer):
-    """
-    Density-Based Spatial Clustering of Applications with Noise (DBSCAN) implementation.
-    Adheres to sklearn API (doesn't support 'algorithm', 'leaf_size', 'n_jobs')
+    """Density-Based Spatial Clustering of Applications with Noise (DBSCAN) implementation.
+    
+    Adheres to sklearn API (doesn't support `algorithm`, `leaf_size`, `n_jobs`).
 
     Args:
         eps: The maximum distance between two samples for one to be considered as in the neighborhood of the other. Smaller values generally lead to more clusters.
-        min_samples: The number of samples (or total weight) in a neighborhood for a point to be considered as a core point. This includes the point itself. If min_samples is set to a higher value, DBSCAN will find denser clusters, whereas if it is set to a lower value, the found clusters will be more sparse.
-        metric: The metric to use when calculating distance between instances in a feature array. If metric is 'precomputed', X is assumed to be a distance matrix and must be square.
+        min_samples: The number of samples (or total weight) in a neighborhood for a point to be considered as a core point. This includes the point itself. If `min_samples` is set to a higher value, DBSCAN will find denser clusters, whereas if it is set to a lower value, the found clusters will be more sparse.
+        metric: The metric to use when calculating distance between instances in a feature array. If metric is `"precomputed"`, `x` is assumed to be a distance matrix and must be square.
         metric_params: Additional keyword arguments for the metric function.
-        p: The power of the Minkowski metric to be used to calculate distance between points. If None, then p=2 (equivalent to the Euclidean distance).
-        verbose: verbosity level
+        p: The power of the Minkowski metric to be used to calculate distance between points. If `None`, then `p=2` (equivalent to the Euclidean distance).
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -47,14 +47,13 @@ class DBSCAN(BaseClusterer):
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
         p: float | None = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose)
         # internally created
         self.core_sample_indices_ = None
         self.components_ = None
         self.labels_ = None
-        self.n_features_in_ = None
         self.p_ = None
         # ui
         self.eps = eps

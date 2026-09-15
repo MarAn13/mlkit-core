@@ -10,6 +10,8 @@ type Int3D = np.ndarray[tuple[int, int, int], np.dtype[np.integer[Any]]]
 type Float1D = np.ndarray[tuple[int], np.dtype[np.floating[Any]]]
 type Float2D = np.ndarray[tuple[int, int], np.dtype[np.floating[Any]]]
 type Float3D = np.ndarray[tuple[int, int, int], np.dtype[np.floating[Any]]]
+type FloatND = np.ndarray[tuple[int, ...], np.dtype[np.floating[Any]]]
+type Bool1D = np.ndarray[tuple[int], np.dtype[np.bool_]]
 
 
 class VerboseLevel(IntEnum):

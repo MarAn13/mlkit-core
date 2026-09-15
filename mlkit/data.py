@@ -29,7 +29,7 @@ def norm_data(
         case "z-score":
             data = safe_divide(data - data.mean(axis=0), data.std(axis=0))
         case _:
-            msg = "Invalid argument for the method parameter was passed. Allowed arguments: 'min-max', 'z-score'."
+            msg = "Invalid argument for the method parameter was passed. Allowed arguments: 'min-max', 'z-score'"
             raise ValueError(msg)
     return data
 
@@ -51,16 +51,16 @@ def gen_data(
     problem: Literal["regression", "classification", "clustering", "projection"],
     n_samples: int = 100,
     n_classes: int = 2,
-    sample_weights: Float1D | None = None,
+    sample_weight: Float1D | None = None,
     norm: bool = True,
     linear: bool = True,
     random_state: int | None = None,
 ) -> tuple[Float1D | Float2D, Float1D | Int1D]:
-    """
-    Generates a dataset according to the specified problem type.
-    If linear is 'True' then generates linearly/geometrically clean separable dataset.
-    n_classes and sample_weights are ignored if problem='regression'.
-    For 'clustering', n_classes determines the number of clusters.
+    """Generates a dataset according to the specified problem type.
+
+    If `linear=True` then generates linearly/geometrically clean separable dataset.
+    `n_classes` and `sample_weight` are ignored if `problem="regression"`.
+    For `"clustering"`, `n_classes` determines the number of clusters.
     """
     if random_state is not None:
         # fix randomness if at all possible
@@ -81,9 +81,9 @@ def gen_data(
                 x = norm_data(x)
                 y = norm_data(y)
         case "classification":
-            if sample_weights is None:
-                sample_weights = np.full(n_classes, 1 / n_classes)
-            points = (sample_weights * n_samples).astype(int)
+            if sample_weight is None:
+                sample_weight = np.full(n_classes, 1 / n_classes)
+            points = (sample_weight * n_samples).astype(int)
             x = []
             y = []
             if linear:
@@ -118,10 +118,10 @@ def gen_data(
             if norm:
                 x = norm_data(x)
         case "clustering":
-            if sample_weights is None:
-                sample_weights = np.full(n_classes, 1 / n_classes)
+            if sample_weight is None:
+                sample_weight = np.full(n_classes, 1 / n_classes)
 
-            points = (sample_weights * n_samples).astype(int)
+            points = (sample_weight * n_samples).astype(int)
             x = []
             y = []
             if linear:
@@ -214,7 +214,7 @@ def gen_data(
                 x = norm_data(x)
                 y = norm_data(y)
         case _:
-            msg = "Wrong argument for the problem parameter was passed. Allowed arguments: 'regression', 'classification', 'clustering', 'projection'."
+            msg = "Wrong argument for the problem parameter was passed. Allowed arguments: 'regression', 'classification', 'clustering', 'projection'"
             raise ValueError(msg)
     return x, y
 
@@ -223,16 +223,16 @@ def fetch_data(
     dataset: Literal["titanic", "spam", "obesity", "car-price"] = "titanic",
     data_dir: str = "../data",
 ) -> tuple[pd.DataFrame, pd.DataFrame] | pd.DataFrame | None:
-    """
-    Fetches one of the provided datasets. Downloads if it doesn't exist.
+    """Fetches one of the provided datasets. Downloads if it doesn't exist.
+
     Returns as dataframes in format: train, test.
 
     Args:
-        dataset: name of the dataset ("titanic", "spam", "car-price").
-        data_dir: local directory for download and extraction.
+        dataset: Name of the dataset.
+        data_dir: Local directory for download and extraction.
 
     Returns:
-        A tuple of (train_df, test_df) for "titanic", or a single pd.DataFrame otherwise.
+        A tuple of (train_df, test_df) for `"titanic"`, or a single `pd.DataFrame` otherwise.
     """
     dataset_configs = {
         "titanic": {
@@ -267,7 +267,7 @@ def fetch_data(
 
     if dataset not in dataset_configs:
         raise ValueError(
-            f"Incorrect dataset provided: '{dataset}'. Choose from {list(dataset_configs.keys())}"
+            f"Incorrect dataset provided: {dataset!r}. Choose from {list(dataset_configs.keys())}"
         )
 
     data_path = Path(data_dir)
@@ -283,7 +283,7 @@ def fetch_data(
 
     # check if files already exist
     if all([file.exists() for file in target_files]):
-        logger.info("Dataset already exists. Skipping download.")
+        logger.info("Dataset already exists. Skipping download")
     else:
         logger.info("Dataset not found. Starting download from Kaggle...")
         api = KaggleApi()
@@ -321,14 +321,14 @@ def fetch_data(
 
 
 class Tokenizer(BaseEstimator, TransformerMixin):
-    """
-    Tokenizer implementation.
+    """Tokenizer implementation.
+
     Inherits from sklearn to allow usage inside Pipeline objects.
-    Inherits 'fit_transform' method.
+    Inherits `fit_transform` method.
 
     Args:
-        tokenizer: lemmatization + whitespace or pre-trained transformer-based tokenizer {"classic", "modern"}
-        max_len: maximum length of each sample for processing
+        tokenizer: Lemmatization + whitespace or pre-trained transformer-based tokenizer {"classic", "modern"}.
+        max_len: Maximum length of each sample for processing.
     """
 
     def __init__(self, tokenizer_type: str = "modern", max_len: int = 128) -> None:
@@ -347,7 +347,7 @@ class Tokenizer(BaseEstimator, TransformerMixin):
                 self.tokenizer = AutoTokenizer.from_pretrained("roberta-base")
             case _:
                 raise ValueError(
-                    f"Incorrect tokenizer_type provided. Received {self.tokenizer_type}, expected one of {'classic', 'modern'}"
+                    f"Incorrect 'tokenizer_type' provided. Received {self.tokenizer_type!r}, expected one of {{'classic', 'modern'}}"
                 )
 
         match self.tokenizer_type:
@@ -386,7 +386,7 @@ class Tokenizer(BaseEstimator, TransformerMixin):
                 sample_length = np.array(sample_length)
                 if abs(sample_length.mean() - self.max_len) > self.max_len * 0.2:
                     warnings.warn(
-                        f"The average representation length differs by at least 20% ({self.max_len * 0.2:.2f}) relative to the defined max_len. \nConsider tweaking the parameter. \nMean: {sample_length.mean():.4f} | Min: {sample_length.min()} | Max: {sample_length.max()}",
+                        f"The average representation length differs by at least 20% ({self.max_len * 0.2:.2f}) relative to the defined 'max_len'. \nConsider tweaking the parameter. \nMean: {sample_length.mean():.4f} | Min: {sample_length.min()} | Max: {sample_length.max()}",
                         stacklevel=2,
                     )
             case "modern":
@@ -430,13 +430,13 @@ class Tokenizer(BaseEstimator, TransformerMixin):
 
 
 class TFIDFVectorizer(BaseEstimator, TransformerMixin):
-    """
-    TFIDF implementation.
+    """TFIDF implementation.
+
     Inherits from sklearn to allow usage inside Pipeline objects.
-    Inherits 'fit_transform' method.
+    Inherits `fit_transform` method.
 
     Args:
-        max_features: maximum features allowed (only 'max_features' most common are processed)
+        max_features: Maximum features allowed (only `max_features` most common are processed).
     """
 
     def __init__(self, max_features: int | None = None) -> None:

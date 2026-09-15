@@ -20,18 +20,18 @@ from mlkit.utils._validation import Interval
 
 
 class AdaBoostRegressor(BaseRegressor):
-    """
-    AdaBoost regressor implementation according to Drucker's paper
-    https://www.researchgate.net/publication/2424244_Improving_Regressors_Using_Boosting_Techniques.
+    """AdaBoost regressor implementation according to Drucker's paper.
+
     Interface is similar to sklearn's AdaBoostRegressor implementation.
+    Paper source: https://www.researchgate.net/publication/2424244_Improving_Regressors_Using_Boosting_Techniques.
 
     Args:
-        estimator: the base estimator from which the boosted ensemble is built. If None, then the base estimator is DecisionTreeRegressor initialized with max_depth=3
-        n_estimators the maximum number of estimators at which boosting is terminated
-        learning_rate: weight applied to each regressor at each boosting iteration
-        loss: the loss function to use when updating the weights after each boosting iteration
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        estimator: The base estimator from which the boosted ensemble is built. If `None`, then the base estimator is `DecisionTreeRegressor` initialized with `max_depth=3`.
+        n_estimators The maximum number of estimators at which boosting is terminated.
+        learning_rate: Weight applied to each regressor at each boosting iteration.
+        loss: The loss function to use when updating the weights after each boosting iteration.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -52,7 +52,7 @@ class AdaBoostRegressor(BaseRegressor):
         learning_rate: float = 1.0,
         loss: Literal["linear", "square", "exponential"] = "linear",
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose, random_state)
         # internally created
@@ -79,7 +79,10 @@ class AdaBoostRegressor(BaseRegressor):
             preds_est[:, i] = estimator.predict(x)
 
         # get predictions based on "weighted median" rule
-        preds = weighted_median(preds_est, self.estimator_weights_, axis=1)
+        preds = np.empty(n_samples, dtype=np.float64)
+        for i in range(n_samples):
+            preds[i] = weighted_median(preds_est[i], self.estimator_weights_)
+
         return preds
 
     def _loss_linear(self, y: Float1D, y_pred: Float1D) -> Float1D:
@@ -117,7 +120,7 @@ class AdaBoostRegressor(BaseRegressor):
                 self._loss_fn = self._loss_exp
             case _:
                 raise ValueError(
-                    f"loss: Expected 'linear', 'square' or 'exponential', got {self.loss} instead."
+                    f"Expected `'linear'`, `'square'` or `'exponential'`, got {self.loss}"
                 )
 
         n_samples = x.shape[0]
@@ -174,17 +177,17 @@ class AdaBoostRegressor(BaseRegressor):
 
 
 class AdaBoostClassifier(BaseClassifier):
-    """
-    Multi-class AdaBoost classifier implementation according to Ji Zhu, Hui Zou, Saharon Rosset and Trevor Hastie paper
-    https://link.intlpress.com/JDetail/1806634576447516674.
+    """Multi-class AdaBoost classifier implementation according to Ji Zhu, Hui Zou, Saharon Rosset and Trevor Hastie paper.
+
     Interface is similar to sklearn's AdaBoostClassifier implementation.
+    Paper source: https://link.intlpress.com/JDetail/1806634576447516674.
 
     Args:
-        estimator: the base estimator from which the boosted ensemble is built. If None, then the base estimator is DecisionTreeClassifier initialized with max_depth=1
-        n_estimators the maximum number of estimators at which boosting is terminated
-        learning_rate: weight applied to each regressor at each boosting iteration
-        random_state: controls the randomness of the estimator
-        verbose: verbosity level
+        estimator: The base estimator from which the boosted ensemble is built. If `None`, then the base estimator is `DecisionTreeClassifier` initialized with `max_depth=1`.
+        n_estimators The maximum number of estimators at which boosting is terminated.
+        learning_rate: Weight applied to each regressor at each boosting iteration.
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
     """
 
     _parameter_constraints = {
@@ -203,7 +206,7 @@ class AdaBoostClassifier(BaseClassifier):
         n_estimators: int = 50,
         learning_rate: float = 1.0,
         random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.INFO,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         super().__init__(verbose, random_state)
         # internally created
@@ -226,9 +229,7 @@ class AdaBoostClassifier(BaseClassifier):
         return preds
 
     def _predict_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns probabilities of shape (n_samples, n_classes)
-        """
+        """Returns probabilities of shape (n_samples, n_classes)."""
         n_samples = x.shape[0]
         votes = np.zeros((n_samples, self.n_classes_))
         for alpha, estimator in zip(self.estimator_weights_, self.estimators_):
@@ -240,9 +241,7 @@ class AdaBoostClassifier(BaseClassifier):
         return proba
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
-        """
-        Returns probabilities of shape (n_samples, n_classes)
-        """
+        """Returns probabilities of shape (n_samples, n_classes)."""
         proba = self._predict_proba(x)
         # to avoid log(0)
         proba = np.clip(proba, 1e-15, None)
