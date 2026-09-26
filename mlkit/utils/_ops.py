@@ -21,6 +21,10 @@ class EPSILON:
     # hence use for regularization
     REG: float = 1e-12
 
+    # numerical stability for linalg solvers
+    # used in inversion, solve
+    LINALG_REG: float = 1e-6
+
     # numerically stable computations involving exponent
     # for float32 and float64
     EXP_MIN_32: float = -88.0
@@ -61,6 +65,19 @@ def expit(x: FloatND) -> FloatND:
     # guard against positive overflow (-x_clip)
     x_clip = np.clip(x, EPS.EXP_MIN_64, None)
     return 1.0 / (1.0 + np.exp(-x_clip))
+
+
+def log_expit(x: FloatND) -> FloatND:
+    """Computes log(expit(x)) without underflow/overflow.
+
+    Args:
+        x: Continuous values in range `(-inf, inf)`.
+
+    Returns:
+        Continuous values in range `(-inf, 0.0]`.
+    """
+    # equivalent to np.where(x >= 0, -np.log1p(np.exp(-x)), x - np.log1p(np.exp(x)))
+    return np.minimum(0.0, x) - np.log1p(np.exp(-np.abs(x)))
 
 
 def softmax(x: FloatND, axis: int = -1) -> FloatND:
@@ -267,7 +284,56 @@ class Binarizer:
         return x_real
 
 
-def encode_target(y: Int1D) -> tuple[Int1D, int, Int1D]:
-    """Encode arbitrary targets into 0-indexed contiguous integers."""
+def encode_target(
+    y: Int1D, expected_classes: Int1D | None = None
+) -> tuple[Int1D, int, Int1D]:
+    """Encode arbitrary targets into 0-indexed contiguous integers.
+
+    Args:
+        y: The target labels to encode of shape (n_samples,)
+        expected_classes: Pre-defined classes from the previous training iteration. If provided, `y` will be encoded using these classes.
+    """
+    if expected_classes is not None:
+        if not np.all(np.isin(y, expected_classes)):
+            raise ValueError("Expected no new labels in the target")
+
+        y_enc = np.searchsorted(expected_classes, y)
+        return expected_classes, len(expected_classes), y_enc
+
     classes, y_enc = np.unique(y, return_inverse=True)
     return classes, len(classes), y_enc
+
+
+def _init_class_weight(
+    class_weight_meta: dict[int, float] | Literal["balanced"] | None,
+    y: Int1D,
+    n_samples: int,
+    n_classes: int,
+) -> Float1D:
+    """Initializes the class weights associated with each sample.
+
+    Args:
+        class_weight_meta: Weights associated with classes.
+            If `dict`: `{class_label: weight}`
+            If `None`: All classes are supposed to have weight one
+            If `"balanced"`: Uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`
+        y: The target labels of shape (n_samples,).
+        n_samples: The number of samples.
+        n_classes: The number of classes.
+
+    Returns:
+        Weights assigned to each sample based on its class of shape (n_samples,).
+    """
+
+    match class_weight_meta:
+        case None:
+            weight_per_sample = np.ones(n_samples, dtype=np.float64)
+        case "balanced":
+            weight = n_samples / (n_classes * np.bincount(y))
+            weight_per_sample = weight[y]
+        case dict():
+            weight_per_sample = np.array(
+                [class_weight_meta.get(cls_name, 1.0) for cls_name in y]
+            )
+
+    return weight_per_sample
