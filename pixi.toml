@@ -32,9 +32,14 @@ pytest = ">=9.1.1,<10"
 ruff = "*"
 
 [feature.test.tasks]
-test = "ruff check mlkit/ && pytest tests -v"
+test = { depends-on = ["test-ruff", "test-pytest"] }
 test-ruff = "ruff check mlkit/"
-test-pytest = "pytest tests -v"
+test-pytest = { cmd = "pytest tests -v -n auto --color=yes", env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" } }
+test-modules = { cmd = "pytest tests/linear_model -v -n auto --color=yes", env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" } }
 
-[environments]
-test = { features = ["test"], solve-group = "default" }
+[environments.test]
+features = ["test"]
+solve-group = "default"
+
+[environments.test.pypi-dependencies]
+pytest-xdist = { version = ">=3.8.0, <4", extras = ["psutil"] }
