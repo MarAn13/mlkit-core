@@ -1,0 +1,86 @@
+import itertools
+
+import pytest
+
+from mlkit.base import BaseModel
+from mlkit.utils._validation import Interval
+
+
+def build_valid_param_grid(
+    estimator_cls: BaseModel,
+) -> dict[str, int | float | bool | str]:
+    """Parses the estimator's `_parameter_constraints` dictionary and extracts a grid of valid hyperparameters.
+
+    Returns:
+        Grid of valid hyperparameters of format `{"param": [val_1, val_2, ...]}`.
+    """
+    constraints = getattr(estimator_cls, "_parameter_constraints", {})
+    grid = {}
+
+    ignored_params = {"random_state", "verbose"}
+
+    for param_name, constraint_list in constraints.items():
+        if param_name in ignored_params:
+            continue
+
+        valid_values = []
+        for constraint in constraint_list:
+            # process known values (custom callables and classes are not supported)
+            if isinstance(constraint, Interval):
+                if constraint.type_ is int:
+                    l_bound = constraint.left if constraint.left is not None else -100
+                    r_bound = constraint.right if constraint.right is not None else 100
+                    if constraint.closed not in ("left", "both"):
+                        l_bound += 1
+                    if constraint.closed not in ("right", "both"):
+                        r_bound -= 1
+
+                    l_bound, r_bound = int(l_bound), int(r_bound)
+
+                elif constraint.type_ is float:
+                    l_bound = constraint.left if constraint.left is not None else -1.0
+                    r_bound = constraint.right if constraint.right is not None else 1.0
+                    if constraint.closed not in ("left", "both"):
+                        l_bound += 1e-4
+                    if constraint.closed not in ("right", "both"):
+                        r_bound -= 1e-4
+
+                    l_bound, r_bound = float(l_bound), float(r_bound)
+
+                valid_values.extend([l_bound, r_bound])
+            elif constraint is bool:
+                valid_values.extend([False, True])
+            elif isinstance(constraint, (str, bool)):
+                valid_values.extend([constraint])
+
+        # drop duplicates
+        if valid_values:
+            grid[param_name] = list(dict.fromkeys(valid_values))
+
+    return grid
+
+
+def generate_cartesian_params(
+    grid: dict[str, int | float | bool | str], invalid_combinations: list[dict]
+):
+    """Computes the Cartesian product of the grid of hyperparameters."""
+    keys = list(grid.keys())
+    values = list(grid.values())
+    combinations = list(itertools.product(*values))
+
+    cases = []
+    for combo in combinations:
+        param_dict = dict(zip(keys, combo))
+        case_id = "-".join(f"{k}:{v}" for k, v in param_dict.items())
+
+        marks = []
+        for invalid_combo in invalid_combinations:
+            mask = invalid_combo["mask"]
+            if all(param_dict.get(k) == v for k, v in mask.items()):
+                marks.append(pytest.mark.xfail(raises=invalid_combo["raises"]))
+                case_id = f"{case_id}-EXPECTED_FAIL"
+                break
+
+        cases.append(pytest.param(param_dict, id=case_id, marks=marks))
+
+    return cases
