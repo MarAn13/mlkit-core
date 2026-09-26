@@ -1,15 +1,16 @@
 from typing import Self
 
 import numpy as np
+from joblib import Parallel, delayed
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseRegressor
 from mlkit.metrics import pairwise_distances
+from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
-    Int1D,
     VerboseLevel,
     VerboseType,
 )
@@ -17,51 +18,34 @@ from mlkit.utils._validation import Interval, _validate_params
 
 
 class LWLR(BaseRegressor):
-    """Locally Weighted Linear Regression implementation.
+    """Locally weighted linear regression (LWLR) implementation.
 
     Args:
         tau: Bandwidth used to compute the weights.
+        alpha: L2 regularization strength. Use `alpha=0.0` for no regularization.
         verbose: Verbosity level.
     """
 
     _parameter_constraints = {
         "tau": [Interval(float, 0.0, None, "neither")],
+        "alpha": [Interval(float, 0.0, None, "left")],
         "verbose": [VerboseType],
     }
+
+    x_: Float2D
+    y_: Float1D
 
     def __init__(
         self,
         tau: float = 0.5,
+        alpha: float = 1e-4,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose)
-        self.x_ = None
-        self.y_ = None
-        self.intercept_ = None
-        self.theta_ = None
-        self.verbose = verbose
+        super().__init__(verbose=verbose)
+
         self.tau = tau
+        self.alpha = alpha
         self.verbose = verbose
-
-    def _predict(self, x: Float2D) -> Int1D:
-        y_pred = np.zeros((x.shape[0],))
-        for i, sample in tqdm(
-            enumerate(x),
-            total=len(x),
-            desc="Predicting weighted...",
-            mininterval=0.5,
-            disable=self.verbose == VerboseLevel.SILENT,
-        ):
-            distance = (
-                pairwise_distances(self.x_, sample[np.newaxis, :], metric="euclidean")
-            ).ravel()
-            weights = np.exp(-(distance**2) / (2 * self.tau**2))
-            weights = np.clip(weights, a_min=1e-12, a_max=None)  # numerical stability
-
-            self._fit_normal_equations(weights)
-            y_pred[i] = (self.intercept_ + self.theta_ @ sample.T).item()
-
-        return y_pred
 
     @_validate_params
     def fit(self, x: ArrayLike, y: ArrayLike) -> Self:
@@ -73,13 +57,48 @@ class LWLR(BaseRegressor):
         return self
 
     def _fit(self, x: Float2D, y: Float1D) -> None:
-        self.x_ = x
-        self.y_ = y
+        self.x_ = x.copy()
+        self.y_ = y.copy()
 
-    def _fit_normal_equations(self, weights: Float1D) -> None:
-        # add intercept term
-        X = np.concat([np.ones((self.x_.shape[0], 1)), self.x_], axis=1)
-        X_w = X.T * weights
-        Theta = np.linalg.pinv(X_w @ X) @ X_w @ self.y_
-        self.intercept_ = Theta[0]
-        self.theta_ = Theta[1:]
+    def _predict(self, x: Float2D) -> Float1D:
+        with Parallel(n_jobs=-1, prefer="processes") as parallel:
+            y_pred = parallel(
+                delayed(_predict_single_sample)(
+                    sample, self.x_, self.y_, self.tau, self.alpha
+                )
+                for sample in tqdm(
+                    x,
+                    desc="Processing samples...",
+                    disable=self.verbose == VerboseLevel.SILENT,
+                )
+            )
+
+        return np.array(y_pred, dtype=np.float64)
+
+
+def _predict_single_sample(
+    sample: Float1D, x: Float2D, y: Float1D, tau: float, alpha: float
+):
+    distance = (
+        pairwise_distances(x, sample[np.newaxis, :], metric="euclidean")
+    ).ravel()
+    weights = np.exp(-(distance**2) / (2 * tau**2))
+    # numerical stability
+    weights = np.clip(weights, a_min=EPS.REG, a_max=None)
+
+    # fit using the normal equations
+    # add intercept term
+    X = np.concat([np.ones((x.shape[0], 1)), x], axis=1)
+    X_w = X * weights[:, np.newaxis]
+    A = X.T @ X_w
+    b = X.T @ (y * weights)
+
+    penalty_l2 = np.full(A.shape[0], fill_value=alpha, dtype=np.float64)
+    # no penalty for intercept
+    penalty_l2[0] = 0.0
+    A += np.diag(penalty_l2)
+
+    Theta = np.linalg.pinv(A) @ b
+    intercept, theta = Theta[0], Theta[1:]
+
+    return (intercept + np.dot(theta, sample)).item()
