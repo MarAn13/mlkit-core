@@ -45,7 +45,7 @@ _MODELS = {
     ],
     "CLASSIFICATION_BINARY": [
         mk_dummy.DummyClassifier,
-        mk_lm.LogisticRegressionBinary,
+        mk_lm.LogisticRegression,
         mk_gda.GDA,
         mk_svm.SVCBinary,
         mk_svm.SVC,

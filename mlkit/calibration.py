@@ -6,7 +6,7 @@ import scipy.optimize as opt
 from sklearn.model_selection import KFold
 
 from .base import BaseClassifier
-from .linear_model import LogisticRegressionBinary
+from .linear_model import LogisticRegression
 from .utils._ops import EPS, softmax
 from .utils._typing import (
     Float1D,
@@ -44,7 +44,7 @@ class CalibratedClassifier(BaseClassifier):
         "random_state": [RandomStateType],
     }
 
-    logistic_: LogisticRegressionBinary | None
+    logistic_: LogisticRegression | None
     temperature_: float | None
     models_: list[BaseClassifier]
 
@@ -103,7 +103,7 @@ class CalibratedClassifier(BaseClassifier):
             self.logistic_ = None
             self.temperature_ = self._optimize_temperature(scores, y)
         else:
-            self.logistic_ = LogisticRegressionBinary(verbose=VerboseLevel.SILENT)
+            self.logistic_ = LogisticRegression(verbose=VerboseLevel.SILENT)
             self.logistic_.fit(scores[:, 0:1], y, sample_weight)
             self.temperature_ = None
 
