@@ -1,9 +1,13 @@
 import copy
+import logging
+import zipfile
+from pathlib import Path
 from typing import Literal, Self
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from kaggle.api.kaggle_api_extended import KaggleApi
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.impute import KNNImputer
 from sklearn.model_selection import KFold
@@ -24,6 +28,8 @@ from mlkit.metrics import (
     regression_report,
 )
 from mlkit.utils._typing import Float1D, Float2D, Int1D
+
+logger = logging.getLogger(__name__)
 
 
 def _fit_and_predict(
@@ -921,3 +927,104 @@ class VehicleTargetProcessor(BaseEstimator, TransformerMixin):
         y_2d = np.asarray(y).reshape(-1, 1)
         scaled_arr = self.scaler_.inverse_transform(y_2d).ravel()
         return pd.Series(scaled_arr, index=y.index, name=y.name)
+
+
+def fetch_data(
+    dataset: Literal["titanic", "spam", "obesity", "car-price"] = "titanic",
+    data_dir: str = "../data",
+) -> tuple[pd.DataFrame, pd.DataFrame] | pd.DataFrame | None:
+    """Fetches one of the provided datasets. Downloads if it doesn't exist.
+
+    Returns as dataframes in format: train, test.
+
+    Args:
+        dataset: Name of the dataset.
+        data_dir: Local directory for download and extraction.
+
+    Returns:
+        A tuple of (train_df, test_df) for `"titanic"`, or a single `pd.DataFrame` otherwise.
+    """
+    dataset_configs = {
+        "titanic": {
+            "slug": "titanic",
+            "is_competition": True,
+            "dir": "titanic",
+            "zip_name": "titanic.zip",
+            "targets": ["train.csv", "test.csv"],
+        },
+        "spam": {
+            "slug": "uciml/sms-spam-collection-dataset",
+            "is_competition": False,
+            "dir": "sms",
+            "zip_name": "sms-spam-collection-dataset.zip",
+            "targets": ["spam.csv"],
+        },
+        "obesity": {
+            "slug": "fatemehmehrparvar/obesity-levels",
+            "is_competition": False,
+            "dir": "obesity",
+            "zip_name": "obesity-levels.zip",
+            "targets": ["ObesityDataSet_raw_and_data_sinthetic.csv"],
+        },
+        "car-price": {
+            "slug": "nehalbirla/vehicle-dataset-from-cardekho",
+            "is_competition": False,
+            "dir": "car-price",
+            "zip_name": "vehicle-dataset-from-cardekho.zip",
+            "targets": ["car details v4.csv"],
+        },
+    }
+
+    if dataset not in dataset_configs:
+        raise ValueError(
+            f"Incorrect dataset provided: {dataset!r}. Choose from {list(dataset_configs.keys())}"
+        )
+
+    data_path = Path(data_dir)
+
+    config = dataset_configs[dataset]
+    dir_raw = "raw"
+    dataset_dir = data_path / config["dir"] / dir_raw
+    zip_file = dataset_dir / config["zip_name"]
+    target_files = [dataset_dir / file for file in config["targets"]]
+
+    # ensure the target directory exists
+    dataset_dir.mkdir(parents=True, exist_ok=True)
+
+    # check if files already exist
+    if all([file.exists() for file in target_files]):
+        logger.info("Dataset already exists. Skipping download")
+    else:
+        logger.info("Dataset not found. Starting download from Kaggle...")
+        api = KaggleApi()
+        api.authenticate()
+
+        # use correct Kaggle endpoint
+        if config["is_competition"]:
+            api.competition_download_files(config["slug"], path=str(dataset_dir))
+        else:
+            api.dataset_download_files(
+                config["slug"], path=str(dataset_dir), unzip=False
+            )
+
+        # extract zip archive
+        logger.info("Unzipping files...")
+        with zipfile.ZipFile(zip_file, "r") as zip_ref:
+            zip_ref.extractall(dataset_dir)
+
+        # clean up
+        zip_file.unlink()
+        logger.info(f"Done! Data is ready in: {dataset_dir.resolve()}")
+
+    try:
+        match dataset:
+            case "titanic":
+                return pd.read_csv(target_files[0]), pd.read_csv(target_files[1])
+            case "spam":
+                return pd.read_csv(target_files[0], encoding="ISO-8859-1")
+            case "obesity":
+                return pd.read_csv(target_files[0])
+            case "car-price":
+                return pd.read_csv(target_files[0])
+    except Exception as e:
+        raise RuntimeError(f"DataFrame reading went wrong for {dataset}") from e
