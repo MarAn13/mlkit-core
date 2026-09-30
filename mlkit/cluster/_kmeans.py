@@ -9,6 +9,7 @@ from numpy.typing import ArrayLike
 from mlkit.base import BaseClusterer
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -24,30 +25,42 @@ class KMeans(BaseClusterer):
     """K-means implementation.
 
     Args:
-        n_clusters: The number of clusters to form.
+        n_clusters: The number of clusters to form as well as the number of centroids to generate.
         init: Method for initialization.
-        n_init: The number of times the k-means algorithm is run with different centroid seeds.
+            - `"k-means++"`: Selects initial cluster centroids using sampling based on an empirical probability distribution of the points contribution to the overall inertia. It differs from the vanilla k-means++ by making several trials at each sampling step and choosing the best centroid among them.
+            - `"random"`: Choose `n_clusters` observations (rows) at random from data for the initial centroids.
+            - If an array is passed, it should be of shape `(n_clusters, n_features)` and gives the initial centers.
+            - If a callable is passed, it should take arguments `x`, `n_clusters`, `sample_weight` and `random_state` and return an initialization.
+        n_init: The number of times the k-means algorithm is run with different centroid seeds. When `n_init="auto"`, the number of runs depends on the value of init: `10` if using `init="random"` or init is a callable; `1` if using `init="k-means++"` or init is an array-like.
         max_iter: The maximum number of iterations of the k-means algorithm for a single run.
         tol: Relative tolerance with regards to Frobenius norm of the difference in the cluster centers of two consecutive iterations to declare convergence.
         random_state: Controls the randomness of the estimator.
         verbose: Verbosity level.
+
+    Attributes:
+        cluster_centers_: Coordinates of cluster centers. If the algorithm stops before fully converging (see `tol` and `max_iter`), these will not be consistent with `labels_`. Has shape `(n_clusters, n_features)`.
+        labels_: Labels of each point of shape `(n_samples,)`.
+        inertia_: Sum of squared distances of samples to their closest cluster center, weighted by the sample weights if provided.
+        n_iter_: Number of iterations run.
+        _init_fn: Function to initialize clusters with. Must accept centered `x` and return clusters of shape `(n_clusters, n_features)`.
     """
 
     @dataclass(slots=True, frozen=True)
     class IterFit:
-        inertia: float = np.inf
-        clusters: Float2D | None = None
-        labels: Int1D | None = None
-        n_iter: int | None = None
+        inertia: float
+        clusters: Float2D
+        labels: Int1D
+        n_iter: int
 
-    @dataclass(slots=True, frozen=True)
-    class IterInit:
-        inertia: float = np.inf
-        cluster_index: int | None = None
+        @classmethod
+        def make_empty(cls):
+            empty_2d = np.empty((0, 0))
+            empty_1d_int = np.empty(0, dtype=np.int64)
+            return cls(inertia=np.inf, clusters=empty_2d, labels=empty_1d_int, n_iter=0)
 
     _parameter_constraints = {
         "n_clusters": [Interval(int, 1, None, "left")],
-        "init": ["k-means++", "random", Callable, np.ndarray],
+        "init": ["k-means++", "random", Callable, Float2D],
         "n_init": ["auto", Interval(int, 1, None, "left")],
         "max_iter": [Interval(int, 1, None, "left")],
         "tol": [Interval(float, 0.0, None, "neither")],
@@ -55,72 +68,31 @@ class KMeans(BaseClusterer):
         "verbose": [VerboseType],
     }
 
+    cluster_centers_: Float2D
+    labels_: Int1D
+    inertia_: float
+    n_iter_: int
+    _init_fn: Callable
+
     def __init__(
         self,
         n_clusters: int = 8,
-        init: Literal["k-means++", "random"] | Callable | np.ndarray = "k-means++",
+        init: Literal["k-means++", "random"] | Callable | Float2D = "k-means++",
         n_init: Literal["auto"] | int = "auto",
         max_iter: int = 300,
         tol: float = 0.0001,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose, random_state)
-        # internally created
-        self.cluster_centers_ = None
-        self.labels_ = None
-        self.inertia_ = None
-        self.n_iter_ = None
-        self._init_fn = None
-        # ui
+        super().__init__(random_state=random_state, verbose=verbose)
+
         self.n_clusters = n_clusters
         self.init = init
         self.n_init = n_init
         self.max_iter = max_iter
         self.tol = tol
-        self.verbose = verbose
         self.random_state = random_state
-
-    def fit_predict(
-        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
-    ) -> Int1D:
-        self.fit(x, y, sample_weight)
-        return self.predict(x)
-
-    def predict(self, x: ArrayLike) -> Int1D:
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x)
-
-        return self._predict(x)
-
-    def _predict(self, x: Float2D) -> Int1D:
-        """
-        Returns:
-            labels: Indices of clusters assigned; shape (n_samples,).
-        """
-        distance = pairwise_distances(x, self.cluster_centers_, metric="euclidean")
-        labels = np.argmin(distance, axis=1)
-        return labels
-
-    def transform(self, x: ArrayLike) -> Float2D:
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x)
-
-        return self._transform(x)
-
-    def _transform(self, x: Float2D) -> Float2D:
-        """
-        Returns:
-            distance: Euclidean distance.
-        """
-        distance = pairwise_distances(x, self.cluster_centers_, metric="euclidean")
-        return distance
-
-    def fit_transform(
-        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
-    ) -> Float2D:
-        self.fit(x, y, sample_weight)
-        return self._transform(x)
+        self.verbose = verbose
 
     def _fit(self, x: Float2D, sample_weight: Float1D) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
@@ -132,16 +104,32 @@ class KMeans(BaseClusterer):
 
             match self.init:
                 case "k-means++":
-                    self._init_fn = lambda x: self._init_kmeans_pp(x, sample_weight)
+                    self._init_fn = lambda x, n_clusters, sample_weight, random_state: (
+                        init_kmeans_pp(
+                            x=x,
+                            n_clusters=n_clusters,
+                            sample_weight=sample_weight,
+                            random_state=random_state,
+                        )
+                    )
                 case "random":
-                    self._init_fn = self._init_random
-                case np.ndarray() as init_arr if (
-                    init_arr.ndim == 2
+                    self._init_fn = lambda x, n_clusters, sample_weight, random_state: (
+                        init_random(
+                            x=x,
+                            n_clusters=n_clusters,
+                            sample_weight=sample_weight,
+                            random_state=random_state,
+                        )
+                    )
+                case _ as init_arr if (
+                    hasattr(init_arr, "ndim")
+                    and init_arr.ndim == 2
                     and init_arr.shape
                     == (
                         self.n_clusters,
                         n_features,
                     )
+                    and np.issubdtype(init_arr.dtype, np.floating)
                 ):
                     self._init_fn = lambda _: self.init
                 case _ if callable(self.init):
@@ -159,21 +147,24 @@ class KMeans(BaseClusterer):
                 case int():
                     self._n_init = self.n_init
                 case _:
-                    msg = f"Expected 'auto' or int, got {self.n_init} instead."
+                    msg = f"Expected 'auto' or int, got {self.n_init}"
                     raise ValueError(msg)
 
             # run k-means
-            best_iter = self.IterFit()
+            best_iter = self.IterFit.make_empty()
             for i in range(self._n_init):
                 clusters, labels = (
                     np.zeros((self.n_clusters, n_features), dtype=np.float64),
-                    np.zeros((n_samples), dtype=np.int64),
+                    np.zeros(n_samples, dtype=np.int64),
                 )
 
-                clusters = self._init_fn(x_centered)
+                clusters = self._init_fn(
+                    x_centered, self.n_clusters, sample_weight, self._rng
+                )
 
                 scope_logger.info(f"Initialization {i} complete.")
 
+                convergence = False
                 # run iteration (lloyd)
                 for j in range(self.max_iter):
                     # compute distance for each centroid
@@ -203,19 +194,22 @@ class KMeans(BaseClusterer):
                     distance_nearest = distance.min(axis=1)
                     inertia = (sample_weight * distance_nearest**2).sum()
 
-                    cur_iter = self.IterFit(inertia, clusters, labels, j + 1)
-
-                    scope_logger.debug(f"Iteration: {j} | Inertia: {inertia}")
+                    scope_logger.debug(f"Iteration: {j} | Inertia: {inertia:.4f}")
 
                     convergence = np.linalg.norm(clusters - clusters_old) < self.tol
                     if convergence:
-                        scope_logger.info(
+                        scope_logger.debug(
                             f"Converged at iteration {j}: strict convergence"
                         )
                         break
 
-                if cur_iter.inertia < best_iter.inertia:
-                    best_iter = copy.deepcopy(cur_iter)
+                if not convergence:
+                    scope_logger.debug(
+                        "Convergence not reached within the iteration limit"
+                    )
+
+                if inertia < best_iter.inertia:
+                    best_iter = self.IterFit(inertia, clusters, labels, j + 1)
 
             scope_logger.info(f"Best inertia: {best_iter.inertia:4f}")
 
@@ -224,73 +218,47 @@ class KMeans(BaseClusterer):
             self.inertia_ = best_iter.inertia
             self.n_iter_ = best_iter.n_iter
 
-    def _init_kmeans_pp(
-        self,
-        x: Float2D,
-        sample_weight: Float1D,
-        n_trials: int | None = None,
+    def fit_predict(
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
+    ) -> Int1D:
+        self.fit(x, y, sample_weight)
+        return self.predict(x)
+
+    def predict(self, x: ArrayLike) -> Int1D:
+        """Predict the cluster labels for the data.
+
+        Returns:
+            Labels of shape `(n_samples,)`.
+        """
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x)
+
+        return self._predict(x_arr)
+
+    def _predict(self, x: Float2D) -> Int1D:
+        distance = pairwise_distances(x, self.cluster_centers_, metric="euclidean")
+        labels = np.argmin(distance, axis=1)
+        return labels
+
+    def transform(self, x: ArrayLike) -> Float2D:
+        """Transform `x` to a cluster-distance space.
+
+        In the new space, each dimension is the distance (Euclidean) to the cluster centers.
+        """
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x)
+
+        return self._transform(x_arr)
+
+    def _transform(self, x: Float2D) -> Float2D:
+        distance = pairwise_distances(x, self.cluster_centers_, metric="euclidean")
+        return distance
+
+    def fit_transform(
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
     ) -> Float2D:
-        """Greedy k-means++ algorithm implementation. Analogous to sklearn's.
-
-        Returns:
-            clusters: `np.ndarray`; shape (n_clusters, n_features).
-        """
-        n_samples, n_features = x.shape
-
-        if n_trials is None:
-            n_trials = 2 + int(np.log(self.n_clusters))
-
-        clusters = np.zeros((self.n_clusters, n_features), dtype=np.float64)
-
-        # assign the first cluster
-        p_init = sample_weight / sample_weight.sum()
-        cluster_index = self._rng.choice(n_samples, p=p_init)
-        clusters[0] = x[cluster_index]
-
-        for i in range(1, self.n_clusters):
-            best_iter = self.IterInit()
-            for _ in range(n_trials):
-                # temporary assign a new cluster
-                distance = pairwise_distances(x, clusters[:i], metric="euclidean")
-                distance_nearest = distance.min(axis=1)
-                distance_nearest_square = sample_weight * distance_nearest**2
-                # identical points case
-                sum_dist = distance_nearest_square.sum()
-                if sum_dist == 0:
-                    p = np.ones(n_samples) / n_samples
-                else:
-                    p = distance_nearest_square / sum_dist
-
-                cluster_index = self._rng.choice(n_samples, p=p)
-                clusters[i] = x[cluster_index]
-
-                # calculate inertia using all assigned clusters
-                distance = pairwise_distances(x, clusters[: i + 1], metric="euclidean")
-                distance_nearest = distance.min(axis=1)
-                inertia = (sample_weight * distance_nearest**2).sum()
-                if inertia < best_iter.inertia:
-                    best_iter = self.IterInit(inertia, cluster_index)
-
-            # assign a new cluster based on the lowest inertia
-            cluster_index = best_iter.cluster_index
-            clusters[i] = x[cluster_index]
-
-        return clusters
-
-    def _init_random(self, x: Float2D) -> Float2D:
-        """
-        Returns:
-            clusters: `np.ndarray`; shape (n_clusters, n_features).
-        """
-        n_samples, n_features = x.shape
-
-        clusters = np.zeros((self.n_clusters, n_features), dtype=np.float64)
-        cluster_indices = self._rng.choice(
-            np.arange(n_samples), replace=False, size=self.n_clusters
-        )
-        clusters = x[cluster_indices]
-
-        return clusters
+        self.fit(x, y, sample_weight)
+        return self.transform(x)
 
     def _score(
         self, x: Float2D, y: None = None, sample_weight: Float1D | None = None
@@ -304,3 +272,113 @@ class KMeans(BaseClusterer):
         distance_nearest = distance.min(axis=1)
         inertia = (sample_weight * distance_nearest**2).sum()
         return -inertia
+
+
+def init_kmeans_pp(
+    x: Float2D,
+    n_clusters: int,
+    sample_weight: Float1D | None = None,
+    n_trials: int | None = None,
+    random_state: RandomStateType = None,
+) -> Float2D:
+    """Greedy k-means++ implementation.
+
+    Args:
+        x: Features of shape `(n_samples, n_features)`.
+        n_clusters: The number of centroids to initialize.
+        sample_weight: Weights for each individual sample of shape `(n_samples,)`.
+        n_trials: The number of candidates to try at each cluster assignment.
+        random_state: Determines random number generation for centroid initialization.
+
+    Returns:
+        Assigned clusters of shape `(n_clusters, n_features)`.
+    """
+    n_samples, n_features = x.shape
+
+    _rng = np.random.default_rng(random_state)
+
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples, dtype=np.float64)
+
+    if n_trials is None:
+        n_trials = 2 + int(np.log(n_clusters))
+
+    clusters = np.empty((n_clusters, n_features), dtype=np.float64)
+
+    # assign the first cluster
+    p_init = safe_divide(sample_weight, sample_weight.sum())
+    cluster_index = _rng.choice(n_samples, p=p_init)
+    clusters[0] = x[cluster_index]
+
+    # compute the geometric distance from samples to the initial cluster
+    distance = pairwise_distances(x, clusters[:1], metric="euclidean").ravel()
+    distance_nearest_sq = distance**2
+
+    for i in range(1, n_clusters):
+        # compute weighted squared distances
+        weighted_distance_sq = sample_weight * distance_nearest_sq
+
+        sum_dist = weighted_distance_sq.sum()
+        if sum_dist == 0:
+            # identical points case
+            p = np.ones(n_samples) / n_samples
+        else:
+            p = weighted_distance_sq / sum_dist
+
+        candidates_indices = _rng.choice(n_samples, p=p, size=n_trials)
+        # compute the geometric distance from samples to candidates
+        candidates_distance = pairwise_distances(
+            x, x[candidates_indices], metric="euclidean"
+        )
+        candidates_distance_sq = candidates_distance**2
+
+        best_idx = -1
+        best_inertia = np.inf
+        for j, candidate_index in enumerate(candidates_indices):
+            # compute the closest geometric distance from samples to the closest cluster
+            new_distance_nearest_sq = np.minimum(
+                distance_nearest_sq, candidates_distance_sq[:, j]
+            )
+
+            inertia = (sample_weight * new_distance_nearest_sq).sum()
+            if inertia < best_inertia:
+                best_idx = candidate_index
+                best_inertia = inertia
+                best_distance_nearest_sq = new_distance_nearest_sq
+
+        # assign a new cluster based on the lowest inertia
+        clusters[i] = x[best_idx]
+        distance_nearest_sq = best_distance_nearest_sq
+
+    return clusters
+
+
+def init_random(
+    x: Float2D,
+    n_clusters: int,
+    sample_weight: Float1D | None = None,
+    random_state: RandomStateType = None,
+) -> Float2D:
+    """Random initialization for cluster centers.
+
+    Args:
+        x: Features of shape `(n_samples, n_features)`.
+        n_clusters: The number of centroids to initialize.
+        sample_weight: Weights for each individual sample of shape `(n_samples,)`.
+        random_state: Determines random number generation for centroid initialization.
+
+    Returns:
+        Assigned clusters of shape `(n_clusters, n_features)`.
+    """
+    n_samples = x.shape[0]
+
+    _rng = np.random.default_rng(random_state)
+
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples, dtype=np.float64)
+
+    p = safe_divide(sample_weight, sample_weight.sum())
+    cluster_indices = _rng.choice(n_samples, p=p, replace=False, size=n_clusters)
+    clusters = x[cluster_indices]
+
+    return clusters
