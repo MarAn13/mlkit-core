@@ -60,8 +60,8 @@ def run_model_init(ctx):
 
     assert model is not None, f"Expected a model object, got {model}"
     assert hasattr(model, "classes_"), "After fit 'classes_' attribute must appear."
-    assert getattr(model, "is_fitted_", False), (
-        "After fit 'is_fitted_' attribute must be True."
+    assert getattr(model, "_is_fitted", False), (
+        "After fit '_is_fitted' attribute must be True."
     )
 
 

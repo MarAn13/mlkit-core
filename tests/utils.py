@@ -17,7 +17,7 @@ def build_valid_param_grid(
     constraints = getattr(estimator_cls, "_parameter_constraints", {})
     grid = {}
 
-    ignored_params = {"random_state", "verbose"}
+    ignored_params = {"random_state", "verbose", "verbose_interval"}
 
     for param_name, constraint_list in constraints.items():
         if param_name in ignored_params:

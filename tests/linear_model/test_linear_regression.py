@@ -25,7 +25,7 @@ def test_constraints(params, data_regression):
     model = LinearRegression(**params)
     model.fit(x, y)
 
-    assert model.is_fitted_ is True
+    assert model._is_fitted is True
 
     if params.get("fit_intercept") is False:
         assert getattr(model, "intercept_", 0.0) == 0.0
