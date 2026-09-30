@@ -19,8 +19,6 @@ from mlkit.utils._validation import Interval
 
 class DBSCAN(BaseClusterer):
     """Density-Based Spatial Clustering of Applications with Noise (DBSCAN) implementation.
-    
-    Adheres to sklearn API (doesn't support `algorithm`, `leaf_size`, `n_jobs`).
 
     Args:
         eps: The maximum distance between two samples for one to be considered as in the neighborhood of the other. Smaller values generally lead to more clusters.
@@ -29,6 +27,12 @@ class DBSCAN(BaseClusterer):
         metric_params: Additional keyword arguments for the metric function.
         p: The power of the Minkowski metric to be used to calculate distance between points. If `None`, then `p=2` (equivalent to the Euclidean distance).
         verbose: Verbosity level.
+
+    Attributes:
+        core_sample_indices_: Indices of the core points of shape `(n_core_samples,)`.
+        components_: Core samples found by the algorithm of shape `(n_core_samples, n_features)`.
+        labels_: Cluster labels for each point in the dataset of shape `(n_samples,)`. Noisy samples are given the label `-1`.
+        p_: The effective power of the Minkowski metric.
     """
 
     _parameter_constraints = {
@@ -40,6 +44,11 @@ class DBSCAN(BaseClusterer):
         "verbose": [VerboseType],
     }
 
+    core_sample_indices_: Int1D
+    components_: Float2D
+    labels_: Int1D
+    p_: float
+
     def __init__(
         self,
         eps: float = 0.5,
@@ -49,13 +58,8 @@ class DBSCAN(BaseClusterer):
         p: float | None = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose)
-        # internally created
-        self.core_sample_indices_ = None
-        self.components_ = None
-        self.labels_ = None
-        self.p_ = None
-        # ui
+        super().__init__(verbose=verbose)
+
         self.eps = eps
         self.min_samples = min_samples
         self.metric = metric
@@ -63,14 +67,8 @@ class DBSCAN(BaseClusterer):
         self.p = p
         self.verbose = verbose
 
-    def fit_predict(
-        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
-    ) -> Int1D:
-        self.fit(x, y, sample_weight)
-        return self.labels_
-
     def _fit(self, x: Float2D, sample_weight: Float1D) -> None:
-        n_samples, n_features = x.shape
+        n_samples = x.shape[0]
 
         if self.p is None:
             self.p_ = 2.0
@@ -82,10 +80,13 @@ class DBSCAN(BaseClusterer):
         else:
             metric_params = self.metric_params
 
+        # run the DBSCAN algorithm
+
         distance = pairwise_distances(x, y=None, metric=self.metric, **metric_params)
 
         self.core_sample_indices_ = []
-        self.labels_ = np.full(n_samples, fill_value=-1)  # init all as noise
+        # init all points as noise
+        self.labels_ = np.full(n_samples, fill_value=-1, dtype=np.int64)
         cur_cluster = 0
 
         pbar = tqdm(
@@ -142,3 +143,9 @@ class DBSCAN(BaseClusterer):
             self.components_ = x[self.core_sample_indices_]
         else:
             self.components = np.array([])
+
+    def fit_predict(
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
+    ) -> Int1D:
+        self.fit(x, y, sample_weight)
+        return self.labels_

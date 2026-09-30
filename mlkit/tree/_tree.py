@@ -57,7 +57,7 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseRegressor.__init__(self, verbose=verbose, random_state=random_state)
+        BaseRegressor.__init__(self, random_state=random_state, verbose=verbose)
         BaseDecisionTree.__init__(
             self,
             criterion=criterion,
@@ -127,7 +127,7 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseClassifier.__init__(self, verbose=verbose, random_state=random_state)
+        BaseClassifier.__init__(self, random_state=random_state, verbose=verbose)
         BaseDecisionTree.__init__(
             self,
             criterion=criterion,

@@ -66,7 +66,7 @@ class BaggingRegressor(BaseRegressor):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        super().__init__(verbose, random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
         # internally created
         self.estimator_ = None
         self.estimators_ = None
@@ -242,7 +242,7 @@ class BaggingClassifier(BaseClassifier):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose, random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
         # internally created
         self.classes_ = None
         self.n_classes_ = None

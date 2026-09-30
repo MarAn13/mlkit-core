@@ -38,7 +38,7 @@ class PCA(BaseProjection):
         whiten: bool = False,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose)
+        super().__init__(verbose=verbose)
         # internally created
         self.n_components_ = None
         self.n_features_in_ = None

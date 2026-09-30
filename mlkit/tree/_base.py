@@ -150,7 +150,7 @@ class BaseDecisionTree:
 
         self._compute_feature_importance(n_features)
 
-        self.is_fitted_ = True
+        self._is_fitted = True
 
     def _compute_feature_importance(self, n_features: int) -> None:
         importances = np.zeros(n_features, dtype=np.float64)

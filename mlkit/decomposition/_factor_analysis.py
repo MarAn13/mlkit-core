@@ -66,7 +66,7 @@ class FactorAnalysis(BaseProjection):
         verbose: VerboseType = VerboseLevel.SILENT,
         verbose_interval: int = 10,
     ):
-        super().__init__(verbose, random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
         # internally created
         self.components_ = None
         self.loglike_ = None

@@ -35,7 +35,7 @@ class _EstimatorProtocol(Protocol):
 
     _rng: np.random.Generator
     _verbose: VerboseLevel
-    is_fitted_: bool
+    _is_fitted: bool
 
     def _validate_data(
         self,
@@ -53,18 +53,27 @@ class _EstimatorProtocol(Protocol):
 
 
 class BaseModel(ABC):
-    """Base abstraction for all estimator classes."""
+    """Base abstraction for all estimator classes.
+
+    Args:
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
+
+    Attributes:
+        _is_fitted: Flag that indicates the estimator's training state.
+        n_features_in_: The number of features the estimator is originally fitted with. Used in the input data validation.
+    """
 
     n_features_in_: int
 
     def __init__(
         self,
-        verbose: VerboseType,
         random_state: RandomStateType,
+        verbose: VerboseType,
     ) -> None:
-        self._verbose = VerboseLevel(verbose)
         self._rng = np.random.default_rng(random_state)
-        self.is_fitted_ = False
+        self._verbose = VerboseLevel(verbose)
+        self._is_fitted = False
 
     def _validate_data(
         self,
@@ -76,10 +85,10 @@ class BaseModel(ABC):
         """Validate input data.
 
         Args:
-            x: Features of shape (n_samples, n_features).
-            y: Target of shape (n_samples,).
-            sample_weight: Weights of shape (n_samples,).
-            reset: Whether to reset n_features or validate them.
+            x: Features of shape `(n_samples, n_features)`.
+            y: Target of shape `(n_samples,)`.
+            sample_weight: Weights of shape `(n_samples,)`.
+            reset: Whether to reset `n_features_in_` or validate them.
         """
         if y is not None:
             x_arr, y_arr = _check_x_y(x, y)
@@ -122,7 +131,7 @@ class BaseModel(ABC):
 
     def _check_is_fitted(self) -> None:
         """Check whether the model is fitted."""
-        if not self.is_fitted_:
+        if not self._is_fitted:
             msg = "Operation was not successfull. The model is not fitted yet"
             raise RuntimeError(msg)
 
@@ -162,19 +171,29 @@ class BaseModel(ABC):
 
 
 class BaseClassifier(BaseModel):
-    """Base abstraction for classifiers."""
+    """Base abstraction for classifiers.
+
+    Args:
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
+
+    Attributes:
+        _estimator_type: Indicates the estimator's type.
+        classes_: The original classes seen during `fit` of shape `(n_classes,)`.
+        n_classes: The number of classes seen during `fit`.
+    """
 
     _estimator_type = "classifier"
 
     classes_: Int1D
-    n_classes: int
+    n_classes_: int
 
     def __init__(
         self,
-        verbose: VerboseType,
         random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose=verbose, random_state=random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
 
     @_validate_params
     def fit(
@@ -187,7 +206,7 @@ class BaseClassifier(BaseModel):
         self.classes_, self.n_classes_, y_enc = encode_target(y_arr)
 
         self._fit(x_arr, y_enc, sw_arr)
-        self.is_fitted_ = True
+        self._is_fitted = True
 
         return self
 
@@ -233,24 +252,30 @@ class BaseClassifier(BaseModel):
         return self._score(x_arr, y_arr, sw_arr)
 
     def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float:
-        """
-        Compute accuracy.
-        """
+        """Compute the accuracy metric."""
         y_pred = self._predict(x)
         return accuracy(y, y_pred, sample_weight)
 
 
 class BaseRegressor(BaseModel):
-    """Base abstraction for regressors."""
+    """Base abstraction for regressors.
+
+    Args:
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
+
+    Attributes:
+        _estimator_type: Indicates the estimator's type.
+    """
 
     _estimator_type = "regressor"
 
     def __init__(
         self,
-        verbose: VerboseType,
         random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose=verbose, random_state=random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
 
     @_validate_params
     def fit(
@@ -261,7 +286,7 @@ class BaseRegressor(BaseModel):
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
         self._fit(x_arr, y_arr, sw_arr)
-        self.is_fitted_ = True
+        self._is_fitted = True
 
         return self
 
@@ -291,24 +316,30 @@ class BaseRegressor(BaseModel):
         return self._score(x_arr, y_arr, sw_arr)
 
     def _score(self, x: Float2D, y: Float1D, sample_weight: Float1D | None) -> float:
-        """
-        Compute the coefficient of determination (R2).
-        """
+        """Compute the coefficient of determination (R2)."""
         y_pred = self._predict(x)
         return coefficient_of_determination(y, y_pred, sample_weight)
 
 
 class BaseClusterer(BaseModel):
-    """Base abstraction for clusterers."""
+    """Base abstraction for clusterers.
+
+    Args:
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
+
+    Attributes:
+        _estimator_type: Indicates the estimator's type.
+    """
 
     _estimator_type = "clusterer"
 
     def __init__(
         self,
-        verbose: VerboseType,
         random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose=verbose, random_state=random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
 
     @_validate_params
     def fit(
@@ -322,7 +353,7 @@ class BaseClusterer(BaseModel):
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
         self._fit(x_arr, sw_arr)
-        self.is_fitted_ = True
+        self._is_fitted = True
 
         return self
 
@@ -336,24 +367,30 @@ class BaseClusterer(BaseModel):
 
 
 class BaseProjection(BaseModel):
-    """
-    Base abstraction for dimensionality reduction models.
+    """Base abstraction for dimensionality reduction models.
+
+    Args:
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
+
+    Attributes:
+        _estimator_type: Indicates the estimator's type.
     """
 
     _estimator_type = "projection"
 
     def __init__(
         self,
-        verbose: VerboseType,
         random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose=verbose, random_state=random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
 
     @_validate_params
     def fit(self, x: ArrayLike, y: None = None) -> Self:
         x_arr, _, _ = self._validate_data(x, y, reset=True)
         self._fit(x_arr)
-        self.is_fitted_ = True
+        self._is_fitted = True
         return self
 
     @abstractmethod

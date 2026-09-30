@@ -114,7 +114,7 @@ class DummyClassifier(BaseClassifier):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose, random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
 
         self.strategy = strategy
         self.constant = constant

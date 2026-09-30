@@ -439,7 +439,7 @@ class SVCBinary(BaseClassifier):
         probability: bool = False,
         verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
-        super().__init__(verbose)
+        super().__init__(verbose=verbose)
         # internally created
         self.model_ = None  # use model or Calibrated class
         # ui
@@ -900,7 +900,7 @@ class SVC(BaseClassifier):
         probability: bool = False,
         verbose: VerboseType = VerboseLevel.INFO,
     ) -> None:
-        super().__init__(verbose)
+        super().__init__(verbose=verbose)
         # internally created
         self.model_ = None  # use model or Calibrated class
         self.classes_ = None

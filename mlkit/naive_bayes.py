@@ -45,7 +45,7 @@ class MultinomialNB(BaseClassifier):
         class_prior: Float1D | None = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose)
+        super().__init__(verbose=verbose)
 
         self.alpha = alpha
         self.force_alpha = force_alpha

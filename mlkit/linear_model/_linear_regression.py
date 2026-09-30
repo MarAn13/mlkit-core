@@ -38,6 +38,12 @@ class LinearRegression(BaseRegressor):
         fit_intercept: Whether to optimize the intercept or keep it zero.
         random_state: Used to shuffle the data when `solver="gradient"`.
         verbose: Verbosity level.
+
+    Attributes:
+        intercept_: The coefficient that controls the intercept with the y-axis.
+        theta_: The coefficients that control the scaling in each feature dimension. Has shape `(n_features,)`.
+        batch_size_: The batch size used in the mini-batch gradient descent solver.
+        loss_: The loss class used in the gradient descent solver. Provides loss and gradient computations.
     """
 
     _parameter_constraints = {

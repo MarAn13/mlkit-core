@@ -8,6 +8,8 @@ This guide outlines the architectural design, coding standards, and documentatio
 
 All custom estimators must integrate seamlessly into pipelines. Meaning inheriting from either the `BaseClassifier`, `BaseRegressor`, `BaseClusterer`, `BaseProjection`. Extension mixins are provided in the `mlkit/base.py` submodule.
 
+- Estimator state flag: By default, the `_is_fitted` flag is used to track the estimator's training state. If the `fit` method is redefined manually in a subclass, `self._is_fitted` must be set to `True` at the very end of the `fit()` method.
+
 ### Attribute naming convention
 
 - Public parameters: Stored exactly as passed in `__init__` (e.g. `self.alpha`).
@@ -30,6 +32,10 @@ All custom estimators must integrate seamlessly into pipelines. Meaning inheriti
 Every public class, method, and standalone function must be documented thoroughly so it can be parsed by automated documentation builders. 
 
 We use the **Google documentation style** and adhere to the DRY (Don't Repeat Yourself) principle to never duplicate explicit Python types in the docstring text if they are already present in the code's type hints. Instead, focus on semantic behavior and tensor shapes.
+
+- Backticks: Wrap shapes, variables, values, method mentions with the backticks (e.g. \`fit\`).
+- Period (`.`) usage: Place a period at the end of each sentence, except for single-line bulleted items.
+- Math: Wrap short math expressions with backticks and long ones with Latex blocks `$$`.
 
 ### Code & Documentation blueprint
 
@@ -59,8 +65,8 @@ class CustomLinearModel(BaseRegressor):
         verbose: Verbosity level.
 
     Attributes:
-        intercept_: The coefficient that controls the intercept with the y-axis.
-        theta_: The coefficients that control the scaling in each feature dimension.
+        intercept_: The coefficient that controls the intercept with the y-axis. Is a scalar.
+        theta_: The coefficients that control the scaling in each feature dimension. Has shape (n_features,).
     """
 
     _parameter_constraints = {

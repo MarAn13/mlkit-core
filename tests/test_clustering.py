@@ -24,8 +24,8 @@ def test_model_init(context):
     model = context["model"]
 
     assert model is not None, f"Expected a model object, got {model}"
-    assert getattr(model, "is_fitted_", False), (
-        "After fit 'is_fitted_' attribute must be True"
+    assert getattr(model, "_is_fitted", False), (
+        "After fit '_is_fitted' attribute must be True"
     )
 
 
