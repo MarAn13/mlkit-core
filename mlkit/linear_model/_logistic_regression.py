@@ -51,6 +51,14 @@ class LogisticRegression(BaseClassifier):
         warm_start: When set to `True`, reuse the solution of the previous call to `fit` as initialization, otherwise, just erase the previous solution.
         random_state: Used to shuffle the data when `solver="gradient"`.
         verbose: Verbosity level.
+
+    Attributes:
+        intercept_: The coefficients that control the intercept with the y-axis for each class. Has shape `(n_classes,)` in multiclass and `(1,)` in binary case.
+        theta_: The coefficients that control the scaling in each feature dimension for each class. Has shape `(n_classes, n_features)` in multiclass and `(1, n_features)` in binary case.
+        batch_size_: The batch size used in the mini-batch gradient descent solver.
+        loss_: The loss class used in the gradient descent and the Newton's method solvers. Provides loss, gradient and hessian computations. BCE in binary and CCE in multiclass case.
+        n_components_: Dynamic variable to control the number of effective classes. Equal to `n_classes` in multiclass and `1` in binary case.
+        eta_: The effective learning rate used in the gradient descent solver. Updated via adaptive learning rate decay.
     """
 
     _parameter_constraints = {
@@ -109,7 +117,7 @@ class LogisticRegression(BaseClassifier):
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
-        is_warm_start = self.is_fitted_ and self.warm_start
+        is_warm_start = self._is_fitted and self.warm_start
         if not is_warm_start:
             return super().fit(x, y, sample_weight)
 
@@ -172,7 +180,7 @@ class LogisticRegression(BaseClassifier):
             n_samples, n_features = x.shape
 
             # init the coefficients
-            if not self.is_fitted_ or not self.warm_start:
+            if not self._is_fitted or not self.warm_start:
                 self.intercept_ = np.zeros(self.n_components_, dtype=np.float64)
                 self.theta_ = np.zeros(
                     (self.n_components_, n_features), dtype=np.float64
@@ -331,7 +339,7 @@ class LogisticRegression(BaseClassifier):
             n_samples, n_features = x.shape
 
             # init the coefficients
-            if not self.is_fitted_ or not self.warm_start:
+            if not self._is_fitted or not self.warm_start:
                 self.intercept_ = np.zeros(self.n_components_, dtype=np.float64)
                 self.theta_ = np.zeros(
                     (self.n_components_, n_features), dtype=np.float64
@@ -485,7 +493,7 @@ class LogisticRegression(BaseClassifier):
         The confidence score for a sample is proportional to the signed distance of that sample to the hyperplane.
 
         Returns:
-            Scores of shape (n_samples,) in binary case and (n_samples, n_classes) in multiclass.
+            Scores of shape `(n_samples,)` in binary case and `(n_samples, n_classes)` in multiclass.
         """
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x)

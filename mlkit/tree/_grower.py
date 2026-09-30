@@ -608,7 +608,7 @@ class HistTreeGrower:
         # internal
         self.max_features_ = None
         self._rng = np.random.default_rng(random_state)
-        self.is_fitted_ = False
+        self._is_fitted = False
         # ui
         self.max_depth = max_depth
         self.min_samples_leaf = min_samples_leaf
@@ -637,7 +637,7 @@ class HistTreeGrower:
 
             self._fit(x_binned, grad, hessian, sample_weight)
 
-            self.is_fitted_ = True
+            self._is_fitted = True
 
             return self
 

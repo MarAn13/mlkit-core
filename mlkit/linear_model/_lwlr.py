@@ -24,6 +24,10 @@ class LWLR(BaseRegressor):
         tau: Bandwidth used to compute the weights.
         alpha: L2 regularization strength. Use `alpha=0.0` for no regularization.
         verbose: Verbosity level.
+
+    Attributes:
+        x_: Features of shape `(n_samples, n_features)`.
+        y_: Targets of shape `(n_samples,)`.
     """
 
     _parameter_constraints = {
@@ -52,7 +56,7 @@ class LWLR(BaseRegressor):
         x_arr, y_arr, _ = self._validate_data(x, y, reset=True)
 
         self._fit(x_arr, y_arr)
-        self.is_fitted_ = True
+        self._is_fitted = True
 
         return self
 

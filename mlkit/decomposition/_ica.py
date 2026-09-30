@@ -51,7 +51,7 @@ class ICA(BaseProjection):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose, random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
         # internally created
         self.n_features_in_ = None
         self.mean_ = None
@@ -203,7 +203,7 @@ class FastICA(BaseProjection):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose, random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
         # internally created
         self.n_features_in_ = None
         self.mean_ = None

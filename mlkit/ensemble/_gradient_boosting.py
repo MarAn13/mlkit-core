@@ -81,7 +81,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseRegressor.__init__(self, verbose, random_state)
+        BaseRegressor.__init__(self, random_state=random_state, verbose=verbose)
         BaseGradientBoosting.__init__(
             self,
             loss=loss,
@@ -120,7 +120,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
         self._fit(x_arr, y_arr, sw_arr)
-        self.is_fitted_ = True
+        self._is_fitted = True
 
         return self
 
@@ -248,7 +248,7 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseClassifier.__init__(self, verbose, random_state)
+        BaseClassifier.__init__(self, random_state=random_state, verbose=verbose)
         BaseGradientBoosting.__init__(
             self,
             loss=loss,
@@ -333,7 +333,7 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
         self._fit(x_arr, y_arr, sw_arr)
-        self.is_fitted_ = True
+        self._is_fitted = True
 
         return self
 

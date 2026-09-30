@@ -57,7 +57,7 @@ class CalibratedClassifier(BaseClassifier):
         verbose: VerboseType = VerboseLevel.SILENT,
         random_state: RandomStateType = None,
     ) -> None:
-        super().__init__(verbose=verbose, random_state=random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
 
         self.model = model
         self.method = method

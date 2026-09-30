@@ -75,7 +75,7 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        BaseRegressor.__init__(self, verbose=verbose, random_state=random_state)
+        BaseRegressor.__init__(self, random_state=random_state, verbose=verbose)
         BaseHistGradientBoosting.__init__(
             self,
             loss=loss,
@@ -133,7 +133,7 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
             sample_weight_val=sample_weight_val,
         )
 
-        self.is_fitted_ = True
+        self._is_fitted = True
 
         return self
 
@@ -235,7 +235,7 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
         verbose: VerboseType = VerboseLevel.SILENT,
         class_weight: dict | Literal["balanced"] | None = None,
     ):
-        BaseClassifier.__init__(self, verbose=verbose, random_state=random_state)
+        BaseClassifier.__init__(self, random_state=random_state, verbose=verbose)
         BaseHistGradientBoosting.__init__(
             self,
             loss=loss,
@@ -338,7 +338,7 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
             sample_weight_val=sample_weight_val,
         )
 
-        self.is_fitted_ = True
+        self._is_fitted = True
 
         return self
 

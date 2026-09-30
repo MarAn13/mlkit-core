@@ -34,7 +34,7 @@ class GDA(BaseClassifier):
         is_cov_shared: bool = True,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose)
+        super().__init__(verbose=verbose)
 
         self.is_cov_shared = is_cov_shared
         self.verbose = verbose

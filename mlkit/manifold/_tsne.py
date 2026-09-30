@@ -73,7 +73,7 @@ class TSNE(BaseProjection):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose=verbose, random_state=random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
         # internally created
         self.perplexity_ = None
         self.embedding_ = None
