@@ -1,10 +1,10 @@
-import copy
 from dataclasses import dataclass, field
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseProjection
+from mlkit.base import BaseProjection, TransformerMixin
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
@@ -17,7 +17,7 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class FactorAnalysis(BaseProjection):
+class FactorAnalysis(BaseProjection, TransformerMixin):
     """Factor analysis implementation via EM algorithm.
 
     Args:
@@ -26,6 +26,8 @@ class FactorAnalysis(BaseProjection):
         max_iter: The maximum number of iterations.
         n_init: The number of times the EM algorithm is run; the best iteration based on log-likelihood is picked.
         noise_variance_init: The initial guess of the noise variance for each feature; if `None`, it defaults to `np.ones(n_features)`.
+        rotation: The rotation method to use as a post-processing step.
+        power_k: The exponent power for Promax rotation. Determines how much factor correlation is allowed. Used only when `rotation="promax"`.
         random_state: Controls the randomness of the estimator.
         verbose: Verbosity level.
         verbose_interval: The number of iterations done before the next logging.
@@ -36,6 +38,9 @@ class FactorAnalysis(BaseProjection):
         noise_variance_: The estimated noise variance for each feature of shape `(n_features,)`.
         n_iter_: Number of iterations run.
         mean_: Per-feature empirical mean, estimated from the training set. Has shape `(n_features,)`.
+        rotation_: Rotation matrix used to transform the factor space. Has shape `(n_components, n_components)`.
+            - For `"varimax"`, it's an orthogonal matrix.
+            - For `"promax"`, it's a non-orthogonal matrix that incorporates both the orthogonal baseline step (varimax) and the oblique Procrustes transformation.
     """
 
     @dataclass(slots=True, frozen=True)
@@ -68,6 +73,8 @@ class FactorAnalysis(BaseProjection):
         "max_iter": [Interval(int, 1, None, "left")],
         "n_init": [Interval(int, 1, None, "left")],
         "noise_variance_init": [Float1D, None],
+        "rotation": ["varimax", "promax", None],
+        "power_k": [Interval(float, 1.0, None, "left")],
         "random_state": [RandomStateType],
         "verbose": [VerboseType],
         "verbose_interval": [Interval(int, 1, None, "left")],
@@ -78,6 +85,7 @@ class FactorAnalysis(BaseProjection):
     noise_variance_: Float1D
     n_iter_: int
     mean_: Float1D
+    rotation_: Float2D
 
     def __init__(
         self,
@@ -86,6 +94,8 @@ class FactorAnalysis(BaseProjection):
         max_iter: int = 1000,
         n_init: int = 1,
         noise_variance_init: Float1D | None = None,
+        rotation: Literal["varimax", "promax"] | None = None,
+        power_k: float = 4.0,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
         verbose_interval: int = 10,
@@ -97,9 +107,11 @@ class FactorAnalysis(BaseProjection):
         self.max_iter = max_iter
         self.n_init = n_init
         self.noise_variance_init = noise_variance_init
+        self.rotation = rotation
+        self.power_k = power_k
+        self.random_state = random_state
         self.verbose_interval = verbose_interval
         self.verbose = verbose
-        self.random_state = random_state
 
     def _fit(self, x: Float2D) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
@@ -192,6 +204,18 @@ class FactorAnalysis(BaseProjection):
             self.loglike_ = best_iter.loglike_
             self.n_iter_ = best_iter.n_iter
 
+            match self.rotation:
+                case "varimax":
+                    _, R_var = self._apply_rotation_varimax(self.components_.T)
+                    self.rotation_ = R_var
+                case "promax":
+                    _, R_pro = self._apply_rotation_promax(
+                        self.components_.T, self.power_k
+                    )
+                    self.rotation_ = R_pro
+                case _:
+                    self.rotation_ = np.eye(self.n_components)
+
     def _init_fn(self, x: Float2D) -> tuple[Float1D, Float1D, Float2D]:
         """Computes initial estimates for means, psi and Lambda.
 
@@ -277,6 +301,90 @@ class FactorAnalysis(BaseProjection):
         matrix = matrix + np.eye(*matrix.shape) * EPS.LINALG_REG
         return matrix
 
+    def _apply_rotation_varimax(self, Lambda: Float2D):
+        """Perform varimax (orthogonal) rotation on a factor loading matrix.
+
+        Varimax rotation (also called Kaiser-Varimax rotation) maximizes the sum of the variance of the squared loadings.
+        This usually results in high factor loadings for a smaller number of variables and low factor loadings for the rest.
+
+        Source: https://github.com/yanagikad/python-factor-analyzer.
+
+        Args:
+            Lambda: Initial unrotated factor loading matrix of shape `(n_features, n_components)`.
+
+        Returns:
+            The orthogonally rotated factor loading matrix of shape `(n_features, n_components)`.
+            The orthogonal rotation matrix of shape `(n_components, n_components)`.
+        """
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
+            # init R as an otrhonormal matrix
+            A = self._rng.uniform(size=(self.n_components, self.n_components))
+            R, _ = np.linalg.qr(A)
+
+            Lambda_rot = np.empty_like(Lambda)
+            converged = False
+
+            # run varimax optimization
+            for i in range(self.max_iter):
+                R_old = R.copy()
+
+                Lambda_rot[:] = Lambda @ R
+
+                scale_factor = 1.0
+                A = (
+                    Lambda_rot** 3
+                    - scale_factor
+                    / self.n_features_in_
+                    * Lambda_rot
+                    * np.diag(Lambda_rot.T @ Lambda_rot)
+                )
+
+                U, _, Vt = np.linalg.svd(Lambda.T @ A)
+                R = U @ Vt
+
+                norm_diff = np.linalg.norm(R - R_old)
+                scope_logger.debug(f"Iteration: {i} | Norm difference: {norm_diff}")
+                if norm_diff < self.tol:
+                    converged = True
+                    break
+
+            if not converged:
+                scope_logger.warning(
+                    "Varimax rotation did not converge. You might want to increase 'max_iter' or/and 'tol'"
+                )
+
+            Lambda_var = Lambda @ R
+
+            return Lambda_var, R
+
+    def _apply_rotation_promax(self, Lambda: Float2D, k: float):
+        """Perform oblique promax rotation on a factor loading matrix.
+
+        Promax is an oblique rotation method that allows factors to correlate.
+        It uses the orthogonal varimax solution as a baseline, creates an idealized "simple structure" target by raising the loadings to the power of `k`, and then solves an oblique Procrustes problem to fit the factors to this target.
+
+        Source: https://www.statsmodels.org/stable/_modules/statsmodels/multivariate/factor_rotation/_analytic_rotation.html#promax.
+
+        Args:
+            Lambda: Initial unrotated factor loading matrix of shape `(n_features, n_components)`.
+            k: Promax exponent power. Controls the stiffness of factor relaxation. Higher values lead to a simpler structure but potentially higher correlations between factors.
+
+        Returns:
+            The obliquely rotated factor loading matrix of shape `(n_features, n_components)`.
+            The combined non-orthogonal transformation matrix of shape `(n_components, n_components)`.
+        """
+        V_var, R_var = self._apply_rotation_varimax(Lambda)
+        H = np.abs(V_var) ** k * np.sign(V_var)
+        # solve procrustes problem
+        S = np.linalg.inv(V_var.T @ V_var) @ V_var.T @ H
+        # normalize
+        d = np.sqrt(np.diag(np.linalg.inv(S.T @ S)))
+        D = np.diag(d)
+        T_oblique = S @ D
+        R_total = R_var @ T_oblique
+
+        return V_var @ T_oblique, R_total
+
     def get_covariance(self) -> Float2D:
         """Estimate data covariance using the model.
 
@@ -288,6 +396,32 @@ class FactorAnalysis(BaseProjection):
         cov = self.components_.T @ self.components_ + np.diag(self.noise_variance_)
         return cov
 
+    def get_precision(self) -> Float2D:
+        r"""Compute data precision matrix using the model.
+
+        Precisions are computed using the Woodbury formula:
+        $$(A + UCV)^{-1} = A^{-1} U (C^{-1} + V A^{-1} U)^{-1} V A^{-1}$$
+        where $A$ is $\Psi$, $U$ is $\Lambda$, $C$ is $I$ and $V$ is $\Lambda^\intercal$
+
+        Returns:
+            Precision of shape `(n_features, n_features)`.
+        """
+        self._check_is_fitted()
+
+        psi_inv = 1.0 / self.noise_variance_
+        return (
+            psi_inv
+            - psi_inv[:, np.newaxis]
+            * self.components_.T
+            @ np.linalg.inv(self.components_ * psi_inv @ self.components_.T)
+            @ self.components_
+            * psi_inv
+        )
+
+    def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
+        self.fit(x, y)
+        return self.transform(x)
+
     def _transform(self, x: Float2D) -> Float2D:
         """Apply dimensionality reduction to `x` using the model.
 
@@ -297,11 +431,18 @@ class FactorAnalysis(BaseProjection):
         cov = self.get_covariance()
         # numerical stability
         cov = self._get_reg_matrix(cov)
+
         _util = self.components_ @ np.linalg.inv(cov)
         # posterior means of z given x
-        means_zx = _util @ (x - self.mean_).T
+        means_zx_unrotated = (_util @ (x - self.mean_).T).T
 
-        return means_zx.T
+        match self.rotation:
+            case "varimax":
+                return means_zx_unrotated @ self.rotation_
+            case "promax":
+                return means_zx_unrotated @ np.linalg.inv(self.rotation_.T)
+            case _:
+                return means_zx_unrotated
 
     def score_samples(self, x: ArrayLike) -> Float1D:
         """Compute the log-likelihood of each sample.
