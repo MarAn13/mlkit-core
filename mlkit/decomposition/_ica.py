@@ -17,7 +17,7 @@ class ICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
     """ICA (gradient ascent via sigmoid function) implementation according to Andrew Ng 2018 CS229.
 
     Args:
-        n_components: The number of components to keep; if `None`, `n_components` is set to the number of features.
+        n_components: The number of components to keep; if `None`, `n_components` is set to the `min(n_samples, n_features)`.
         max_iter: The maximum number of iterations during fit.
         tol: A positive scalar giving the tolerance at which the unmixing matrix is considered to have converged.
         alpha: Learning rate.
@@ -74,7 +74,7 @@ class ICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
             n_samples, n_features = x.shape
 
             if self.n_components is None:
-                self.n_components_ = n_features
+                self.n_components_ = min(n_samples, n_features)
             else:
                 self.n_components_ = self.n_components
 
@@ -145,11 +145,6 @@ class ICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
         Returns:
             Estimated sources obtained by transforming the data with the estimated unmixing matrix; shape `(n_samples, n_components)`.
         """
-        if x.shape[1] != self.n_features_in_:
-            raise ValueError(
-                f"Expected feature 2D array of shape (n_samples, {self.n_features_in_}), got {x.shape}"
-            )
-
         x = self._process_data(x)
         x_new = x @ self.components_.T
 

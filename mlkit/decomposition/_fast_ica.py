@@ -22,7 +22,7 @@ class FastICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
     Paper source: https://www.cs.helsinki.fi/u/ahyvarin/papers/NN00new.pdf.
 
     Args:
-        n_components: The number of components to keep; if `None`, `n_components` is set to the number of features.
+        n_components: The number of components to keep; if `None`, `n_components` is set to the `min(n_samples, n_features)`.
         algorithm: Specify which algorithm to use for FastICA.
             - `"parallel"`: Independent components are estimated simultaneously at each iteration. This prevents any single component from accumulating errors from others (as in sequential case) making it robust to component ordering. Use for blind source separation (e.g. splitting mixed audio tracks).
             - `"deflation"`: Components are estimated one by one (sequentially). Each new component is orthogonalized against all previously extracted ones. Ensures the maximum non-Gaussianity for the first few components, but causes later components to accumulate residual numerical noise. Use for extracting few top signals or specific artifacts (e.g. EEG).
@@ -118,7 +118,7 @@ class FastICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
         n_samples, n_features = x.shape
 
         if self.n_components is None:
-            self.n_components_ = n_features
+            self.n_components_ = min(n_samples, n_features)
         else:
             self.n_components_ = self.n_components
 
@@ -390,11 +390,6 @@ class FastICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
         Returns:
             Estimated sources obtained by transforming the data with the estimated unmixing matrix, of shape `(n_samples, n_components)`.
         """
-        if x.shape[1] != self.n_features_in_:
-            raise ValueError(
-                f"Expected feature 2D array of shape (n_samples, {self.n_features_in_}), got {x.shape}"
-            )
-
         if self.whiten:
             x -= self.mean_
 
