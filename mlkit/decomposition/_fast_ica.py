@@ -2,6 +2,7 @@ from collections.abc import Callable
 from typing import Literal
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection, InverseTransformerMixin, TransformerMixin
 from mlkit.utils._logging import scope_logger_level
@@ -149,9 +150,10 @@ class FastICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
                 size=(self.n_components_, self.n_components_)
             )
 
+        self.mean_ = x.mean(axis=0)
+
         self.whitening_ = np.eye(self.n_components_, n_features)
         if self.whiten:
-            self.mean_ = x.mean(axis=0)
             x_centered = x - self.mean_
             EVec, EVal = self._get_eigen(x_centered, method=self.whiten_solver)
             EVec_q, EVal_q = EVec[: self.n_components_], EVal[: self.n_components_]
@@ -415,3 +417,7 @@ class FastICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
             x_original += self.mean_
 
         return x_original
+
+    def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
+        self.fit(x)
+        return self.transform(x)

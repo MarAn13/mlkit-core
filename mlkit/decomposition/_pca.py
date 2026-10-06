@@ -231,3 +231,7 @@ class PCA(BaseProjection, TransformerMixin, InverseTransformerMixin):
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x)
         return float(np.mean(self.score_samples(x_arr)))
+
+    def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
+        self.fit(x)
+        return self.transform(x)
