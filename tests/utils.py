@@ -28,8 +28,18 @@ def build_valid_param_grid(
             # process known values (custom callables and classes are not supported)
             if isinstance(constraint, Interval):
                 if constraint.type_ is int:
-                    l_bound = constraint.left if constraint.left is not None else -100
-                    r_bound = constraint.right if constraint.right is not None else 100
+                    l_bound = (
+                        constraint.left
+                        if constraint.left is not None
+                        else (
+                            -100 if constraint.right is None else constraint.right - 10
+                        )
+                    )
+                    r_bound = (
+                        constraint.right
+                        if constraint.right is not None
+                        else (100 if constraint.left is None else constraint.left + 10)
+                    )
                     if constraint.closed not in ("left", "both"):
                         l_bound += 1
                     if constraint.closed not in ("right", "both"):
@@ -38,8 +48,18 @@ def build_valid_param_grid(
                     l_bound, r_bound = int(l_bound), int(r_bound)
 
                 elif constraint.type_ is float:
-                    l_bound = constraint.left if constraint.left is not None else -1.0
-                    r_bound = constraint.right if constraint.right is not None else 1.0
+                    l_bound = (
+                        constraint.left
+                        if constraint.left is not None
+                        else (
+                            -1.0 if constraint.right is None else constraint.right - 0.5
+                        )
+                    )
+                    r_bound = (
+                        constraint.right
+                        if constraint.right is not None
+                        else (1.0 if constraint.left is None else constraint.left + 0.5)
+                    )
                     if constraint.closed not in ("left", "both"):
                         l_bound += 1e-4
                     if constraint.closed not in ("right", "both"):

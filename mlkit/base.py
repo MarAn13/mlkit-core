@@ -81,6 +81,7 @@ class BaseModel(ABC):
         y: ArrayLike | None = None,
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
+        skip_feature_check: bool = False,
     ) -> tuple[Float2D, Int1D | Float1D | None, Float1D | None]:
         """Validate input data.
 
@@ -89,6 +90,7 @@ class BaseModel(ABC):
             y: Target of shape `(n_samples,)`.
             sample_weight: Weights of shape `(n_samples,)`.
             reset: Whether to reset `n_features_in_` or validate them.
+            skip_feature_check: Whether to skip the n_features check when `reset=False`.
         """
         if y is not None:
             x_arr, y_arr = _check_x_y(x, y)
@@ -121,7 +123,7 @@ class BaseModel(ABC):
 
         if reset:
             self.n_features_in_ = n_features
-        else:
+        elif not skip_feature_check:
             if n_features != self.n_features_in_:
                 raise ValueError(
                     f"Expected {self.n_features_in_} features, got {n_features}"
@@ -405,7 +407,7 @@ class _TransformerMixinProtocol(_EstimatorProtocol, Protocol):
     def _transform(self, x: Float2D) -> Float2D: ...
 
 
-class _InverseTransformerMixinProtocol(_TransformerMixinProtocol, Protocol):
+class _InverseTransformerMixinProtocol(_EstimatorProtocol, Protocol):
     def inverse_transform(self, x: ArrayLike) -> Float2D: ...
     def _inverse_transform(self, x: Float2D) -> Float2D: ...
 
@@ -422,14 +424,14 @@ class TransformerMixin(ABC):
     def _transform(self, x: Float2D) -> Float2D: ...
 
 
-class InverseTransformerMixin(TransformerMixin):
+class InverseTransformerMixin(ABC):
     """Mixin for estimators that can invert a transformation."""
 
     def inverse_transform(
         self: _InverseTransformerMixinProtocol, x: ArrayLike
     ) -> Float2D:
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, skip_feature_check=True)
         return self._inverse_transform(x_arr)
 
     @abstractmethod

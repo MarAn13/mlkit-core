@@ -98,6 +98,11 @@ class KMeans(BaseClusterer):
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             n_samples, n_features = x.shape
 
+            if self.n_clusters > n_samples:
+                raise ValueError(
+                    f"n_clusters={self.n_clusters} cannot be greater than the number of samples (n_samples={n_samples})"
+                )
+
             # center data (numerical stability) with weighting
             x_mean = np.average(x, axis=0, weights=sample_weight)
             x_centered = x - x_mean
