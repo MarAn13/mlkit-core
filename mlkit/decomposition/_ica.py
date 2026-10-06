@@ -1,4 +1,5 @@
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection, InverseTransformerMixin, TransformerMixin
 from mlkit.utils._logging import scope_logger_level
@@ -168,3 +169,7 @@ class ICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
         x_original = self._process_data(x_original, backward=True)
 
         return x_original
+
+    def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
+        self.fit(x)
+        return self.transform(x)
