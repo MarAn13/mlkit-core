@@ -2,12 +2,12 @@ import pytest
 
 
 @pytest.fixture(params=["linear", "nonlinear"])
-def context(request, clustering_cls, data_clustering):
+def context(request, projection_cls, data_projection):
     """Dynamically fit model and get metadata for the task."""
     dataset_type = request.param
-    x, y = data_clustering[dataset_type]
+    x, y = data_projection[dataset_type]
 
-    model = clustering_cls()
+    model = projection_cls()
     model.fit(x)
 
     return {

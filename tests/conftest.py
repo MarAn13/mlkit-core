@@ -188,7 +188,9 @@ def data_clustering():
 # ==========================
 
 
-@pytest.fixture(params=_MODELS["CLUSTER"], ids=lambda cls: cls.__name__)
+@pytest.fixture(
+    params=_MODELS["DIMENSIONALITY_REDUCTION"], ids=lambda cls: cls.__name__
+)
 def projection_cls(request):
     return request.param
 
