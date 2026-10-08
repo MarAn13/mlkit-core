@@ -6,7 +6,6 @@ from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseProjection
-from mlkit.decomposition import PCA
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import EPS
@@ -18,6 +17,8 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 from mlkit.utils._validation import Interval
+
+from ._ops import _init_pca, _init_random
 
 
 class TSNE(BaseProjection):
@@ -106,7 +107,7 @@ class TSNE(BaseProjection):
 
     def _fit(self, x: Float2D) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples = x.shape[0]
+            n_samples, n_features = x.shape
 
             if self.n_components >= n_samples:
                 raise ValueError(
@@ -139,23 +140,22 @@ class TSNE(BaseProjection):
 
             p_ij = _optimize_sigma(distance, self.perplexity_)
 
-            eps = 1e-4
-            match self.init:
+            init_method = self.init
+            if self.init == "pca" and self.n_components > min(n_samples, n_features):
+                scope_logger.warning(
+                    "PCA initialization can't be applied when n_components > min(n_samples, n_features). Falling back to init='random'..."
+                )
+                init_method = "random"
+
+            match init_method:
                 case "random":
-                    # shrink the point cloud
-                    y = (
-                        self._rng.standard_t(df=10, size=(n_samples, self.n_components))
-                        * eps
+                    y = _init_random(
+                        n_samples=n_samples,
+                        n_components=self.n_components,
+                        rng=self._rng,
                     )
                 case "pca":
-                    pca = PCA(
-                        self.n_components,
-                        whiten=True,
-                        verbose=VerboseLevel.SILENT,
-                    )
-                    y = pca.fit_transform(x)
-                    # add jitter to guard against identical points
-                    y += self._rng.normal(loc=0.0, scale=eps, size=y.shape)
+                    y = _init_pca(x=x, n_components=self.n_components, rng=self._rng)
                 case _ if isinstance(self.init, np.ndarray):
                     if self.init.shape != (
                         n_samples,

@@ -1,19 +1,15 @@
 from typing import Literal
 
 import numpy as np
-import scipy
 from numba import njit, prange
 from numpy.typing import ArrayLike
 from scipy.optimize import curve_fit
-from scipy.sparse import coo_matrix
-from scipy.sparse.linalg import eigsh
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseProjection
-from mlkit.decomposition import PCA
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import EPS, safe_divide
 from mlkit.utils._typing import (
     Float2D,
     MetricType,
@@ -22,6 +18,8 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 from mlkit.utils._validation import Interval
+
+from ._ops import _init_pca, _init_random, _init_spectral
 
 
 class UMAP(BaseProjection):
@@ -108,7 +106,7 @@ class UMAP(BaseProjection):
 
     def _fit(self, x: Float2D) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples = x.shape[0]
+            n_samples, n_features = x.shape
 
             if self.n_components >= n_samples:
                 raise ValueError(
@@ -127,35 +125,46 @@ class UMAP(BaseProjection):
 
             p_ij = _optimize_sigma(distance, self.n_neighbors)
 
-            scope_logger.debug("Initializing low-dimensional feature-space")
-            eps = 1e-4
-            match self.init:
+            scope_logger.debug("Initializing low-dimensional feature-space...")
+
+            init_method = self.init
+            if self.init == "pca" and self.n_components > min(n_samples, n_features):
+                scope_logger.warning(
+                    "PCA initialization can't be applied when n_components > min(n_samples, n_features). Falling back to init='spectral'..."
+                )
+                init_method = "spectral"
+
+            match init_method:
                 case "random":
-                    y = (
-                        self._rng.standard_t(df=10, size=(n_samples, self.n_components))
-                        * eps
+                    y = _init_random(
+                        n_samples=n_samples,
+                        n_components=self.n_components,
+                        rng=self._rng,
                     )
                 case "pca":
-                    pca = PCA(
-                        self.n_components,
-                        whiten=True,
-                        verbose=VerboseLevel.SILENT,
-                    )
-                    y = pca.fit_transform(x)
-                    # add jitter to guard against identical points
-                    y += self._rng.normal(loc=0.0, scale=eps, size=y.shape)
+                    y = _init_pca(x=x, n_components=self.n_components, rng=self._rng)
                 case "spectral":
-                    y = self._init_spectral(p_ij, self.n_components)
+                    y = _init_spectral(
+                        p_ij=p_ij, n_components=self.n_components, rng=self._rng
+                    )
 
                     if y is None:
-                        pca = PCA(
-                            self.n_components,
-                            whiten=True,
-                            verbose=VerboseLevel.SILENT,
-                        )
-                        y = pca.fit_transform(x)
-                        # add jitter to guard against identical points
-                        y += self._rng.normal(loc=0.0, scale=eps, size=y.shape)
+                        if self.n_components <= min(n_samples, n_features):
+                            scope_logger.warning(
+                                "Spectral initialization failed. Falling back to init='pca'..."
+                            )
+                            y = _init_pca(
+                                x=x, n_components=self.n_components, rng=self._rng
+                            )
+                        else:
+                            scope_logger.warning(
+                                "Spectral initialization failed. Falling back to init='random'..."
+                            )
+                            y = _init_random(
+                                n_samples=n_samples,
+                                n_components=self.n_components,
+                                rng=self._rng,
+                            )
                 case _ if isinstance(self.init, np.ndarray):
                     if self.init.shape != (
                         n_samples,
@@ -169,7 +178,7 @@ class UMAP(BaseProjection):
 
             y = y.astype(np.float32)
 
-            scope_logger.debug("Fitting parameters to the curve")
+            scope_logger.debug("Fitting parameters to the curve...")
             a, b = self._fit_parameters()
 
             # exponential decay
@@ -253,11 +262,15 @@ class UMAP(BaseProjection):
 
         nonzero1 = p > EPS.REG
         log_ratio1 = np.zeros_like(p)
-        log_ratio1[nonzero1] = np.log(p[nonzero1] / q_safe[nonzero1])
+        log_ratio1[nonzero1] = np.log(
+            safe_divide(p[nonzero1], q_safe[nonzero1], fill_val=1.0)
+        )
 
         nonzero2 = (1.0 - p) > EPS.REG
         log_ratio2 = np.zeros_like(p)
-        log_ratio2[nonzero2] = np.log((1.0 - p[nonzero2]) / (1.0 - q_safe[nonzero2]))
+        log_ratio2[nonzero2] = np.log(
+            safe_divide(1.0 - p[nonzero2], 1.0 - q_safe[nonzero2], fill_val=1.0)
+        )
 
         return float(np.sum(p * log_ratio1 + (1.0 - p) * log_ratio2))
 
@@ -281,54 +294,6 @@ class UMAP(BaseProjection):
         a, b = float(popt[0]), float(popt[1])
 
         return a, b
-
-    def _init_spectral(self, p_ij: Float2D, n_components: int) -> Float2D | None:
-        """Spectral initialization for better local structure preservation.
-
-        Optimized via sparse solver for large datasets.
-
-        References:
-            - MetricGate. (n.d.). Laplacian Eigenmaps.
-              https://metricgate.com/docs/laplacian-eigenmaps/
-        """
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples = p_ij.shape[0]
-
-            w_ij = p_ij.copy()
-            w_ij[w_ij < EPS.LINALG_REG] = 0.0
-            W_sparse = coo_matrix(w_ij).tocsr()
-
-            I_sparse = scipy.sparse.eye(n_samples, format="csr")
-            d = np.sum(w_ij, axis=1)
-            d_safe = np.maximum(d, EPS.REG)
-            d_inv_sqrt = 1.0 / np.sqrt(d_safe)
-            D_inv_sparse = scipy.sparse.diags(d_inv_sqrt)
-            L_sparse = I_sparse - (D_inv_sparse @ W_sparse @ D_inv_sparse)
-
-            k_eigen = n_components + 1
-            eig_val, eig_vec = eigsh(L_sparse, k=k_eigen, which="SM")
-
-            idx = np.argsort(eig_val)
-            eig_val = eig_val[idx]
-            eig_vec = eig_vec[:, idx]
-
-            nonzero = eig_val > EPS.LINALG_REG
-
-            if nonzero.sum() < n_components:
-                scope_logger.warning(
-                    "Spectral initialization failed. Falling back to PCA..."
-                )
-                return None
-
-            y = eig_vec[:, nonzero][:, :n_components]
-
-            # expansion to prevent small gradients
-            expansion = 10.0
-            max_val = np.max(np.abs(y))
-            if max_val > EPS.REG:
-                y = (y / max_val) * expansion
-
-            return y
 
 
 @njit(parallel=True, fastmath=True)
@@ -446,7 +411,7 @@ def _compute_gradient_step(y, p_ij, a, b, n_negative_samples, _rng):
                 dist_sq += diff**2
             dist_val = np.sqrt(dist_sq)
 
-            dist_safe = dist_val + EPS.REG
+            dist_safe = dist_val + 1e-12
             q_val = 1.0 / (1.0 + a * (dist_safe ** (2.0 * b)))
 
             # attractive force
@@ -470,7 +435,7 @@ def _compute_gradient_step(y, p_ij, a, b, n_negative_samples, _rng):
                 dist_neg_sq += diff**2
             dist_neg_val = np.sqrt(dist_neg_sq)
 
-            dist_safe = dist_neg_val + EPS.REG
+            dist_safe = dist_neg_val + 1e-12
             q_neg_val = 1.0 / (1.0 + a * (dist_safe ** (2.0 * b)))
 
             # repulsive force
