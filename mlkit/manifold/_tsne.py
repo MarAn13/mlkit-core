@@ -108,6 +108,11 @@ class TSNE(BaseProjection):
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             n_samples = x.shape[0]
 
+            if self.n_components >= n_samples:
+                raise ValueError(
+                    f"n_components={self.n_components} must be less than n_samples={n_samples}"
+                )
+
             if self.perplexity > n_samples:
                 scope_logger.warning(
                     "Perplexity is set higher than 'n_samples'. Setting the perplexity equal to 'n_samples'..."
