@@ -24,6 +24,8 @@ class TSNE(BaseProjection):
     """t-Distributed Stochastic Neighbor Embedding (t-SNE) implementation.
 
     A non-linear dimensionality reduction technique developed for embedding high-dimensional data for visualization in a low-dimensional space (typically 2D or 3D).
+    Calculates probability distributions to capture similarities between data points in the original space and optimizes the lower-dimensional layout to match those probabilities.
+    Heavily prioritizes preserving local clusters and close neighbor relationships.
 
     Args:
         n_components: Dimension of the embedded space.
@@ -47,8 +49,8 @@ class TSNE(BaseProjection):
         n_iter_: Number of iterations run.
 
     References:
-        - van der Maaten, L., & Hinton, G. (2008). Visualizing data using t-SNE. Journal of Machine Learning Research, 9(86), 2579-2605.
-          https://jmlr.org/papers/v9/vandermaaten08a.html
+        - van der Maaten, L., & Hinton, G. (2008). Visualizing data using t-SNE. Journal of Machine Learning Research, 9(86), 2579--2605.
+          http://jmlr.org/papers/v9/vandermaaten08a.html
     """
 
     _parameter_constraints = {
