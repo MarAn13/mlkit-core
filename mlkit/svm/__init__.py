@@ -1,3 +1,4 @@
-from ._svm import SVC, SVR, SVCBinary
+from ._svc import SVC
+from ._svr import SVR
 
-__all__ = ["SVC", "SVR", "SVCBinary"]
+__all__ = ["SVC", "SVR"]
