@@ -381,6 +381,9 @@ class SVR(BaseRegressor, BaseSVM):
             # step is too small
             return bad_condition
 
+        # recalculate alpha_i_new according to the clipped j-th value
+        alpha_i_new = alpha_i + alpha_j - alpha_j_new
+
         b1 = (
             intercept
             - E_i

@@ -403,20 +403,6 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
                 - y_j * (alpha_j_new - alpha_j) * K_jj
             )
 
-        if b1 is None and b2 is None:
-            b1 = (
-                intercept
-                - E_i
-                - y_i * (alpha_i_new - alpha_i) * K_ii
-                - y_j * (alpha_j_new - alpha_j) * K_ij
-            )
-            b2 = (
-                intercept
-                - E_j
-                - y_i * (alpha_i_new - alpha_i) * K_ij
-                - y_j * (alpha_j_new - alpha_j) * K_jj
-            )
-
         # compute intercept based on bounds
         if b1 is not None and b2 is not None:
             intercept_new = (b1 + b2) / 2.0
@@ -424,6 +410,8 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
             intercept_new = b1
         elif b2 is not None:
             intercept_new = b2
+        else:
+            intercept_new = intercept
 
         return True, alpha_i_new, alpha_j_new, intercept_new
 
@@ -623,11 +611,12 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
     def _predict(self, x: Float2D) -> Int1D:
         n_samples = x.shape[0]
         votes = np.zeros((n_samples, self.n_classes_), dtype=np.int64)
+        indices = np.arange(n_samples)
 
         for model, (c1, c2) in zip(self.models_, self.class_pairs_):
             preds = model._predict(x)
             preds_mapped = np.where(preds == 0, c1, c2)
-            votes[preds_mapped] += 1
+            votes[indices, preds_mapped] += 1
 
         class_idx = votes.argmax(axis=1)
         return self.classes_[class_idx]
