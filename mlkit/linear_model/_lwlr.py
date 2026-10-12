@@ -31,9 +31,9 @@ class LWLR(BaseRegressor):
     """
 
     _parameter_constraints: ClassVar[dict] = {
-        "tau": (Interval(float, 0.0, None, "neither")),
-        "alpha": (Interval(float, 0.0, None, "left")),
-        "verbose": (VerboseType),
+        "tau": (Interval(float, 0.0, None, "neither"),),
+        "alpha": (Interval(float, 0.0, None, "left"),),
+        "verbose": (VerboseType,),
     }
 
     x_: Float2D

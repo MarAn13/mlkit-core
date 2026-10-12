@@ -64,16 +64,16 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
     _parameter_constraints: ClassVar[dict] = {
         "penalty": ("l1", "l2", None),
         "solver": ("newton", "gradient"),
-        "C": (Interval(float, 0.0, None, "neither")),
-        "eta": (Interval(float, 0.0, None, "neither")),
-        "tol": (Interval(float, 0.0, None, "left")),
+        "C": (Interval(float, 0.0, None, "neither"),),
+        "eta": (Interval(float, 0.0, None, "neither"),),
+        "tol": (Interval(float, 0.0, None, "left"),),
         "batch_size": (Interval(int, 0, None, "neither"), "auto"),
-        "max_iter": (Interval(int, 1, None, "left")),
-        "fit_intercept": (bool),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "fit_intercept": (bool,),
         "class_weight": (dict, "balanced", None),
-        "warm_start": (bool),
-        "random_state": (RandomStateType),
-        "verbose": (VerboseType),
+        "warm_start": (bool,),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
     }
 
     intercept_: Float1D

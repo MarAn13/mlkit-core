@@ -69,12 +69,12 @@ class FastICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
             ],
         ),
         "fun_args": (dict, None),
-        "max_iter": (Interval(int, 1, None, "left")),
-        "tol": (Interval(float, 0.0, None, "left")),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "tol": (Interval(float, 0.0, None, "left"),),
         "w_init": (Float2D, None),
         "whiten_solver": ("eigh", "svd"),
-        "random_state": (RandomStateType),
-        "verbose": (VerboseType),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
     }
 
     n_components_: int

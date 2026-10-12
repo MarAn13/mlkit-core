@@ -56,17 +56,17 @@ class TSNE(BaseProjection):
 
     _parameter_constraints: ClassVar[dict] = {
         "n_components": (Interval(int, 1, None, "left"), None),
-        "perplexity": (Interval(float, 0.0, None, "neither")),
-        "early_exaggeration": (Interval(float, 0.0, None, "neither")),
+        "perplexity": (Interval(float, 0.0, None, "neither"),),
+        "early_exaggeration": (Interval(float, 0.0, None, "neither"),),
         "learning_rate": (Interval(float, 0.0, None, "neither"), "auto"),
-        "max_iter": (Interval(int, 1, None, "left")),
-        "n_iter_without_progress": (Interval(int, 1, None, "left")),
-        "min_grad_norm": (Interval(float, 0.0, None, "left")),
-        "metric": (MetricType),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "n_iter_without_progress": (Interval(int, 1, None, "left"),),
+        "min_grad_norm": (Interval(float, 0.0, None, "left"),),
+        "metric": (MetricType,),
         "metric_params": (dict, None),
         "init": ("random", "pca", Float2D),
-        "random_state": (RandomStateType),
-        "verbose": (VerboseType),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
     }
 
     perplexity_: float

@@ -56,17 +56,17 @@ class UMAP(BaseProjection):
 
     _parameter_constraints: ClassVar[dict] = {
         "n_components": (Interval(int, 1, None, "left"), None),
-        "n_neighbors": (Interval(int, 1, None, "left")),
-        "min_dist": (Interval(float, 0.0, None, "left")),
-        "init_lr": (Interval(float, 0.0, None, "neither")),
-        "max_iter": (Interval(int, 1, None, "left")),
-        "n_iter_without_progress": (Interval(int, 1, None, "left")),
-        "min_grad_norm": (Interval(float, 0.0, None, "left")),
-        "metric": (MetricType),
+        "n_neighbors": (Interval(int, 1, None, "left"),),
+        "min_dist": (Interval(float, 0.0, None, "left"),),
+        "init_lr": (Interval(float, 0.0, None, "neither"),),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "n_iter_without_progress": (Interval(int, 1, None, "left"),),
+        "min_grad_norm": (Interval(float, 0.0, None, "left"),),
+        "metric": (MetricType,),
         "metric_params": (dict, None),
         "init": ("random", "pca", "spectral", Float2D),
-        "random_state": (RandomStateType),
-        "verbose": (VerboseType),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
     }
 
     embedding_: Float2D

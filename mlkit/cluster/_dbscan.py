@@ -37,12 +37,12 @@ class DBSCAN(BaseClusterer):
     """
 
     _parameter_constraints: ClassVar[dict] = {
-        "eps": (Interval(float, 0.0, None, "left")),
-        "min_samples": (Interval(int, 1, None, "left")),
-        "metric": (MetricType),
+        "eps": (Interval(float, 0.0, None, "left"),),
+        "min_samples": (Interval(int, 1, None, "left"),),
+        "metric": (MetricType,),
         "metric_params": (dict, None),
         "p": (Interval(float, 0.0, None, "neither"), None),
-        "verbose": (VerboseType),
+        "verbose": (VerboseType,),
     }
 
     core_sample_indices_: Int1D

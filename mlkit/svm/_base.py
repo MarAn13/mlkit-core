@@ -44,14 +44,14 @@ class BaseSVM(_EstimatorProtocol):
             "sigmoid",
             Callable[[Float2D, Float2D], Float2D],
         ),
-        "C": (Interval(float, 0.0, None, "neither")),
-        "max_iter": (Interval(int, 1, None, "left")),
-        "tol": (Interval(float, 0.0, None, "neither")),
-        "degree": (Interval(int, 0, None, "left")),
-        "coef0": (float),
+        "C": (Interval(float, 0.0, None, "neither"),),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "tol": (Interval(float, 0.0, None, "neither"),),
+        "degree": (Interval(int, 0, None, "left"),),
+        "coef0": (float,),
         "gamma": ("scale", "auto", Interval(float, 0.0, None, "left")),
-        "random_state": (RandomStateType),
-        "verbose": (VerboseType),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
     }
 
     kernel_: Callable[[Float2D, Float2D], Float2D]

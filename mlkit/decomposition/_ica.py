@@ -38,12 +38,12 @@ class ICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
 
     _parameter_constraints: ClassVar[dict] = {
         "n_components": (Interval(int, 1, None, "left"), None),
-        "max_iter": (Interval(int, 1, None, "left")),
-        "tol": (Interval(float, 0.0, None, "left")),
-        "alpha": (Interval(float, 0.0, None, "neither")),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "tol": (Interval(float, 0.0, None, "left"),),
+        "alpha": (Interval(float, 0.0, None, "neither"),),
         "w_init": (Float2D, None),
-        "random_state": (RandomStateType),
-        "verbose": (VerboseType),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
     }
 
     n_components_: int

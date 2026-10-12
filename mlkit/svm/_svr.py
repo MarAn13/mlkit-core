@@ -53,7 +53,7 @@ class SVR(BaseRegressor, BaseSVM):
 
     _parameter_constraints: ClassVar[dict] = {
         **BaseSVM._parameter_constraints,
-        "epsilon": (Interval(float, 0.0, None, "left")),
+        "epsilon": (Interval(float, 0.0, None, "left"),),
     }
 
     dual_coef_: Float1D

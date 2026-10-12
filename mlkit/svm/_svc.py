@@ -470,6 +470,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
 
     _parameter_constraints: ClassVar[dict] = {
         **_SVCBinary._parameter_constraints,
+        "class_weight": (dict[int, float], "balanced", None),
     }
 
     models_: list[_SVCBinary]

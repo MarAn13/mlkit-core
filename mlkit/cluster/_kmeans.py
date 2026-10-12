@@ -59,13 +59,13 @@ class KMeans(BaseClusterer):
             return cls(inertia=np.inf, clusters=empty_2d, labels=empty_1d_int, n_iter=0)
 
     _parameter_constraints: ClassVar[dict] = {
-        "n_clusters": (Interval(int, 1, None, "left")),
+        "n_clusters": (Interval(int, 1, None, "left"),),
         "init": ("k-means++", "random", Callable, Float2D),
-        "n_init": ("auto", Interval(int, 1, None, "left")),
-        "max_iter": (Interval(int, 1, None, "left")),
-        "tol": (Interval(float, 0.0, None, "neither")),
-        "random_state": (RandomStateType),
-        "verbose": (VerboseType),
+        "n_init": ("auto", Interval(int, 1, None, "left"),),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "tol": (Interval(float, 0.0, None, "neither"),),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
     }
 
     cluster_centers_: Float2D

@@ -38,9 +38,9 @@ class PCA(BaseProjection, TransformerMixin, InverseTransformerMixin):
 
     _parameter_constraints: ClassVar[dict] = {
         "n_components": (Interval(int, 1, None, "left"), None),
-        "use_std": (bool),
-        "whiten": (bool),
-        "verbose": (VerboseType),
+        "use_std": (bool,),
+        "whiten": (bool,),
+        "verbose": (VerboseType,),
     }
 
     n_components_: int
