@@ -47,7 +47,6 @@ _MODELS = {
         mk_dummy.DummyClassifier,
         mk_lm.LogisticRegression,
         mk_gda.GDA,
-        mk_svm.SVCBinary,
         mk_svm.SVC,
         mk_tree.DecisionTreeClassifier,
         mk_ensemble.BaggingClassifier,
