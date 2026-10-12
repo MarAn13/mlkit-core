@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 import numpy as np
 from numpy.typing import ArrayLike
 
@@ -34,11 +36,11 @@ class PCA(BaseProjection, TransformerMixin, InverseTransformerMixin):
         singular_values_: The singular values corresponding to each of the selected components. The singular values are equal to the 2-norms of the `n_components` variables in the lower-dimensional space. Has shape `(n_components,)`.
     """
 
-    _parameter_constraints = {
-        "n_components": [Interval(int, 1, None, "left"), None],
-        "use_std": [bool],
-        "whiten": [bool],
-        "verbose": [VerboseType],
+    _parameter_constraints: ClassVar[dict] = {
+        "n_components": (Interval(int, 1, None, "left"), None),
+        "use_std": (bool,),
+        "whiten": (bool,),
+        "verbose": (VerboseType,),
     }
 
     n_components_: int

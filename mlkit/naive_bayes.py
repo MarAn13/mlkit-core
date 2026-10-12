@@ -1,7 +1,7 @@
 import numpy as np
 from numpy.typing import ArrayLike
 
-from .base import BaseClassifier
+from .base import BaseClassifier, ProbabilityMixin
 from .utils._ops import EPS
 from .utils._typing import (
     Float1D,
@@ -13,7 +13,7 @@ from .utils._typing import (
 from .utils._validation import Interval
 
 
-class MultinomialNB(BaseClassifier):
+class MultinomialNB(BaseClassifier, ProbabilityMixin):
     """MultinomialNB implementation adhering to sklearn's interface.
 
     Args:

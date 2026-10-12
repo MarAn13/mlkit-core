@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import ClassVar, Literal
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -16,7 +16,7 @@ from mlkit.utils._typing import (
 )
 from mlkit.utils._validation import Interval
 
-from ._ops import _init_batch_size
+from ._ops import init_batch_size
 
 
 class LinearRegression(BaseRegressor):
@@ -46,17 +46,17 @@ class LinearRegression(BaseRegressor):
         loss_: The loss class used in the gradient descent solver. Provides loss and gradient computations.
     """
 
-    _parameter_constraints = {
-        "penalty": ["l1", "l2", None],
-        "solver": ["normal_eq", "gradient"],
-        "C": [Interval(float, 0.0, None, "neither")],
-        "eta": [Interval(float, 0.0, None, "neither")],
-        "tol": [Interval(float, 0.0, None, "left")],
-        "batch_size": [Interval(int, 0, None, "neither"), "auto"],
-        "max_iter": [Interval(int, 1, None, "left")],
-        "fit_intercept": [bool],
-        "random_state": [RandomStateType],
-        "verbose": [VerboseType],
+    _parameter_constraints: ClassVar[dict] = {
+        "penalty": ("l1", "l2", None),
+        "solver": ("normal_eq", "gradient"),
+        "C": (Interval(float, 0.0, None, "neither"),),
+        "eta": (Interval(float, 0.0, None, "neither"),),
+        "tol": (Interval(float, 0.0, None, "left"),),
+        "batch_size": (Interval(int, 0, None, "neither"), "auto"),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "fit_intercept": (bool,),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
     }
 
     intercept_: float
@@ -102,7 +102,7 @@ class LinearRegression(BaseRegressor):
                     self.batch_size_ = self.batch_size
                 case "auto":
                     n_samples = x.shape[0]
-                    self.batch_size_ = _init_batch_size(n_samples)
+                    self.batch_size_ = init_batch_size(n_samples)
 
             self.loss_ = HalfSquaredError()
 

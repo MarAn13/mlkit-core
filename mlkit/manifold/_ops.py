@@ -9,9 +9,7 @@ from mlkit.utils._ops import EPS
 from mlkit.utils._typing import Float2D, VerboseLevel
 
 
-def _init_random(
-    n_samples: int, n_components: int, rng: np.random.Generator
-) -> Float2D:
+def init_random(n_samples: int, n_components: int, rng: np.random.Generator) -> Float2D:
     """Initialize low-dimensional coordinates using a scaled Student's t-distribution.
 
     Generates a tightly bounded initial point cloud by sampling from a Student's t-distribution and heavily scaling the coordinates.
@@ -31,7 +29,7 @@ def _init_random(
     return y
 
 
-def _init_pca(x: Float2D, n_components: int, rng: np.random.Generator):
+def init_pca(x: Float2D, n_components: int, rng: np.random.Generator):
     """Initialize low-dimensional coordinates using PCA.
 
     Produces the initial point cloud via a linear dimensionality reduction algorithm.
@@ -57,7 +55,7 @@ def _init_pca(x: Float2D, n_components: int, rng: np.random.Generator):
     return y
 
 
-def _init_spectral(
+def init_spectral(
     p_ij: Float2D, n_components: int, rng: np.random.Generator
 ) -> Float2D | None:
     """Initialize low-dimensional coordinates using spectral initialization for better local structure preservation.

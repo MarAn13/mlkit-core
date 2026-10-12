@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -67,17 +67,17 @@ class FactorAnalysis(BaseProjection, TransformerMixin):
                 n_iter=0,
             )
 
-    _parameter_constraints = {
-        "n_components": [Interval(int, 1, None, "left"), None],
-        "tol": [Interval(float, 0.0, None, "left")],
-        "max_iter": [Interval(int, 1, None, "left")],
-        "n_init": [Interval(int, 1, None, "left")],
-        "noise_variance_init": [Float1D, None],
-        "rotation": ["varimax", "promax", None],
-        "power_k": [Interval(float, 1.0, None, "left")],
-        "random_state": [RandomStateType],
-        "verbose": [VerboseType],
-        "verbose_interval": [Interval(int, 1, None, "left")],
+    _parameter_constraints: ClassVar[dict] = {
+        "n_components": (Interval(int, 1, None, "left"), None),
+        "tol": (Interval(float, 0.0, None, "left"),),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "n_init": (Interval(int, 1, None, "left"),),
+        "noise_variance_init": (Float1D, None),
+        "rotation": ("varimax", "promax", None),
+        "power_k": (Interval(float, 1.0, None, "left"),),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
+        "verbose_interval": (Interval(int, 1, None, "left"),),
     }
 
     components_: Float2D

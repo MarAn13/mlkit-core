@@ -4,7 +4,7 @@ from typing import Literal
 import numpy as np
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseClassifier, BaseRegressor
+from mlkit.base import BaseClassifier, BaseRegressor, ProbabilityMixin
 from mlkit.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import weighted_median
@@ -176,7 +176,7 @@ class AdaBoostRegressor(BaseRegressor):
         pbar.close()
 
 
-class AdaBoostClassifier(BaseClassifier):
+class AdaBoostClassifier(BaseClassifier, ProbabilityMixin):
     """Multi-class AdaBoost classifier implementation according to Ji Zhu, Hui Zou, Saharon Rosset and Trevor Hastie paper.
 
     Interface is similar to sklearn's AdaBoostClassifier implementation.

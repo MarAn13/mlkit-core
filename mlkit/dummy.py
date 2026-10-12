@@ -2,7 +2,7 @@ from typing import Literal
 
 import numpy as np
 
-from .base import BaseClassifier, BaseRegressor
+from .base import BaseClassifier, BaseRegressor, ProbabilityMixin
 from .utils._logging import scope_logger_level
 from .utils._ops import EPS, weighted_median
 from .utils._typing import (
@@ -82,7 +82,7 @@ class DummyRegressor(BaseRegressor):
         return np.full(n_samples, fill_value=self.constant_)
 
 
-class DummyClassifier(BaseClassifier):
+class DummyClassifier(BaseClassifier, ProbabilityMixin):
     """Dummy Classifier for baseline modeling.
 
     Args:

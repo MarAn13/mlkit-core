@@ -36,6 +36,10 @@ class EPSILON:
     # used in optimization stopping criteria
     CONVERGE: float = 1e-4
 
+    # safety margin for floating-point comparisons
+    FLOAT_64: float = 1e-12
+    FLOAT_32: float = 1e-7
+
 
 EPS = EPSILON()
 
@@ -304,36 +308,43 @@ def encode_target(
     return classes, len(classes), y_enc
 
 
-def _init_class_weight(
+def compute_class_weight(
     class_weight_meta: dict[int, float] | Literal["balanced"] | None,
     y: Int1D,
-    n_samples: int,
-    n_classes: int,
+    classes: Int1D,
+    return_sample_weight: bool = True,
 ) -> Float1D:
-    """Initializes the class weights associated with each sample.
+    """Compute class weights or mapped sample weights.
 
     Args:
         class_weight_meta: Weights associated with classes.
-            If `dict`: `{class_label: weight}`
-            If `None`: All classes are supposed to have weight one
-            If `"balanced"`: Uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`
-        y: The target labels of shape (n_samples,).
-        n_samples: The number of samples.
-        n_classes: The number of classes.
+            - if `dict`, `{class_label: weight}`
+            - if `None`, all classes are supposed to have weight one
+            - if `"balanced"`, uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`
+        y: Target labels of shape `(n_samples,)`.
+        classes: Unique sorted class labels.
+        return_sample_weight: If `True`, returns an array of shape `(n_samples,)` mapped to each sample. If `False`, returns an array of shape `(n_classes,)`.
 
     Returns:
-        Weights assigned to each sample based on its class of shape (n_samples,).
+        Weights of shape `(n_samples,)` or `(n_classes,)`.
     """
+    n_samples = len(y)
+    n_classes = len(classes)
 
     match class_weight_meta:
         case None:
-            weight_per_sample = np.ones(n_samples, dtype=np.float64)
+            weights = np.ones(n_classes, dtype=np.float64)
         case "balanced":
-            weight = n_samples / (n_classes * np.bincount(y))
-            weight_per_sample = weight[y]
+            bincount = np.bincount(y)
+            weights = n_samples / (n_classes * bincount[classes])
         case dict():
-            weight_per_sample = np.array(
-                [class_weight_meta.get(cls_name, 1.0) for cls_name in y]
+            weights = np.array(
+                [class_weight_meta.get(cls_name, 1.0) for cls_name in classes],
+                dtype=np.float64,
             )
 
-    return weight_per_sample
+    if not return_sample_weight:
+        return weights
+
+    class_to_weight_map = dict(zip(classes, weights))
+    return np.array([class_to_weight_map[val] for val in y], dtype=np.float64)

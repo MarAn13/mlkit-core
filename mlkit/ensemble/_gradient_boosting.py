@@ -3,7 +3,12 @@ from typing import Literal, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseClassifier, BaseRegressor
+from mlkit.base import (
+    BaseClassifier,
+    BaseRegressor,
+    DecisionFunctionMixin,
+    ProbabilityMixin,
+)
 from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._ops import EPS, weighted_median
@@ -172,7 +177,9 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         return float(gamma)
 
 
-class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
+class GradientBoostingClassifier(
+    BaseClassifier, BaseGradientBoosting, ProbabilityMixin, DecisionFunctionMixin
+):
     """Gradient Boosting Classifier implementation.
 
     UI is similar to sklern's. Doesn't support: `max_leaf_nodes`, `ccp_alpha`.
@@ -273,16 +280,6 @@ class GradientBoostingClassifier(BaseClassifier, BaseGradientBoosting):
 
         self.classes_ = None
         self.n_classes_ = None
-
-    def decision_function(self, x: ArrayLike) -> Float2D:
-        """
-        Returns:
-            Scores of each estimator; shape (n_samples, n_classes).
-        """
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x)
-
-        return self._decision_function(x)
 
     def _decision_function(self, x: Float2D) -> Float2D:
         proba = self.init_.predict_proba(x)

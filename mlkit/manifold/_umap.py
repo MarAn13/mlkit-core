@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import ClassVar, Literal
 
 import numpy as np
 from numba import njit, prange
@@ -19,7 +19,7 @@ from mlkit.utils._typing import (
 )
 from mlkit.utils._validation import Interval
 
-from ._ops import _init_pca, _init_random, _init_spectral
+from ._ops import init_pca, init_random, init_spectral
 
 
 class UMAP(BaseProjection):
@@ -54,19 +54,19 @@ class UMAP(BaseProjection):
           https://arxiv.org/abs/1802.03426
     """
 
-    _parameter_constraints = {
-        "n_components": [Interval(int, 1, None, "left"), None],
-        "n_neighbors": [Interval(int, 1, None, "left")],
-        "min_dist": [Interval(float, 0.0, None, "left")],
-        "init_lr": [Interval(float, 0.0, None, "neither")],
-        "max_iter": [Interval(int, 1, None, "left")],
-        "n_iter_without_progress": [Interval(int, 1, None, "left")],
-        "min_grad_norm": [Interval(float, 0.0, None, "left")],
-        "metric": [MetricType],
-        "metric_params": [dict, None],
-        "init": ["random", "pca", "spectral", Float2D],
-        "random_state": [RandomStateType],
-        "verbose": [VerboseType],
+    _parameter_constraints: ClassVar[dict] = {
+        "n_components": (Interval(int, 1, None, "left"), None),
+        "n_neighbors": (Interval(int, 1, None, "left"),),
+        "min_dist": (Interval(float, 0.0, None, "left"),),
+        "init_lr": (Interval(float, 0.0, None, "neither"),),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "n_iter_without_progress": (Interval(int, 1, None, "left"),),
+        "min_grad_norm": (Interval(float, 0.0, None, "left"),),
+        "metric": (MetricType,),
+        "metric_params": (dict, None),
+        "init": ("random", "pca", "spectral", Float2D),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
     }
 
     embedding_: Float2D
@@ -136,15 +136,15 @@ class UMAP(BaseProjection):
 
             match init_method:
                 case "random":
-                    y = _init_random(
+                    y = init_random(
                         n_samples=n_samples,
                         n_components=self.n_components,
                         rng=self._rng,
                     )
                 case "pca":
-                    y = _init_pca(x=x, n_components=self.n_components, rng=self._rng)
+                    y = init_pca(x=x, n_components=self.n_components, rng=self._rng)
                 case "spectral":
-                    y = _init_spectral(
+                    y = init_spectral(
                         p_ij=p_ij, n_components=self.n_components, rng=self._rng
                     )
 
@@ -153,14 +153,14 @@ class UMAP(BaseProjection):
                             scope_logger.warning(
                                 "Spectral initialization failed. Falling back to init='pca'..."
                             )
-                            y = _init_pca(
+                            y = init_pca(
                                 x=x, n_components=self.n_components, rng=self._rng
                             )
                         else:
                             scope_logger.warning(
                                 "Spectral initialization failed. Falling back to init='random'..."
                             )
-                            y = _init_random(
+                            y = init_random(
                                 n_samples=n_samples,
                                 n_components=self.n_components,
                                 rng=self._rng,

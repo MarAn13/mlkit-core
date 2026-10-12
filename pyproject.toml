@@ -7,7 +7,7 @@ name = "ml-algorithms"
 version = "0.1.0"
 description = "Custom implementation of CS229 (and more) ML algorithms with adherence to sklearn API"
 readme = "README.md"
-requires-python = "==3.13"
+requires-python = ">=3.13,<3.14"
 dependencies = []
 
 [tool.setuptools]
@@ -36,10 +36,8 @@ ignore = ["**/*.ipynb"]
 typeCheckingMode = "basic"
 reportMissingImports = true
 
-extraPaths = ["."]
-
-venvPath = "."
-venv = ".pixi/envs/default"
-
 [tool.pytest.ini_options]
 pythonpath = ["."]
+addopts = ["--import-mode=importlib", "--color=yes", "-v"]
+testpaths = ["tests"]
+python_files = ["test_*.py"]

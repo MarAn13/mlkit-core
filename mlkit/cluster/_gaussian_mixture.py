@@ -1,7 +1,7 @@
 import copy
 import time
 from dataclasses import dataclass, field
-from typing import Literal, Self
+from typing import ClassVar, Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -106,20 +106,20 @@ class GaussianMixture(BaseClusterer):
                 n_iter=0,
             )
 
-    _parameter_constraints = {
-        "n_components": [Interval(int, 1, None, "left")],
-        "covariance_type": ["full", "tied", "diag", "spherical"],
-        "tol": [Interval(float, 0.0, None, "left")],
-        "reg_covar": [Interval(float, 0.0, None, "neither")],
-        "max_iter": [Interval(int, 1, None, "left")],
-        "n_init": [Interval(int, 1, None, "left")],
-        "init_params": ["kmeans", "k-means++", "random", "random_from_data"],
-        "weights_init": [Float1D, None],
-        "means_init": [Float2D, None],
-        "precisions_init": [FloatND, None],
-        "random_state": [RandomStateType],
-        "verbose": [VerboseType],
-        "verbose_interval": [Interval(int, 1, None, "left")],
+    _parameter_constraints: ClassVar[dict] = {
+        "n_components": (Interval(int, 1, None, "left"),),
+        "covariance_type": ("full", "tied", "diag", "spherical"),
+        "tol": (Interval(float, 0.0, None, "left"),),
+        "reg_covar": (Interval(float, 0.0, None, "neither"),),
+        "max_iter": (Interval(int, 1, None, "left"),),
+        "n_init": (Interval(int, 1, None, "left"),),
+        "init_params": ("kmeans", "k-means++", "random", "random_from_data"),
+        "weights_init": (Float1D, None),
+        "means_init": (Float2D, None),
+        "precisions_init": (FloatND, None),
+        "random_state": (RandomStateType,),
+        "verbose": (VerboseType,),
+        "verbose_interval": (Interval(int, 1, None, "left"),),
     }
 
     weights_: Float1D

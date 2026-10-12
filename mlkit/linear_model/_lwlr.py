@@ -1,4 +1,4 @@
-from typing import Self
+from typing import ClassVar, Self
 
 import numpy as np
 from joblib import Parallel, delayed
@@ -30,10 +30,10 @@ class LWLR(BaseRegressor):
         y_: Targets of shape `(n_samples,)`.
     """
 
-    _parameter_constraints = {
-        "tau": [Interval(float, 0.0, None, "neither")],
-        "alpha": [Interval(float, 0.0, None, "left")],
-        "verbose": [VerboseType],
+    _parameter_constraints: ClassVar[dict] = {
+        "tau": (Interval(float, 0.0, None, "neither"),),
+        "alpha": (Interval(float, 0.0, None, "left"),),
+        "verbose": (VerboseType,),
     }
 
     x_: Float2D
