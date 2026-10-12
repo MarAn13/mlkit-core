@@ -3,7 +3,7 @@ from typing import Literal, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseClassifier, BaseRegressor
+from mlkit.base import BaseClassifier, BaseRegressor, ProbabilityMixin
 from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
     Float1D,
@@ -91,7 +91,7 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
         self._fit_base(x, y, sample_weight)
 
 
-class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree):
+class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree, ProbabilityMixin):
     """Decision Tree implementation according to CART tree growing algorithm.
 
     Interface is similar to sklearn's `DecisionTreeClassifier` implementation.

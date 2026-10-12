@@ -4,7 +4,7 @@ from typing import Literal
 import numpy as np
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseClassifier, BaseRegressor
+from mlkit.base import BaseClassifier, BaseRegressor, ProbabilityMixin
 from mlkit.metrics import accuracy, coefficient_of_determination
 from mlkit.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from mlkit.utils._typing import (
@@ -196,7 +196,7 @@ class BaggingRegressor(BaseRegressor):
         return oob_score
 
 
-class BaggingClassifier(BaseClassifier):
+class BaggingClassifier(BaseClassifier, ProbabilityMixin):
     """Bagging wrapper around classifiers.
 
     Args:

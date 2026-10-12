@@ -1,6 +1,6 @@
 import numpy as np
 
-from .base import BaseClassifier
+from .base import BaseClassifier, ProbabilityMixin
 from .utils._ops import safe_divide
 from .utils._typing import (
     Float1D,
@@ -11,7 +11,7 @@ from .utils._typing import (
 )
 
 
-class GDA(BaseClassifier):
+class GDA(BaseClassifier, ProbabilityMixin):
     """GDA implementation.
 
     Args:

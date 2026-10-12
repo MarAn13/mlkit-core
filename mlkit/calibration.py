@@ -5,7 +5,7 @@ import numpy as np
 import scipy.optimize as opt
 from sklearn.model_selection import KFold
 
-from .base import BaseClassifier
+from .base import BaseClassifier, ProbabilityMixin
 from .linear_model import LogisticRegression
 from .utils._ops import EPS, softmax
 from .utils._typing import (
@@ -19,7 +19,7 @@ from .utils._typing import (
 from .utils._validation import Interval
 
 
-class CalibratedClassifier(BaseClassifier):
+class CalibratedClassifier(BaseClassifier, ProbabilityMixin):
     """Classifier calibrator model implementation.
 
     Supports both binary (Platt) and multi-class (Temperature).

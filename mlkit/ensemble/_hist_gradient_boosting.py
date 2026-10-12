@@ -3,7 +3,12 @@ from typing import Literal, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseClassifier, BaseRegressor
+from mlkit.base import (
+    BaseClassifier,
+    BaseRegressor,
+    DecisionFunctionMixin,
+    ProbabilityMixin,
+)
 from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._typing import (
@@ -178,7 +183,9 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         return sample_weight, sample_weight_val
 
 
-class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
+class HistGradientBoostingClassifier(
+    BaseClassifier, BaseHistGradientBoosting, ProbabilityMixin, DecisionFunctionMixin
+):
     """Histogram Gradient Boosting Classifier implementation.
 
     UI is similar to sklearn's.
@@ -271,12 +278,6 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
     def staged_predict_proba(self, x: ArrayLike) -> Float1D:
         raise NotImplementedError()
 
-    def decision_function(self, x: ArrayLike) -> Float1D:
-        self._check_is_fitted()
-        x, _, _ = self._validate_data(x, reset=False)
-
-        return self._decision_function(x)
-
     def _decision_function(self, x: Float2D) -> Float1D | Float2D:
         proba = self.init_.predict_proba(x)
 
@@ -316,7 +317,8 @@ class HistGradientBoostingClassifier(BaseClassifier, BaseHistGradientBoosting):
         return proba
 
     def _predict_log_proba(self, x: Float2D) -> Float1D:
-        raise NotImplementedError()
+        proba = self._predict_proba(x)
+        return np.log(proba)
 
     @_validate_params
     def fit(
