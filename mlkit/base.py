@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Protocol, Self
+from typing import ClassVar, Literal, Protocol, Self
 
 import joblib
 import numpy as np
@@ -172,6 +172,38 @@ class BaseModel(ABC):
             setattr(self, attr, val)
 
 
+class _ClassifierProtocol(_EstimatorProtocol, Protocol):
+    """Protocol that describes BaseClassifier functionality.
+
+    Expected to be used with Mixin classes or inherited by other protocols.
+    """
+
+    _estimator_type: ClassVar[Literal["classifier"]] = "classifier"
+
+    classes_: Int1D
+    n_classes_: int
+
+    def fit(
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+    ) -> Self: ...
+
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None: ...
+
+    def fit_predict(
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+    ) -> Int1D: ...
+
+    def predict(self, x: ArrayLike) -> Int1D: ...
+
+    def _predict(self, x: Float2D) -> Int1D: ...
+
+    def score(
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+    ) -> float: ...
+
+    def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float: ...
+
+
 class BaseClassifier(BaseModel):
     """Base abstraction for classifiers.
 
@@ -185,7 +217,7 @@ class BaseClassifier(BaseModel):
         n_classes: The number of classes seen during `fit`.
     """
 
-    _estimator_type = "classifier"
+    _estimator_type: ClassVar[Literal["classifier"]] = "classifier"
 
     classes_: Int1D
     n_classes_: int
@@ -229,22 +261,6 @@ class BaseClassifier(BaseModel):
     @abstractmethod
     def _predict(self, x: Float2D) -> Int1D: ...
 
-    def predict_proba(self, x: ArrayLike) -> Float2D:
-        self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
-        return self._predict_proba(x_arr)
-
-    @abstractmethod
-    def _predict_proba(self, x: Float2D) -> Float2D: ...
-
-    def predict_log_proba(self, x: ArrayLike) -> Float2D:
-        self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
-        return self._predict_log_proba(x_arr)
-
-    @abstractmethod
-    def _predict_log_proba(self, x: Float2D) -> Float2D: ...
-
     def score(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> float:
@@ -259,6 +275,80 @@ class BaseClassifier(BaseModel):
         return accuracy(y, y_pred, sample_weight)
 
 
+class _ProbabilityMixinProtocol(_ClassifierProtocol, Protocol):
+    def predict_proba(self, x: ArrayLike) -> Float2D: ...
+    def _predict_proba(self, x: Float2D) -> Float2D: ...
+    def predict_log_proba(self, x: ArrayLike) -> Float2D: ...
+    def _predict_log_proba(self, x: Float2D) -> Float2D: ...
+
+
+class ProbabilityMixin(ABC):
+    """Mixin for classifiers that can estimate class probabilities."""
+
+    def predict_proba(self: _ProbabilityMixinProtocol, x: ArrayLike) -> Float2D:
+        """Probability estimates for each class.
+
+        Args:
+            x: Features of shape `(n_samples, n_features)`.
+
+        Returns:
+            Probabilities of shape `(n_samples, n_classes)`.
+        """
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x)
+        return self._predict_proba(x_arr)
+
+    @abstractmethod
+    def _predict_proba(self, x: Float2D) -> Float2D: ...
+
+    def predict_log_proba(self: _ProbabilityMixinProtocol, x: ArrayLike) -> Float2D:
+        """Log of probability estimates for each class.
+
+        Args:
+            x: Features of shape `(n_samples, n_features)`.
+
+        Returns:
+            Log-probabilities of shape `(n_samples, n_classes)`.
+        """
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x)
+        return self._predict_log_proba(x_arr)
+
+    @abstractmethod
+    def _predict_log_proba(self, x: Float2D) -> Float2D: ...
+
+
+class _DecisionFunctionMixinProtocol(_ClassifierProtocol, Protocol):
+    def decision_function(self, x: ArrayLike) -> Float1D | Float2D: ...
+    def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
+
+
+class DecisionFunctionMixin(ABC):
+    """Mixin for classifiers that can compute confidence scores.
+
+    The confidence score for a sample is proportional to the signed distance of that sample to the hyperplane.
+    """
+
+    def decision_function(
+        self: _DecisionFunctionMixinProtocol, x: ArrayLike
+    ) -> Float1D | Float2D:
+        """Evaluate the decision function for the samples in `x`.
+
+        Args:
+            x: Features of shape `(n_samples, n_features)`.
+
+        Returns:
+            Scores of shape `(n_samples,)` in binary case and `(n_samples, n_classes)` in multiclass.
+        """
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x)
+
+        return self._decision_function(x_arr)
+
+    @abstractmethod
+    def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
+
+
 class BaseRegressor(BaseModel):
     """Base abstraction for regressors.
 
@@ -270,7 +360,7 @@ class BaseRegressor(BaseModel):
         _estimator_type: Indicates the estimator's type.
     """
 
-    _estimator_type = "regressor"
+    _estimator_type: ClassVar[Literal["regressor"]] = "regressor"
 
     def __init__(
         self,
@@ -334,7 +424,7 @@ class BaseClusterer(BaseModel):
         _estimator_type: Indicates the estimator's type.
     """
 
-    _estimator_type = "clusterer"
+    _estimator_type: ClassVar[Literal["clusterer"]] = "clusterer"
 
     def __init__(
         self,
@@ -379,7 +469,7 @@ class BaseProjection(BaseModel):
         _estimator_type: Indicates the estimator's type.
     """
 
-    _estimator_type = "projection"
+    _estimator_type: ClassVar[Literal["projection"]] = "projection"
 
     def __init__(
         self,
