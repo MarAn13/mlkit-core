@@ -17,7 +17,8 @@ neural_network.ipynb
 .env
 
 # VSCode
-.vscode/
+.vscode/*
+!.vscode/settings.json
 
 # pixi
 .pixi/

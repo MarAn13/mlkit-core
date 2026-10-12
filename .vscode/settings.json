@@ -1,0 +1,14 @@
+{
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    "python.testing.unittestEnabled": false,
+    "python.testing.pytestEnabled": true,
+    "python.testing.pytestPath": "pixi",
+    "python.testing.pytestArgs": [
+        "run",
+        "-e",
+        "test",
+        "pytest",
+        "-n",
+        "auto"
+    ]
+}
