@@ -455,6 +455,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
             - if `"auto"`, uses `1 / n_features` as the value
             - if float, must be non-negative
         class_weight: Weights associated with classes in the form `{class_label: weight}`. Set the parameter `C` of class `i` to `class_weight[i] * C` for SVC. If not given, all classes are supposed to have weight one. The `"balanced"` mode uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`.
+        decision_function_shape: Whether to return a one-vs-rest (OvR) decision function of shape `(n_samples, n_classes)` as all other classifiers, or the original one-vs-one (OvO) decision function of shape `(n_samples, n_classes * (n_classes - 1) / 2)`.
         random_state: Controls the randomness of the estimator.
         verbose: Verbosity level.
 
@@ -492,6 +493,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
         coef0: float = 0.0,
         gamma: Literal["scale", "auto"] | float = "scale",
         class_weight: dict[int, float] | Literal["balanced"] | None = None,
+        decision_function_shape: Literal["ovo", "ovr"] = "ovr",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
@@ -505,6 +507,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
         self.coef0 = coef0
         self.gamma = gamma
         self.class_weight = class_weight
+        self.decision_function_shape = decision_function_shape
         self.random_state = random_state
         self.verbose = verbose
 
@@ -590,6 +593,12 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
                 yield (c1, c2), (x_pair, y_pair)
 
     def _decision_function(self, x: Float2D) -> Float2D:
+        if self.decision_function_shape == "ovo":
+            return self._decision_function_ovo(x)
+        else:
+            return self._decision_function_ovr(x)
+
+    def _decision_function_ovo(self, x: Float2D) -> Float2D:
         n_samples, n_models = x.shape[0], len(self.models_)
         scores = np.zeros((n_samples, n_models), dtype=np.float64)
 
@@ -597,6 +606,19 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
             scores[:, i] = model._decision_function(x)
 
         return scores
+
+    def _decision_function_ovr(self, x: Float2D) -> Float2D:
+        scores = self._decision_function_ovo(x)
+        score_votes = np.zeros((x.shape[0], self.n_classes_), dtype=np.float64)
+
+        idx = 0
+        for i in range(self.n_classes_):
+            for j in range(i + 1, self.n_classes_):
+                score_votes[:, i] += scores[:, idx]
+                score_votes[:, j] -= scores[:, idx]
+                idx += 1
+
+        return score_votes
 
     def _predict(self, x: Float2D) -> Int1D:
         n_samples = x.shape[0]
