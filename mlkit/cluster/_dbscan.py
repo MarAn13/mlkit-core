@@ -1,4 +1,5 @@
 from collections import deque
+from typing import ClassVar
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -35,13 +36,13 @@ class DBSCAN(BaseClusterer):
         p_: The effective power of the Minkowski metric.
     """
 
-    _parameter_constraints = {
-        "eps": [Interval(float, 0.0, None, "left")],
-        "min_samples": [Interval(int, 1, None, "left")],
-        "metric": [MetricType],
-        "metric_params": [dict, None],
-        "p": [Interval(float, 0.0, None, "neither"), None],
-        "verbose": [VerboseType],
+    _parameter_constraints: ClassVar[dict] = {
+        "eps": (Interval(float, 0.0, None, "left")),
+        "min_samples": (Interval(int, 1, None, "left")),
+        "metric": (MetricType),
+        "metric_params": (dict, None),
+        "p": (Interval(float, 0.0, None, "neither"), None),
+        "verbose": (VerboseType),
     }
 
     core_sample_indices_: Int1D

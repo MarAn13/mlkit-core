@@ -1,7 +1,7 @@
 import numpy as np
 
 
-def _init_batch_size(n_samples: int) -> int:
+def init_batch_size(n_samples: int) -> int:
     """Dynamically initialize the batch size.
 
     Takes 2% of `n_samples` and clips to the nearest power of 2.

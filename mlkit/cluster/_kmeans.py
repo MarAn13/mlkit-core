@@ -1,7 +1,7 @@
 import copy
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -58,14 +58,14 @@ class KMeans(BaseClusterer):
             empty_1d_int = np.empty(0, dtype=np.int64)
             return cls(inertia=np.inf, clusters=empty_2d, labels=empty_1d_int, n_iter=0)
 
-    _parameter_constraints = {
-        "n_clusters": [Interval(int, 1, None, "left")],
-        "init": ["k-means++", "random", Callable, Float2D],
-        "n_init": ["auto", Interval(int, 1, None, "left")],
-        "max_iter": [Interval(int, 1, None, "left")],
-        "tol": [Interval(float, 0.0, None, "neither")],
-        "random_state": [RandomStateType],
-        "verbose": [VerboseType],
+    _parameter_constraints: ClassVar[dict] = {
+        "n_clusters": (Interval(int, 1, None, "left")),
+        "init": ("k-means++", "random", Callable, Float2D),
+        "n_init": ("auto", Interval(int, 1, None, "left")),
+        "max_iter": (Interval(int, 1, None, "left")),
+        "tol": (Interval(float, 0.0, None, "neither")),
+        "random_state": (RandomStateType),
+        "verbose": (VerboseType),
     }
 
     cluster_centers_: Float2D

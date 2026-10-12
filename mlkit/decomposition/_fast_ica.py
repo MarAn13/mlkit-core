@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import Literal
+from typing import ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -56,25 +56,25 @@ class FastICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
         w_init_: Effective initial unmixing array of shape `(n_components, n_components)`.
     """
 
-    _parameter_constraints = {
-        "n_components": [Interval(int, 1, None, "left"), None],
-        "algorithm": ["parallel", "deflation"],
-        "whiten": ["arbitrary-variance", "unit-variance", False],
-        "fun": [
+    _parameter_constraints: ClassVar[dict] = {
+        "n_components": (Interval(int, 1, None, "left"), None),
+        "algorithm": ("parallel", "deflation"),
+        "whiten": ("arbitrary-variance", "unit-variance", False),
+        "fun": (
             "logcosh",
             "exp",
             "cube",
             Callable[
                 [Float1D | Float2D, dict], tuple[Float1D | Float2D, Float1D | Float2D]
             ],
-        ],
-        "fun_args": [dict, None],
-        "max_iter": [Interval(int, 1, None, "left")],
-        "tol": [Interval(float, 0.0, None, "left")],
-        "w_init": [Float2D, None],
-        "whiten_solver": ["eigh", "svd"],
-        "random_state": [RandomStateType],
-        "verbose": [VerboseType],
+        ),
+        "fun_args": (dict, None),
+        "max_iter": (Interval(int, 1, None, "left")),
+        "tol": (Interval(float, 0.0, None, "left")),
+        "w_init": (Float2D, None),
+        "whiten_solver": ("eigh", "svd"),
+        "random_state": (RandomStateType),
+        "verbose": (VerboseType),
     }
 
     n_components_: int

@@ -1,15 +1,15 @@
-from typing import Literal, Self
+from typing import ClassVar, Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseClassifier
+from mlkit.base import BaseClassifier, DecisionFunctionMixin, ProbabilityMixin
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._loss import BCELoss, CrossEntropyLoss
 from mlkit.utils._ops import (
     EPS,
-    _init_class_weight,
+    compute_class_weight,
     encode_target,
     expit,
     log_expit,
@@ -27,10 +27,10 @@ from mlkit.utils._typing import (
 )
 from mlkit.utils._validation import Interval, _validate_params
 
-from ._ops import _init_batch_size
+from ._ops import init_batch_size
 
 
-class LogisticRegression(BaseClassifier):
+class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
     """Logistic regression implementation.
 
     Args:
@@ -61,19 +61,19 @@ class LogisticRegression(BaseClassifier):
         eta_: The effective learning rate used in the gradient descent solver. Updated via adaptive learning rate decay.
     """
 
-    _parameter_constraints = {
-        "penalty": ["l1", "l2", None],
-        "solver": ["newton", "gradient"],
-        "C": [Interval(float, 0.0, None, "neither")],
-        "eta": [Interval(float, 0.0, None, "neither")],
-        "tol": [Interval(float, 0.0, None, "left")],
-        "batch_size": [Interval(int, 0, None, "neither"), "auto"],
-        "max_iter": [Interval(int, 1, None, "left")],
-        "fit_intercept": [bool],
-        "class_weight": [dict, "balanced", None],
-        "warm_start": [bool],
-        "random_state": [RandomStateType],
-        "verbose": [VerboseType],
+    _parameter_constraints: ClassVar[dict] = {
+        "penalty": ("l1", "l2", None),
+        "solver": ("newton", "gradient"),
+        "C": (Interval(float, 0.0, None, "neither")),
+        "eta": (Interval(float, 0.0, None, "neither")),
+        "tol": (Interval(float, 0.0, None, "left")),
+        "batch_size": (Interval(int, 0, None, "neither"), "auto"),
+        "max_iter": (Interval(int, 1, None, "left")),
+        "fit_intercept": (bool),
+        "class_weight": (dict, "balanced", None),
+        "warm_start": (bool),
+        "random_state": (RandomStateType),
+        "verbose": (VerboseType),
     }
 
     intercept_: Float1D
@@ -98,7 +98,7 @@ class LogisticRegression(BaseClassifier):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        super().__init__(verbose=verbose, random_state=random_state)
+        super().__init__(random_state=random_state, verbose=verbose)
 
         self.penalty = penalty
         self.solver = solver
@@ -134,11 +134,11 @@ class LogisticRegression(BaseClassifier):
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             n_samples = x.shape[0]
-            sample_weight *= _init_class_weight(
+            sample_weight *= compute_class_weight(
                 class_weight_meta=self.class_weight,
                 y=y,
-                n_samples=n_samples,
-                n_classes=self.n_classes_,
+                classes=self.classes_,
+                return_sample_weight=True,
             )
 
             match self.batch_size:
@@ -146,7 +146,7 @@ class LogisticRegression(BaseClassifier):
                     self.batch_size_ = self.batch_size
                 case "auto":
                     n_samples = x.shape[0]
-                    self.batch_size_ = _init_batch_size(n_samples)
+                    self.batch_size_ = init_batch_size(n_samples)
 
             if self.n_classes_ > 2:
                 self.n_components_ = self.n_classes_
@@ -486,19 +486,6 @@ class LogisticRegression(BaseClassifier):
                 )
 
             scope_logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
-
-    def decision_function(self, x: ArrayLike) -> Float1D | Float2D:
-        """Predict confidence scores for samples.
-
-        The confidence score for a sample is proportional to the signed distance of that sample to the hyperplane.
-
-        Returns:
-            Scores of shape `(n_samples,)` in binary case and `(n_samples, n_classes)` in multiclass.
-        """
-        self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
-
-        return self._decision_function(x_arr)
 
     def _decision_function(self, x: Float2D) -> Float1D | Float2D:
         z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
