@@ -19,7 +19,7 @@ from ._criterion import (
 )
 
 
-class TreeGrower(BaseTreeGrower):
+class TreeGrower(BaseTreeGrower[Float2D]):
     """Tree growing engine based on the Classification and Regression Trees (CART) algorithm.
 
     Args:

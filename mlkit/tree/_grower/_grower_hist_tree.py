@@ -14,7 +14,7 @@ from mlkit.utils._typing import (
 from ._base import BaseTreeGrower
 
 
-class HistTreeGrower(BaseTreeGrower):
+class HistTreeGrower(BaseTreeGrower[Int2D]):
     """Histogram-based tree growing engine.
 
     Generalizes well for both Gradient Boosting and CART.
