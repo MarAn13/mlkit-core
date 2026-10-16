@@ -7,7 +7,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, BaseRegressor
 from mlkit.tree import DecisionTreeRegressor
-from mlkit.tree._grower import HistTreeGrower
+from mlkit.tree._grower._grower_hist_tree import HistTreeGrower
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import Binarizer
 from mlkit.utils._typing import (
@@ -315,11 +315,11 @@ class BaseGradientBoosting:
                         mask = node_ids == node_id
                         if self._is_classification:
                             class_idx = 1 if self.n_classes_ == 2 else tree_idx
-                            weak_.tree_.value[node_id] = self.gamma_fn_(
+                            weak_.tree_.node_value_[node_id] = self.gamma_fn_(
                                 _y[mask], _y_pred[mask], _weight[mask], class_idx
                             )
                         else:
-                            weak_.tree_.value[node_id] = self.gamma_fn_(
+                            weak_.tree_.node_value_[node_id] = self.gamma_fn_(
                                 _y[mask], _y_pred[mask], _weight[mask]
                             )
 
@@ -737,11 +737,11 @@ class BaseHistGradientBoosting:
                 for tree_idx in range(self.n_trees_per_iteration_):
                     weak_ = HistTreeGrower(
                         max_depth=self.max_depth,
+                        max_features=self.max_features,
                         min_samples_leaf=self.min_samples_leaf,
                         l2_regularization=self.l2_regularization,
-                        max_features=self.max_features,
                         n_bins=n_bins,
-                        random_state=self._rng,
+                        rng=self._rng,
                         verbose=VerboseLevel.SILENT,
                     )
                     if self.n_trees_per_iteration_ == 1:
@@ -749,7 +749,7 @@ class BaseHistGradientBoosting:
                     else:
                         g, h = grad[:, tree_idx], hessian[:, tree_idx]
 
-                    weak_.fit(
+                    weak_.grow(
                         x_train_binned,
                         g,
                         h,
@@ -832,7 +832,9 @@ class BaseHistGradientBoosting:
     def _estimator_predict(self, estimator: HistTreeGrower, x_binned: Int2D) -> Float1D:
         """Weak estimator prediction interface."""
         x_node_id, _ = estimator.traverse(x_binned)
-        return estimator.value[x_node_id]
+        return np.array(
+            [estimator.node_value_[node_id] for node_id in x_node_id], dtype=np.float64
+        )
 
     def _get_init_prediction(
         self,
