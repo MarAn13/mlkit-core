@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from typing import Literal, Self
 
 import numpy as np
-import scipy
 
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import safe_divide
@@ -13,13 +12,14 @@ from mlkit.utils._typing import (
     VerboseLevel,
 )
 
+from ._base import BaseTreeGrower
 from ._criterion import (
     BaseClassificationCriterion,
     BaseCriterion,
 )
 
 
-class TreeGrower:
+class TreeGrower(BaseTreeGrower):
     """Tree growing engine based on the Classification and Regression Trees (CART) algorithm.
 
     Args:
@@ -69,18 +69,8 @@ class TreeGrower:
                 threshold=-1,
             )
 
-    _node_id_cur: int
-    max_depth_: int
-    max_features_: int
-    n_node_samples_: list[int]
-    weighted_n_node_samples_: list[float]
     node_value_: list[float | Float1D]
-    children_left_: list[int]
-    children_right_: list[int]
     impurity_: list[float]
-    feature_: list[int]
-    threshold_: list[float]
-    n_leaves_: int
 
     def __init__(
         self,
@@ -88,34 +78,26 @@ class TreeGrower:
         splitter: Literal["best", "random"],
         max_depth: int | None,
         max_features: float,
-        min_samples_split: int | float,
-        min_samples_leaf: int | float,
+        min_samples_split: int,
+        min_samples_leaf: int,
         min_weight_fraction_leaf: float,
         min_impurity_decrease: float,
         rng: np.random.Generator,
         verbose: VerboseLevel,
     ) -> None:
+        super().__init__(
+            max_depth=max_depth, max_features=max_features, rng=rng, verbose=verbose
+        )
+
         self.criterion = criterion
         self.splitter = splitter
-        self.max_depth = max_depth
-        self.max_features = max_features
         self.min_samples_split = min_samples_split
         self.min_samples_leaf = min_samples_leaf
         self.min_weight_fraction_leaf = min_weight_fraction_leaf
         self.min_impurity_decrease = min_impurity_decrease
-        self.rng = rng
-        self.verbose = verbose
 
     def grow(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> Self:
-        n_features = x.shape[1]
-
-        if self.max_depth is None:
-            self.max_depth_ = np.iinfo(np.int64).max
-        else:
-            self.max_depth_ = self.max_depth
-
-        self.max_features_ = int(n_features * self.max_features)
-
+        self._init_parameters(x)
         self._grow_cart(x, y, sample_weight)
 
         return self
@@ -342,16 +324,6 @@ class TreeGrower:
                 depth=depth + 1,
             )
 
-    def _get_node_id(self) -> int:
-        """Returns a unique node id."""
-        cur_id = self._node_id_cur
-        self._node_id_cur += 1
-        return cur_id
-
-    def _reset_node_id(self) -> None:
-        """Resets the node id counter."""
-        self._node_id_cur = 0
-
     def _evaluate_split(
         self,
         y_sorted: Float1D,
@@ -435,68 +407,3 @@ class TreeGrower:
             weight_l + weight_r,
             fill_val=0.0,
         )
-
-    def traverse(
-        self, x: Float2D, record_path: bool = False
-    ) -> tuple[Int1D, list[list[int]]]:
-        """Returns resulting `node_id` for each sample by traversing the tree.
-
-        Args:
-            x: Features of shape `(n_samples, n_features)`.
-            record_path: Whether to record the full node traversal path for each sample.
-
-        Returns:
-            Final leaf node IDs of shape `(n_samples,)`.
-            List of lists containing the node IDs visited by each sample.
-        """
-        n_samples = x.shape[0]
-        x_node_id = np.full((n_samples), -1, dtype=np.int64)
-        x_node_path = [[] for _ in range(n_samples)] if record_path else []
-
-        # node_id mask_indices
-        stack = [(0, np.arange(n_samples, dtype=np.intp))]
-        while len(stack) > 0:
-            node_id, indices = stack.pop()
-
-            if record_path:
-                for index in indices:
-                    x_node_path[index].append(node_id)
-
-            feature = self.feature_[node_id]
-            threshold = self.threshold_[node_id]
-            child_left = self.children_left_[node_id]
-            child_right = self.children_right_[node_id]
-
-            # leaf node
-            if child_left == child_right:
-                x_node_id[indices] = node_id
-                continue
-
-            mask_child_l = x[indices, feature] <= threshold
-            mask_child_r = ~mask_child_l
-
-            # reverse order because of stack
-            stack.append((child_right, indices[mask_child_r]))
-            stack.append((child_left, indices[mask_child_l]))
-
-        return x_node_id, x_node_path
-
-    def decision_path(self, x: Float2D) -> scipy.sparse.csr_matrix:
-        """Return the decision path in the tree.
-
-        Returns:
-            A sparse CSR matrix containing `1` at position `(i, j)` if sample `i` visits node `j`, and `0` otherwise. Has shape `(n_samples, n_nodes)`.
-        """
-        _, x_node_path = self.traverse(x, record_path=True)
-        n_samples, n_nodes = x.shape[0], len(self.feature_)
-
-        path_lengths = np.array([len(path) for path in x_node_path], dtype=np.intp)
-
-        csr_row = np.repeat(np.arange(n_samples, dtype=np.intp), path_lengths)
-        csr_col = np.concatenate(x_node_path, dtype=np.intp)
-        csr_data = np.ones(len(csr_row), dtype=np.int8)
-
-        csr_path = scipy.sparse.csr_matrix(
-            (csr_data, (csr_row, csr_col)), shape=(n_samples, n_nodes)
-        )
-        return csr_path

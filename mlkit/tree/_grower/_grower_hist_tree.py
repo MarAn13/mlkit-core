@@ -11,8 +11,10 @@ from mlkit.utils._typing import (
     VerboseLevel,
 )
 
+from ._base import BaseTreeGrower
 
-class HistTreeGrower:
+
+class HistTreeGrower(BaseTreeGrower):
     """Histogram-based tree growing engine.
 
     Generalizes well for both Gradient Boosting and CART.
@@ -46,35 +48,25 @@ class HistTreeGrower:
             https://proceedings.neurips.cc/paper_files/paper/2017/file/6449f44a102fde848669bdd9eb6b76fa-Paper.pdf
     """
 
-    _node_id_cur: int
-    max_depth_ = None
-    max_features_ = None
-    n_node_samples_: list[int]
-    weighted_n_node_samples_: list[float]
     node_value_: list[float]
-    children_left_: list[int]
-    children_right_: list[int]
-    feature_: list[int]
-    threshold_: list[float]
-    n_leaves_: int
 
     def __init__(
         self,
         max_depth: int | None,
+        max_features: float,
         min_samples_leaf: int,
         l2_regularization: float,
-        max_features: float,
         n_bins: int,
         rng: np.random.Generator,
         verbose: VerboseLevel,
     ) -> None:
-        self.max_depth = max_depth
+        super().__init__(
+            max_depth=max_depth, max_features=max_features, rng=rng, verbose=verbose
+        )
+
         self.min_samples_leaf = min_samples_leaf
         self.l2_regularization = l2_regularization
-        self.max_features = max_features
         self.n_bins = n_bins
-        self.rng = rng
-        self.verbose = verbose
 
     def grow(
         self,
@@ -83,15 +75,7 @@ class HistTreeGrower:
         hessian: Float1D,
         sample_weight: Float1D,
     ) -> Self:
-        n_features = x_binned.shape[1]
-
-        if self.max_depth is None:
-            self.max_depth_ = np.iinfo(np.int64).max
-        else:
-            self.max_depth_ = self.max_depth
-
-        self.max_features_ = int(self.max_features * n_features)
-
+        self._init_parameters(x_binned)
         self._grow(x_binned, grad, hessian, sample_weight)
 
         return self
