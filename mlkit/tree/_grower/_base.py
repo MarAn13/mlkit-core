@@ -24,6 +24,7 @@ class BaseTreeGrower[T: (Float2D, Int2D)]:
         feature_: Split feature of each node in the tree. A `-2` value means the node is a leaf. Has shape `(n_nodes,)`.
         threshold_: Split threshold of each node in the tree. A `-2` value means the node is a leaf. Has shape `(n_nodes,)`.
         n_leaves_: Number of leaves in the tree.
+        depth_: Maximum depth of the grown tree.
     """
 
     _node_id_cur: int
@@ -36,6 +37,7 @@ class BaseTreeGrower[T: (Float2D, Int2D)]:
     feature_: list[int]
     threshold_: list[float]
     n_leaves_: int
+    depth_: int
 
     def __init__(
         self,
@@ -49,7 +51,7 @@ class BaseTreeGrower[T: (Float2D, Int2D)]:
         self.rng = rng
         self.verbose = verbose
 
-    def _init_parameters(self, x: T):
+    def _init_parameters(self, x: T) -> None:
         """Initialize shared TreeGrower parameters."""
         n_features = x.shape[1]
 

@@ -49,6 +49,7 @@ class TreeGrower(BaseTreeGrower):
         feature_: Split feature of each node in the tree. A `-2` value means the node is a leaf. Has shape `(n_nodes,)`.
         threshold_: Split threshold of each node in the tree. A `-2` value means the node is a leaf. Has shape `(n_nodes,)`.
         n_leaves_: Number of leaves in the tree.
+        depth_: Maximum depth of the grown tree.
 
     References:
         Breiman, L., Friedman, J., Stone, C. J., & Olshen, R. A. (1984). Classification and regression trees. Taylor & Francis.
@@ -106,6 +107,7 @@ class TreeGrower(BaseTreeGrower):
         """Grow a tree using the CART algorithm."""
         # initialize parameters
         self._reset_node_id()
+        self.depth_ = 0
         self.n_node_samples_ = []
         self.weighted_n_node_samples_ = []
         self.node_value_ = []
@@ -152,6 +154,8 @@ class TreeGrower(BaseTreeGrower):
                     self.children_left_[parent_id] = node_id
                 else:
                     self.children_right_[parent_id] = node_id
+
+            self.depth_ = max(self.depth_, depth)
 
             node_y, node_sample_weight = (
                 y[indices],

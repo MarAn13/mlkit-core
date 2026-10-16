@@ -40,6 +40,7 @@ class HistTreeGrower(BaseTreeGrower):
         feature_: Split feature of each node in the tree. A `-2` value means the node is a leaf. Has shape `(n_nodes,)`.
         threshold_: Split threshold of each node in the tree. A `-2` value means the node is a leaf. Has shape `(n_nodes,)`.
         n_leaves_: Number of leaves in the tree.
+        depth_: Maximum depth of the grown tree.
 
     References:
         Chen, T., & Guestrin, C. (2016). XGBoost: A scalable tree boosting system. Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining, KDD '16, 785-794.
@@ -89,6 +90,7 @@ class HistTreeGrower(BaseTreeGrower):
     ) -> None:
         # initialize parameters
         self._reset_node_id()
+        self.depth_ = 0
         self.n_node_samples_ = []
         self.weighted_n_node_samples_ = []
         self.node_value_ = []
@@ -140,6 +142,8 @@ class HistTreeGrower(BaseTreeGrower):
                 self.children_left_[parent_id] = node_id
             else:
                 self.children_right_[parent_id] = node_id
+
+        self.depth_ = max(self.depth_, depth)
 
         node_n_samples = len(indices)
         node_n_features = x_binned.shape[1]
