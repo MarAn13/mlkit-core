@@ -111,7 +111,10 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         x_binned = self.binarizer_.transform(x)
         for i in range(self.n_iter_):
             x_node_id, _ = self.estimators_[i][0].traverse(x_binned)
-            weak_preds = self.estimators_[i][0].value[x_node_id]
+            weak_preds = np.array(
+                [self.estimators_[i][0].node_value_[node_id] for node_id in x_node_id],
+                dtype=np.float64,
+            )
             preds += self.learning_rate * weak_preds
 
         preds = self.loss_.link.inverse(preds)
@@ -291,7 +294,13 @@ class HistGradientBoostingClassifier(
         for i in range(self.n_iter_):
             for tree_idx in range(self.n_trees_per_iteration_):
                 x_node_id, _ = self.estimators_[i][tree_idx].traverse(x_binned)
-                weak_preds = self.estimators_[i][tree_idx].value[x_node_id]
+                weak_preds = np.array(
+                    [
+                        self.estimators_[i][tree_idx].node_value_[node_id]
+                        for node_id in x_node_id
+                    ],
+                    dtype=np.float64,
+                )
                 if self.n_trees_per_iteration_ == 1:
                     # binary case
                     logits += self.learning_rate * weak_preds

@@ -3,7 +3,5 @@
     "python.testing.unittestEnabled": false,
     "python.testing.pytestEnabled": true,
     "python.testing.pytestPath": ".pixi/envs/test/bin/pytest",
-    "python.testing.pytestArgs": [
-        "-n", "auto"
-    ]
+    "python.testing.pytestArgs": []
 }
