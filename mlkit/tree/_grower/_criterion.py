@@ -229,8 +229,8 @@ class PoissonCriterion(BaseRegressionCriterion):
 class GiniCriterion(BaseClassificationCriterion):
     """Gini Index criterion."""
 
-    def impurity(self, weighted_props: Float1D) -> float:
-        return 1.0 - np.sum(weighted_props**2, axis=-1)
+    def impurity(self, value: Float1D) -> float:
+        return 1.0 - np.sum(value**2, axis=-1)
 
 
 class EntropyCriterion(BaseClassificationCriterion):
@@ -241,9 +241,9 @@ class EntropyCriterion(BaseClassificationCriterion):
         - `log2(n_classes)`: Maximum node impurity (each class has equal proportion).
     """
 
-    def impurity(self, weighted_props: Float1D) -> float:
-        logs = np.log2(np.where(weighted_props > 0.0, weighted_props, 1.0))
-        res = -np.sum(weighted_props * logs, axis=-1)
+    def impurity(self, value: Float1D) -> float:
+        logs = np.log2(np.where(value > 0.0, value, 1.0))
+        res = -np.sum(value * logs, axis=-1)
 
         return res
 

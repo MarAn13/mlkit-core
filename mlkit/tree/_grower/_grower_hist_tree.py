@@ -173,7 +173,7 @@ class HistTreeGrower(BaseTreeGrower[Int2D]):
 
         features_all = np.arange(node_n_features)
         features_chosen = self.rng.choice(
-            features_all, replace=False, size=self.max_features_
+            features_all, replace=False, size=min(self.max_features_, node_n_features)
         )
 
         # compute histograms

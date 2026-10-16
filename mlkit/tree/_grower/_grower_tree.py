@@ -191,7 +191,9 @@ class TreeGrower(BaseTreeGrower[Float2D]):
 
             features_all = np.arange(node_n_features)
             features_chosen = self.rng.choice(
-                features_all, replace=False, size=self.max_features_
+                features_all,
+                replace=False,
+                size=min(self.max_features_, node_n_features),
             )
 
             cum_samples_l = np.arange(1, node_n_samples)
