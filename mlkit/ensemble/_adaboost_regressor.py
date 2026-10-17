@@ -161,6 +161,11 @@ class AdaBoostRegressor(BaseRegressor):
                 elif converged:
                     scope_logger.info("Boosting successfully converged")
 
+            if not converged and not terminated:
+                scope_logger.warning(
+                    "Boosting did not converge successfully, stopping criterion reached. Consider increasing 'n_estimators' and/or modifying 'learning_rate'"
+                )
+
     def _loss_linear(self, y: Float1D, y_pred: Float1D) -> Float1D:
         residual_abs = np.abs(y_pred - y)
         D = residual_abs.max()
