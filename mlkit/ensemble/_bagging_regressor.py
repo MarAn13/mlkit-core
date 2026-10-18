@@ -52,6 +52,7 @@ class BaggingRegressor(BaseRegressor):
         estimators_features_: The subset of drawn features for each base estimator. List of arrays with length `n_estimators`.
         oob_score_: Score of the training dataset obtained using an out-of-bag estimate. This attribute exists only when `oob_score` is `True`.
         oob_prediction_: Prediction computed with out-of-bag estimate on the training set. If `n_estimators` is small it might be possible that a data point was never left out during the bootstrap. In this case, `oob_prediction_` might contain `NaN`. This attribute exists only when `oob_score` is `True`.
+        n_jobs_: Effective number of jobs to run in parallel.
     """
 
     _parameter_constraints: ClassVar[dict] = {
@@ -81,6 +82,7 @@ class BaggingRegressor(BaseRegressor):
     estimators_features_: list[Int1D]
     oob_score_: float
     oob_prediction_: Float1D
+    n_jobs_: int
 
     def __init__(
         self,
@@ -169,9 +171,9 @@ class BaggingRegressor(BaseRegressor):
 
             match self.n_jobs:
                 case None:
-                    n_jobs = 1
+                    self.n_jobs_ = 1
                 case int():
-                    n_jobs = self.n_jobs
+                    self.n_jobs_ = self.n_jobs
 
             indices_samples = np.arange(n_samples)
             indices_features = np.arange(n_features)
@@ -188,7 +190,7 @@ class BaggingRegressor(BaseRegressor):
             child_states = self._rng.bit_generator.seed_seq.spawn(n_estimators_new)
             rngs = [np.random.default_rng(state) for state in child_states]
 
-            with Parallel(n_jobs=n_jobs) as parallel:
+            with Parallel(n_jobs=self.n_jobs_) as parallel:
                 results = parallel(
                     delayed(_parallel_fit_estimator)(
                         estimator=self.estimator_,
@@ -248,17 +250,12 @@ class BaggingRegressor(BaseRegressor):
         self.oob_prediction_ = preds
 
     def _predict(self, x: Float2D) -> Float1D:
-        n_samples = x.shape[0]
-        preds = np.zeros(n_samples, dtype=np.float64)
+        preds_all = Parallel(n_jobs=self.n_jobs_)(
+            delayed(self.estimators_[i].predict)(x[:, self.estimators_features_[i]])
+            for i in range(self.n_estimators)
+        )
 
-        for i in range(self.n_estimators):
-            base_est = self.estimators_[i]
-            est_features = self.estimators_features_[i]
-
-            preds += base_est.predict(x[:, est_features])
-
-        preds /= self.n_estimators
-        return preds
+        return np.mean(preds_all, axis=0)
 
 
 def _parallel_fit_estimator(
