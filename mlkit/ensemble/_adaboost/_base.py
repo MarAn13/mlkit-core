@@ -41,10 +41,10 @@ class BaseAdaBoost(ABC, _EstimatorProtocol):
 
     def __init__(
         self,
-        n_estimators: int = 50,
-        learning_rate: float = 1.0,
-        random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.SILENT,
+        n_estimators: int,
+        learning_rate: float,
+        random_state: RandomStateType,
+        verbose: VerboseType,
     ) -> None:
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate

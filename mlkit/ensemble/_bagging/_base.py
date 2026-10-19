@@ -84,16 +84,16 @@ class BaseBagging(ABC, _EstimatorProtocol):
 
     def __init__(
         self,
-        n_estimators: int = 10,
-        max_samples: int | float | None = None,
-        max_features: int | float = 1.0,
-        bootstrap: bool = True,
-        bootstrap_features: bool = False,
-        oob_score: bool = False,
-        warm_start: bool = False,
-        n_jobs: int | None = None,
-        random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.SILENT,
+        n_estimators: int,
+        max_samples: int | float | None,
+        max_features: int | float,
+        bootstrap: bool,
+        bootstrap_features: bool,
+        oob_score: bool,
+        warm_start: bool,
+        n_jobs: int | None,
+        random_state: RandomStateType,
+        verbose: VerboseType,
     ):
         self.n_estimators = n_estimators
         self.max_samples = max_samples
