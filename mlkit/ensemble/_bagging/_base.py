@@ -1,16 +1,16 @@
 import copy
-from typing import ClassVar, Self
+from abc import ABC, abstractmethod
+from typing import ClassVar
 
 import numpy as np
 from joblib import Parallel, delayed
-from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseRegressor
-from mlkit.metrics import coefficient_of_determination
-from mlkit.tree import DecisionTreeRegressor
+from mlkit.base import (
+    BaseClassifier,
+    _EstimatorProtocol,
+)
 from mlkit.utils._logging import scope_logger_level
-from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -19,16 +19,15 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
-class BaggingRegressor(BaseRegressor):
-    """Bagging wrapper around regressors.
+class BaseBagging(ABC, _EstimatorProtocol):
+    """Abstract class for bagging wrappers.
 
     An ensemble technique that fits independent base learners in parallel on random subsets of samples and features.
 
     Args:
-        estimator: The base estimator to fit on random subsets of the dataset. If `None`, then the base estimator is a `DecisionTreeRegressor`.
         n_estimators: The number of base estimators in the ensemble.
         max_samples: The number of samples to draw from `x` to train each base estimator.
             - if `None`, then draw `x.shape[0]` samples irrespective of `sample_weight`
@@ -51,12 +50,12 @@ class BaggingRegressor(BaseRegressor):
         estimators_samples_: The subset of drawn samples for each base estimator. List of arrays with length `n_estimators`.
         estimators_features_: The subset of drawn features for each base estimator. List of arrays with length `n_estimators`.
         oob_score_: Score of the training dataset obtained using an out-of-bag estimate. This attribute exists only when `oob_score` is `True`.
-        oob_prediction_: Prediction computed with out-of-bag estimate on the training set. If `n_estimators` is small it might be possible that a data point was never left out during the bootstrap. In this case, `oob_prediction_` might contain `NaN`. This attribute exists only when `oob_score` is `True`.
+        max_samples_: Effective number of `max_samples`.
+        max_features_: Effective number of `max_features`.
         n_jobs_: Effective number of jobs to run in parallel.
     """
 
     _parameter_constraints: ClassVar[dict] = {
-        "estimator": (BaseRegressor, None),
         "n_estimators": (Interval(int, 1, None, "left"),),
         "max_samples": (
             Interval(int, 1, None, "left"),
@@ -76,17 +75,15 @@ class BaggingRegressor(BaseRegressor):
         "verbose": (VerboseType,),
     }
 
-    estimator_: BaseRegressor
-    estimators_: list[BaseRegressor]
     estimators_samples_: list[Int1D]
     estimators_features_: list[Int1D]
-    oob_score_: float
-    oob_prediction_: Float1D
+    max_samples_: int
+    max_features_: int
     n_jobs_: int
+    oob_score_: float
 
     def __init__(
         self,
-        estimator: BaseRegressor | None = None,
         n_estimators: int = 10,
         max_samples: int | float | None = None,
         max_features: int | float = 1.0,
@@ -98,9 +95,6 @@ class BaggingRegressor(BaseRegressor):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        super().__init__(random_state=random_state, verbose=verbose)
-
-        self.estimator = estimator
         self.n_estimators = n_estimators
         self.max_samples = max_samples
         self.max_features = max_features
@@ -112,23 +106,8 @@ class BaggingRegressor(BaseRegressor):
         self.random_state = random_state
         self.verbose = verbose
 
-    @_validate_params
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self:
-        is_warm_start = self._is_fitted and self.warm_start
-        if not is_warm_start:
-            return super().fit(x, y, sample_weight)
-
-        x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=False)
-        if sw_arr is None:
-            sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
-
-        self._fit(x_arr, y_arr, sw_arr)
-
-        return self
-
-    def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
+    def _init_parameters(self, x: Float2D) -> None:
+        """Initialize shared Bagging parameters."""
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             n_samples, n_features = x.shape
 
@@ -150,24 +129,19 @@ class BaggingRegressor(BaseRegressor):
                     )
                     return
 
-            if self.estimator is None:
-                self.estimator_ = DecisionTreeRegressor(verbose=VerboseLevel.SILENT)
-            else:
-                self.estimator_ = self.estimator
-
             match self.max_samples:
                 case None:
-                    max_samples = n_samples
+                    self.max_samples_ = n_samples
                 case int():
-                    max_samples = self.max_samples
+                    self.max_samples_ = self.max_samples
                 case float():
-                    max_samples = max(1, int(n_samples * self.max_samples))
+                    self.max_samples_ = max(1, int(n_samples * self.max_samples))
 
             match self.max_features:
                 case int():
-                    max_features = self.max_features
+                    self.max_features_ = self.max_features
                 case float():
-                    max_features = max(1, int(n_features * self.max_features))
+                    self.max_features_ = max(1, int(n_features * self.max_features))
 
             match self.n_jobs:
                 case None:
@@ -175,93 +149,67 @@ class BaggingRegressor(BaseRegressor):
                 case int():
                     self.n_jobs_ = self.n_jobs
 
-            indices_samples = np.arange(n_samples)
-            indices_features = np.arange(n_features)
+    def _fit_ensemble(
+        self, x: Float2D, y: Float1D | Int1D, sample_weight: Float1D
+    ) -> None:
+        n_samples, n_features = x.shape
 
-            p_weight = sample_weight / sample_weight.sum()
+        n_estimators_trained = len(self.estimators_)
+        indices_samples = np.arange(n_samples)
+        indices_features = np.arange(n_features)
 
-            # effective number of new estimators to train
-            n_estimators_new = (
-                self.n_estimators - n_estimators_trained
-                if self.warm_start
-                else self.n_estimators
+        p_weight = sample_weight / sample_weight.sum()
+
+        # effective number of new estimators to train
+        n_estimators_new = (
+            self.n_estimators - n_estimators_trained
+            if self.warm_start
+            else self.n_estimators
+        )
+
+        child_states = self._rng.bit_generator.seed_seq.spawn(n_estimators_new)
+        rngs = [np.random.default_rng(state) for state in child_states]
+
+        with Parallel(n_jobs=self.n_jobs_) as parallel:
+            results = parallel(
+                delayed(_parallel_fit_estimator)(
+                    estimator=self.estimator_,
+                    x=x,
+                    y=y,
+                    sample_weight=sample_weight,
+                    p_weight=p_weight,
+                    indices_samples=indices_samples,
+                    indices_features=indices_features,
+                    bootstrap=self.bootstrap,
+                    bootstrap_features=self.bootstrap_features,
+                    max_samples=self.max_samples_,
+                    max_features=self.max_features_,
+                    rng=rngs[i],
+                )
+                for i in tqdm(
+                    range(n_estimators_new),
+                    desc="Training base classifiers...",
+                    mininterval=0.5,
+                    disable=self._verbose == VerboseLevel.SILENT,
+                )
             )
 
-            child_states = self._rng.bit_generator.seed_seq.spawn(n_estimators_new)
-            rngs = [np.random.default_rng(state) for state in child_states]
+        for base_est, est_indices_samples, est_indices_features in results:
+            self.estimators_.append(base_est)
+            self.estimators_samples_.append(est_indices_samples)
+            self.estimators_features_.append(est_indices_features)
 
-            with Parallel(n_jobs=self.n_jobs_) as parallel:
-                results = parallel(
-                    delayed(_parallel_fit_estimator)(
-                        estimator=self.estimator_,
-                        x=x,
-                        y=y,
-                        sample_weight=sample_weight,
-                        p_weight=p_weight,
-                        indices_samples=indices_samples,
-                        indices_features=indices_features,
-                        bootstrap=self.bootstrap,
-                        bootstrap_features=self.bootstrap_features,
-                        max_samples=max_samples,
-                        max_features=max_features,
-                        rng=rngs[i],
-                    )
-                    for i in tqdm(
-                        range(n_estimators_new),
-                        desc="Training base regressors...",
-                        mininterval=0.5,
-                        disable=self._verbose == VerboseLevel.SILENT,
-                    )
-                )
+        if self.oob_score:
+            self._compute_oob_score(x, y)
 
-            for base_est, est_indices_samples, est_indices_features in results:
-                self.estimators_.append(base_est)
-                self.estimators_samples_.append(est_indices_samples)
-                self.estimators_features_.append(est_indices_features)
-
-            if self.oob_score:
-                self._compute_oob_score(x, y)
-
-    def _compute_oob_score(self, x: Float2D, y: Float1D) -> None:
-        n_samples = x.shape[0]
-
-        scores = np.zeros(n_samples, dtype=np.float64)
-        votes = np.zeros(n_samples, dtype=np.int64)
-
-        for i in range(self.n_estimators):
-            base_est = self.estimators_[i]
-            est_samples = self.estimators_samples_[i]
-            est_features = self.estimators_features_[i]
-
-            oob_mask = np.zeros(n_samples, dtype=bool)
-            oob_mask[est_samples] = True
-            oob_mask = ~oob_mask
-
-            oob_preds = base_est.predict(x[oob_mask][:, est_features])
-            scores[oob_mask] += oob_preds
-            votes[oob_mask] += 1
-
-        preds = safe_divide(scores, votes, fill_val=np.nan)
-        nonnan_mask = ~np.isnan(preds)
-
-        self.oob_score_ = coefficient_of_determination(
-            y[nonnan_mask], preds[nonnan_mask]
-        )
-        self.oob_prediction_ = preds
-
-    def _predict(self, x: Float2D) -> Float1D:
-        preds_all = Parallel(n_jobs=self.n_jobs_)(
-            delayed(self.estimators_[i].predict)(x[:, self.estimators_features_[i]])
-            for i in range(self.n_estimators)
-        )
-
-        return np.mean(preds_all, axis=0)
+    @abstractmethod
+    def _compute_oob_score(self, x: Float2D, y: Float1D | Int1D) -> None: ...
 
 
 def _parallel_fit_estimator(
-    estimator: BaseRegressor,
+    estimator: BaseClassifier,
     x: Float2D,
-    y: Float1D,
+    y: Float1D | Int1D,
     sample_weight: Float1D,
     p_weight: Float1D,
     indices_samples: Int1D,
@@ -271,7 +219,11 @@ def _parallel_fit_estimator(
     max_samples: int,
     max_features: int,
     rng: np.random.Generator,
-) -> tuple[BaseRegressor, Int1D, Int1D]:
+) -> tuple[BaseClassifier, Int1D, Int1D]:
+    """Fit a single base estimator in parallel.
+
+    This function is executed concurrently via `joblib.Parallel`.
+    """
     base_est = copy.deepcopy(estimator)
 
     est_indices_samples = rng.choice(
