@@ -188,7 +188,7 @@ class BaseBagging(ABC, _EstimatorProtocol):
                 )
                 for i in tqdm(
                     range(n_estimators_new),
-                    desc="Training base classifiers...",
+                    desc="Training base learners...",
                     mininterval=0.5,
                     disable=self._verbose == VerboseLevel.SILENT,
                 )
