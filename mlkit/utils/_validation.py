@@ -1,4 +1,6 @@
+import functools
 import inspect
+import types
 import warnings
 from collections.abc import Callable
 from functools import wraps
@@ -276,3 +278,66 @@ def _check_x_y(x: ArrayLike, y: ArrayLike) -> tuple[Float2D, Int1D | Float1D]:
         raise ValueError(msg)
 
     return x_arr, y_arr
+
+
+class _AvailableIf:
+    """A descriptor that dynamically controls the visibility of a class method.
+
+    If the provided `check` function evaluates to `False` for a given instance, accessing the decorated method raises an `AttributeError`, effectively hiding it from built-in functions like `hasattr`.
+
+    Args:
+        check: Function that accepts the instance and returns a boolean indicating whether a method should be available.
+        fn: Actual instance method being wrapped and conditionally exposed.
+    """
+
+    def __init__(self, check: Callable[..., bool], fn: Callable[..., Any]) -> None:
+        self.check = check
+        self.fn = fn
+
+        # assign fn metadata to the class
+        functools.update_wrapper(self, fn)
+
+    def __get__(self, instance: Any, owner: Any) -> Any:
+        """Triggered when accessing the decorated attribute on a class or instance.
+
+        Args:
+            instance: Instance of the class accessing the attribute, or `None` if accessed via class.
+            owner: Class type that owns this descriptor.
+
+        Returns:
+            Descriptor itself if accessed via class, or a bound method if the condition is satisfied.
+
+        Raises:
+            AttributeError: When accessed via an instance and the `check` condition returns `False`.
+        """
+        # check whether the call is for a class attribute
+        if instance is None:
+            return self
+
+        # if the call is for an instance attribute
+        # check whether the condition is satisfied
+        if not self.check(instance):
+            raise AttributeError(
+                f"'{owner.__name__}' object has no attribute '{self.fn.__name__}'"
+            )
+
+        # create and return an instance bound method
+        return types.MethodType(self.fn, instance)
+
+
+def _available_if(
+    check: Callable[..., bool],
+) -> Callable[[Callable[..., Any]], _AvailableIf]:
+    """An interface validation decorator to conditionally hide or show a method.
+
+    Args:
+        check: Function that accepts the instance and returns a boolean indicating whether a method should be available.
+
+    Returns:
+        A decorator function that replaces the original method with an `_AvailableIf` descriptor.
+    """
+
+    def decorator(fn: Callable[..., Any]) -> _AvailableIf:
+        return _AvailableIf(check, fn)
+
+    return decorator
