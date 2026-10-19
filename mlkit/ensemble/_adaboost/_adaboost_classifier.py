@@ -16,10 +16,11 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval
+
+from ._base import BaseAdaBoost
 
 
-class AdaBoostClassifier(BaseClassifier, ProbabilityMixin):
+class AdaBoostClassifier(BaseClassifier, ProbabilityMixin, BaseAdaBoost):
     """Adaptive Boosting (AdaBoost) classifier implementation.
 
     An ensemble technique that fits a sequence of weak learners (e.g. decision trees) on iteratively modified versions of the data.
@@ -45,18 +46,12 @@ class AdaBoostClassifier(BaseClassifier, ProbabilityMixin):
     """
 
     _parameter_constraints: ClassVar[dict] = {
+        **BaseAdaBoost._parameter_constraints,
         "estimator": (BaseClassifier, None),
-        "n_estimators": (Interval(int, 1, None, "left"),),
-        "learning_rate": (Interval(float, 0.0, None, "neither"),),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
     }
 
-    n_estimators_: int
     estimator_: BaseClassifier
     estimators_: list[BaseClassifier]
-    estimator_weights_: Float1D
-    estimator_errors_: Float1D
 
     def __init__(
         self,
@@ -66,13 +61,16 @@ class AdaBoostClassifier(BaseClassifier, ProbabilityMixin):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+        BaseClassifier.__init__(self, random_state=random_state, verbose=verbose)
+        BaseAdaBoost.__init__(
+            self,
+            n_estimators=n_estimators,
+            learning_rate=learning_rate,
+            random_state=random_state,
+            verbose=verbose,
+        )
 
         self.estimator = estimator
-        self.n_estimators = n_estimators
-        self.learning_rate = learning_rate
-        self.verbose = verbose
-        self.random_state = random_state
 
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
@@ -95,9 +93,12 @@ class AdaBoostClassifier(BaseClassifier, ProbabilityMixin):
             )
 
             self.n_estimators_ = 0
+            converged = False
+
             for i in range(self.n_estimators):
                 weak_est = copy.deepcopy(self.estimator_)
                 sample_weight /= sample_weight.sum()
+                # use built-in sample_weight instead of sampling indices
                 weak_est.fit(x, y, sample_weight)
                 preds = weak_est.predict(x)
 
