@@ -1,1 +1,4 @@
-__all__ = []
+from ._hist_gradient_boosting_classifier import HistGradientBoostingClassifier
+from ._hist_gradient_boosting_regressor import HistGradientBoostingRegressor
+
+__all__ = ["HistGradientBoostingClassifier", "HistGradientBoostingRegressor"]
