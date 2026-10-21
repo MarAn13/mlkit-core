@@ -174,7 +174,7 @@ def dijkstra(
     return min_distance
 
 
-class Binarizer:
+class Binner:
     """Transform 2D floating-valued arrays into integer-valued bins.
 
     Args:
