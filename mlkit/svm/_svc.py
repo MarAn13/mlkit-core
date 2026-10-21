@@ -459,7 +459,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
 
     _parameter_constraints: ClassVar[dict] = {
         **_SVCBinary._parameter_constraints,
-        "class_weight": (dict[int, float], "balanced", None),
+        "class_weight": (dict[str, float], "balanced", None),
     }
 
     models_: list[_SVCBinary]
@@ -480,7 +480,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
         degree: int = 3,
         coef0: float = 0.0,
         gamma: Literal["scale", "auto"] | float = "scale",
-        class_weight: dict[int, float] | Literal["balanced"] | None = None,
+        class_weight: dict[str, float] | Literal["balanced"] | None = None,
         decision_function_shape: Literal["ovo", "ovr"] = "ovr",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
