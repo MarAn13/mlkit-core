@@ -121,7 +121,6 @@ class GradientBoostingClassifier(
         min_impurity_decrease: float = 0.0,
         init: BaseClassifier | Literal["zero"] | None = None,
         max_features: Literal["sqrt", "log2"] | int | float | None = None,
-        alpha: float = 0.9,
         warm_start: bool = False,
         validation_fraction: float = 0.1,
         n_iter_no_change: int | None = None,
