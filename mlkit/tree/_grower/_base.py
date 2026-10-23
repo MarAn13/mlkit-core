@@ -4,7 +4,7 @@ import scipy
 from mlkit.utils._typing import Float2D, Int1D, Int2D, VerboseLevel
 
 
-class BaseTreeGrower[T: (Float2D, Int2D)]:
+class BaseTreeGrower[T: (Float2D | Int2D)]:
     """Abstract tree grower class.
 
     Args:

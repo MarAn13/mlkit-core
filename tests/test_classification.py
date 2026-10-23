@@ -80,7 +80,7 @@ def run_predict(ctx):
 
 def run_predict_proba(ctx):
     model = ctx["model"]
-    if not isinstance(model, ProbabilityMixin):
+    if not hasattr(model, "predict_proba"):
         pytest.skip(
             f"Model {model.__class__.__name__} does not support probability estimation"
         )
@@ -109,9 +109,9 @@ def run_predict_proba(ctx):
 
 def run_predict_log_proba(ctx):
     model = ctx["model"]
-    if not isinstance(model, ProbabilityMixin):
+    if not hasattr(model, "predict_log_proba"):
         pytest.skip(
-            f"Model {model.__class__.__name__} does not support probability estimation"
+            f"Model {model.__class__.__name__} does not support log-probability estimation"
         )
 
     x = ctx["x"]
@@ -142,7 +142,7 @@ def run_predict_log_proba(ctx):
 
 def run_decision_function(ctx):
     model = ctx["model"]
-    if not isinstance(model, DecisionFunctionMixin):
+    if not hasattr(model, "decision_function"):
         pytest.skip(
             f"Model {model.__class__.__name__} does not support confidence scores estimation"
         )
