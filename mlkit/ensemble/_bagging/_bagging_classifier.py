@@ -163,20 +163,23 @@ class BaggingClassifier(
                     oob_scores = base_est.decision_function(
                         x[oob_mask][:, est_features]
                     )
+                    class_idx = np.searchsorted(self.classes_, base_est.classes_)
 
-                    if self.n_classes_ == 2:
-                        scores[oob_indices, 0] -= oob_scores
-                        scores[oob_indices, 1] += oob_scores
+                    if len(base_est.classes_) == 2:
+                        scores[oob_indices, class_idx[0]] -= oob_scores
+                        scores[oob_indices, class_idx[1]] += oob_scores
                     else:
-                        scores[oob_indices] += oob_scores
+                        scores[oob_indices[:, np.newaxis], class_idx] += oob_scores
 
                 case "predict_proba":
                     oob_scores = base_est.predict_proba(x[oob_mask][:, est_features])
-                    scores[oob_indices] += oob_scores
+                    class_idx = np.searchsorted(self.classes_, base_est.classes_)
+                    scores[oob_indices[:, np.newaxis], class_idx] += oob_scores
 
                 case "predict":
                     est_preds = base_est.predict(x[oob_mask][:, est_features])
-                    scores[oob_indices, est_preds] += 1
+                    pred_idx = np.searchsorted(self.classes_, est_preds)
+                    scores[oob_indices, pred_idx] += 1
 
             scores_votes[oob_mask] += 1
 

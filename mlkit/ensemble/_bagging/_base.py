@@ -8,6 +8,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import (
     BaseClassifier,
+    BaseRegressor,
     _EstimatorProtocol,
 )
 from mlkit.utils._logging import scope_logger_level
@@ -75,6 +76,7 @@ class BaseBagging(ABC, _EstimatorProtocol):
         "verbose": (VerboseType,),
     }
 
+    estimator_: BaseClassifier | BaseRegressor
     estimators_samples_: list[Int1D]
     estimators_features_: list[Int1D]
     max_samples_: int
@@ -121,11 +123,11 @@ class BaseBagging(ABC, _EstimatorProtocol):
             if self.warm_start:
                 if self.n_estimators < n_estimators_trained:
                     raise ValueError(
-                        f"The number of currently fitted estimators ({n_estimators_trained}) is exceeds the specified 'n_estimators' ({self.n_estimators})"
+                        f"The number of currently fitted estimators ({n_estimators_trained}) is exceeds the specified n_estimators ({self.n_estimators})"
                     )
                 elif self.n_estimators == n_estimators_trained:
                     scope_logger.warning(
-                        f"The number of currently fitted estimators ({n_estimators_trained}) is equal to the specified 'n_estimators' ({self.n_estimators}). Skip training..."
+                        f"The number of currently fitted estimators ({n_estimators_trained}) is equal to the specified n_estimators ({self.n_estimators}). Skip training..."
                     )
                     return
 
@@ -137,11 +139,21 @@ class BaseBagging(ABC, _EstimatorProtocol):
                 case float():
                     self.max_samples_ = max(1, int(n_samples * self.max_samples))
 
+            if not self.bootstrap and self.max_samples_ > n_samples:
+                raise ValueError(
+                    f"Resolved max_samples ({self.max_samples_}) can't be greater than n_samples ({n_samples}) when bootstrap=False"
+                )
+
             match self.max_features:
                 case int():
                     self.max_features_ = self.max_features
                 case float():
                     self.max_features_ = max(1, int(n_features * self.max_features))
+
+            if not self.bootstrap_features and self.max_features_ > n_features:
+                raise ValueError(
+                    f"Resolved max_features ({self.max_features_}) can't be greater than n_features ({n_features}) when bootstrap_features=False"
+                )
 
             match self.n_jobs:
                 case None:
