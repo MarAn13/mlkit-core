@@ -321,7 +321,7 @@ def compute_class_weight(
             - if `dict`, `{class_label: weight}`
             - if `None`, all classes are supposed to have weight one
             - if `"balanced"`, uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`
-        y: Target labels of shape `(n_samples,)`.
+        y: Original (unencoded) target labels of shape `(n_samples,)`.
         classes: Unique sorted class labels.
         return_sample_weight: If `True`, returns an array of shape `(n_samples,)` mapped to each sample. If `False`, returns an array of shape `(n_classes,)`.
 

@@ -512,7 +512,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
 
         self.class_weight_ = compute_class_weight(
             class_weight_meta=self.class_weight,
-            y=y,
+            y=self.classes_[y],
             classes=self.classes_,
             return_sample_weight=True,
         )
