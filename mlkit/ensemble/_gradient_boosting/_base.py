@@ -169,7 +169,9 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol):
             do_oob = self.subsample < 1.0
 
             if do_early_stopping:
-                val_n_samples = int(self.validation_fraction * n_samples)
+                val_n_samples = max(1, int(self.validation_fraction * n_samples))
+                # leave at least 2 samples for the actual training
+                val_n_samples = min(val_n_samples, n_samples - 2)
                 train_n_samples = n_samples - val_n_samples
                 self._rng.shuffle(indices)
                 val_indices = indices[:val_n_samples]
@@ -261,7 +263,7 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol):
             start_idx = self.n_estimators_
             for _ in range(start_idx, self.n_estimators):
                 if do_oob:
-                    cur_n_samples = int(self.subsample * train_n_samples)
+                    cur_n_samples = max(1, int(self.subsample * train_n_samples))
                     positions = self._rng.permutation(train_n_samples)
 
                     # index inside train split

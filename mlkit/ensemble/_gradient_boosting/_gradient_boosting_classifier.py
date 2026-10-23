@@ -250,7 +250,13 @@ class GradientBoostingClassifier(
         if fit:
             self.init_.fit(x, y, sample_weight)
 
-        return self.init_.predict_proba(x)
+        init_proba = self.init_.predict_proba(x)
+        class_idx = np.searchsorted(self.classes_, self.init_.classes_)
+
+        proba = np.zeros((x.shape[0], self.n_classes_), dtype=np.float64)
+        proba[:, class_idx] = init_proba
+
+        return proba
 
     def _get_warm_start_prediction(self, x: Float2D) -> Float2D:
         return self._decision_function(x)
@@ -303,7 +309,7 @@ class GradientBoostingClassifier(
         return ensemble_node_ids
 
     def _decision_function(self, x: Float2D) -> Float2D:
-        proba = self.init_.predict_proba(x)
+        proba = self._get_init_prediction(x, fit=False)
 
         # take positive class for binary case
         if self.n_trees_per_iteration_ == 1 and proba.ndim == 2:
