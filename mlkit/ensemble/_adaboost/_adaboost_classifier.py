@@ -36,7 +36,7 @@ class AdaBoostClassifier(BaseClassifier, ProbabilityMixin, BaseAdaBoost):
     Attributes:
         n_estimators_: Effective number of fitted estimators.
         estimator_: The base estimator from which the ensemble is grown.
-        estimators_: The collection of fitted sub-estimators of shape `(n_estimators_,)`.
+        estimators_: The collection of fitted sub-estimators. List of length `n_estimators_`.
         estimator_weights_: Weights for each estimator in the boosted ensemble of shape `(n_estimators_,)`.
         estimator_errors_: Regression error for each estimator in the boosted ensemble of shape `(n_estimators_,)`.
 
@@ -110,7 +110,7 @@ class AdaBoostClassifier(BaseClassifier, ProbabilityMixin, BaseAdaBoost):
                 )
                 sample_weight *= np.exp(alphas * (y != preds))
 
-                self.estimators_[i] = weak_est
+                self.estimators_.append(weak_est)
                 self.estimator_errors_[i] = error
                 self.estimator_weights_[i] = alphas
                 self.n_estimators_ += 1
@@ -141,7 +141,7 @@ class AdaBoostClassifier(BaseClassifier, ProbabilityMixin, BaseAdaBoost):
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         n_samples = x.shape[0]
-        votes = np.zeros((n_samples, self.n_classes_), dtype=np.int64)
+        votes = np.zeros((n_samples, self.n_classes_), dtype=np.float64)
 
         for alpha, weak_est in zip(self.estimator_weights_, self.estimators_):
             preds = weak_est.predict(x)
