@@ -35,7 +35,7 @@ def test_transform(context):
     """Check whether the model can safely transform data."""
     model = context["model"]
 
-    if not isinstance(model, TransformerMixin):
+    if not hasattr(model, "transform"):
         pytest.skip(f"Model {model.__class__.__name__} does not implement 'transform'")
 
     x = context["x"]
@@ -46,7 +46,7 @@ def test_inverse_transform(context):
     """Check whether the model can safely inverse-transform data."""
     model = context["model"]
 
-    if not isinstance(model, InverseTransformerMixin):
+    if not hasattr(model, "inverse_transform"):
         pytest.skip(
             f"Model {model.__class__.__name__} does not implement 'inverse_transform'"
         )

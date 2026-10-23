@@ -81,11 +81,20 @@ def build_valid_param_grid(
 
 
 def generate_cartesian_params(
-    grid: dict[str, int | float | bool | str], invalid_combinations: list[dict]
+    grid: dict[str, int | float | bool | str],
+    invalid_combinations: list[dict],
+    invalid_keys: list[str] | None = None,
 ):
     """Computes the Cartesian product of the grid of hyperparameters."""
-    keys = list(grid.keys())
-    values = list(grid.values())
+    if invalid_keys is not None:
+        invalid_set = set(invalid_keys)
+        grid_filtered = {k: v for k, v in grid.items() if k not in invalid_set}
+    else:
+        grid_filtered = grid
+
+    keys = list(grid_filtered.keys())
+    values = list(grid_filtered.values())
+
     combinations = list(itertools.product(*values))
 
     cases = []

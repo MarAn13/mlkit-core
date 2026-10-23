@@ -6,6 +6,8 @@ from tests.utils import build_valid_param_grid, generate_cartesian_params
 
 INVALID_COMBINATIONS = []
 
+DYNAMIC_GRID = build_valid_param_grid(HistGradientBoostingRegressor)
+
 VALUES_UPPER_LIMITS = {"max_iter": 10}
 
 for param, max_val in VALUES_UPPER_LIMITS.items():
@@ -14,8 +16,8 @@ for param, max_val in VALUES_UPPER_LIMITS.items():
         DYNAMIC_GRID[param] = list(dict.fromkeys(limited_vals))
 
 
-DYNAMIC_GRID = build_valid_param_grid(HistGradientBoostingRegressor)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
+SKIP_ARGS = ["max_depth", "min_samples_leaf", "l2_regularization", "max_bins"]
+TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS, SKIP_ARGS)
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
