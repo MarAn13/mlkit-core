@@ -112,7 +112,11 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         y_val: ArrayLike | None = None,
         sample_weight_val: ArrayLike | None = None,
     ) -> Self:
-        x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=False)
+        is_warm_start = self._is_fitted and self.warm_start
+
+        x_arr, y_arr, sw_arr = self._validate_data(
+            x, y, sample_weight, reset=not is_warm_start
+        )
         if sw_arr is None:
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
@@ -128,6 +132,8 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
 
             if sw_val_arr is None:
                 sw_val_arr = np.ones(x_val_arr.shape[0], dtype=np.float64)
+        else:
+            x_val_arr, y_val_arr, sw_val_arr = None, None, None
 
         self._fit(
             x_arr,

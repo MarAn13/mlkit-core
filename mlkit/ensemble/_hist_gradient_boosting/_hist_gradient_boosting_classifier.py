@@ -10,7 +10,7 @@ from mlkit.base import (
 )
 from mlkit.dummy import DummyClassifier
 from mlkit.utils._loss import _LOSSES
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import EPS, encode_target
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -122,9 +122,15 @@ class HistGradientBoostingClassifier(
         y_val: ArrayLike | None = None,
         sample_weight_val: ArrayLike | None = None,
     ) -> Self:
-        x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=False)
+        is_warm_start = self._is_fitted and self.warm_start
+
+        x_arr, y_arr, sw_arr = self._validate_data(
+            x, y, sample_weight, reset=not is_warm_start
+        )
         if sw_arr is None:
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
+
+        self.classes_, self.n_classes_, y_enc = encode_target(y_arr)
 
         if x_val is not None or y_val is not None or sample_weight is not None:
             if x_val is None or y_val is None:
@@ -138,10 +144,12 @@ class HistGradientBoostingClassifier(
 
             if sw_val_arr is None:
                 sw_val_arr = np.ones(x_val_arr.shape[0], dtype=np.float64)
+        else:
+            x_val_arr, y_val_arr, sw_val_arr = None, None, None
 
         self._fit(
             x_arr,
-            y_arr,
+            y_enc,
             sw_arr,
             x_val=x_val_arr,
             y_val=y_val_arr,
@@ -240,10 +248,16 @@ class HistGradientBoostingClassifier(
         if fit:
             self.init_.fit(x, y, sample_weight)
 
-        return self.init_.predict_proba(x)
+        init_proba = self.init_.predict_proba(x)
+        class_idx = np.searchsorted(self.classes_, self.init_.classes_)
+
+        proba = np.zeros((x.shape[0], self.n_classes_), dtype=np.float64)
+        proba[:, class_idx] = init_proba
+
+        return proba
 
     def _decision_function(self, x: Float2D) -> Float1D | Float2D:
-        proba = self.init_.predict_proba(x)
+        proba = self._get_init_prediction(x, fit=False)
 
         # take positive class for binary case
         if self.n_trees_per_iteration_ == 1 and proba.ndim == 2:

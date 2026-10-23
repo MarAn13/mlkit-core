@@ -165,7 +165,9 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
                             )
 
                         case float():
-                            val_n_samples = int(self.validation_fraction * n_samples)
+                            val_n_samples = max(
+                                1, int(self.validation_fraction * n_samples)
+                            )
                             train_indices, val_indices = (
                                 indices[val_n_samples:],
                                 indices[:val_n_samples],
