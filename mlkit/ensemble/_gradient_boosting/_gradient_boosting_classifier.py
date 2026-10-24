@@ -190,9 +190,7 @@ class GradientBoostingClassifier(
 
         match self.init:
             case None:
-                self.init_ = DummyClassifier(
-                    strategy="prior", verbose=VerboseLevel.SILENT
-                )
+                self.init_ = DummyClassifier(strategy="prior")
 
             case "zero":
                 self.init_ = self._ZeroLogProbaInit()

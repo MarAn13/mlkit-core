@@ -224,9 +224,7 @@ class HistGradientBoostingClassifier(
             self.loss_ = _LOSSES["bce"]()
             self.n_trees_per_iteration_ = 1
 
-        self.init_ = DummyClassifier(
-            strategy="prior", random_state=self._rng, verbose=VerboseLevel.SILENT
-        )
+        self.init_ = DummyClassifier(strategy="prior", random_state=self._rng)
 
         self._fit_ensemble(
             x,

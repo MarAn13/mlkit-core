@@ -170,14 +170,10 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
                 else:
                     strategy = "quantile"
 
-                self.init_ = DummyRegressor(
-                    strategy, quantile=0.5, verbose=VerboseLevel.SILENT
-                )
+                self.init_ = DummyRegressor(strategy, quantile=0.5)
 
             case "zero":
-                self.init_ = DummyRegressor(
-                    strategy="constant", constant=0.0, verbose=VerboseLevel.SILENT
-                )
+                self.init_ = DummyRegressor(strategy="constant", constant=0.0)
 
             case BaseRegressor():
                 self.init_ = self.init
