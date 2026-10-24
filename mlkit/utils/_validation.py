@@ -177,6 +177,10 @@ def _validate_params(constraints: dict | Callable | None = None) -> Callable:
                     elif isinstance(option, Interval) and val in option:
                         is_valid = True
                         break
+                    # classes and interfaces
+                    elif isinstance(option, type) and isinstance(val, option):
+                        is_valid = True
+                        break
 
                 if not is_valid:
                     raise ValueError(
