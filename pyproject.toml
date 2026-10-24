@@ -22,6 +22,9 @@ exclude = [
     "data"
 ]
 
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
 [tool.pyright]
 include = ["mlkit"]
 exclude = [
@@ -29,10 +32,8 @@ exclude = [
     "**/__pycache__",
     "**/.pixi",
     "**/.env",
-    "**/data",
-    "**/*.ipynb"
+    "**/data"
 ]
-ignore = ["**/*.ipynb"] 
 typeCheckingMode = "basic"
 reportMissingImports = true
 
