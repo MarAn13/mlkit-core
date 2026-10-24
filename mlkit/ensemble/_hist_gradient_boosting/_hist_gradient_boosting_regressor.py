@@ -163,9 +163,9 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
 
         match self.loss:
             case "squared_error" | "gamma" | "poisson":
-                self.init_ = DummyRegressor("mean", verbose=VerboseLevel.SILENT)
+                self.init_ = DummyRegressor("mean")
             case "absolute_error":
-                self.init_ = DummyRegressor("median", verbose=VerboseLevel.SILENT)
+                self.init_ = DummyRegressor("median")
 
         self.n_trees_per_iteration_ = 1
 
