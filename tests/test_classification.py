@@ -1,8 +1,6 @@
 import numpy as np
 import pytest
 
-from mlkit.base import DecisionFunctionMixin, ProbabilityMixin
-
 
 @pytest.fixture(params=["linear", "nonlinear"])
 def binary_context(request, classifier_binary_cls, data_classification_binary):
