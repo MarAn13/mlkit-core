@@ -20,7 +20,7 @@ from mlkit.utils._validation import _validate_params
 from ._base import BaseBagging
 
 
-class BaggingRegressor(BaseRegressor, BaseBagging):
+class BaggingRegressor(BaseRegressor, BaseBagging[BaseRegressor, Float1D]):
     """Bagging wrapper around regressors.
 
     An ensemble technique that fits independent base learners in parallel on random subsets of samples and features.
@@ -60,7 +60,6 @@ class BaggingRegressor(BaseRegressor, BaseBagging):
         "estimator": (BaseRegressor, None),
     }
 
-    estimator_: BaseRegressor
     estimators_: list[BaseRegressor]
     oob_prediction_: Float1D
 

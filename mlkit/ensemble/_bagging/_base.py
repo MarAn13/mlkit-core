@@ -23,7 +23,9 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class BaseBagging(ABC, _EstimatorProtocol):
+class BaseBagging[T: (BaseRegressor, BaseClassifier), YType: (Float1D, Int1D)](
+    ABC, _EstimatorProtocol
+):
     """Abstract class for bagging wrappers.
 
     An ensemble technique that fits independent base learners in parallel on random subsets of samples and features.
@@ -76,7 +78,7 @@ class BaseBagging(ABC, _EstimatorProtocol):
         "verbose": (VerboseType,),
     }
 
-    estimator_: BaseClassifier | BaseRegressor
+    estimator_: T
     estimators_samples_: list[Int1D]
     estimators_features_: list[Int1D]
     max_samples_: int
@@ -161,9 +163,7 @@ class BaseBagging(ABC, _EstimatorProtocol):
                 case int():
                     self.n_jobs_ = self.n_jobs
 
-    def _fit_ensemble(
-        self, x: Float2D, y: Float1D | Int1D, sample_weight: Float1D
-    ) -> None:
+    def _fit_ensemble(self, x: Float2D, y: YType, sample_weight: Float1D) -> None:
         n_samples, n_features = x.shape
 
         n_estimators_trained = len(self.estimators_)
@@ -215,11 +215,11 @@ class BaseBagging(ABC, _EstimatorProtocol):
             self._compute_oob_score(x, y)
 
     @abstractmethod
-    def _compute_oob_score(self, x: Float2D, y: Float1D | Int1D) -> None: ...
+    def _compute_oob_score(self, x: Float2D, y: YType) -> None: ...
 
 
 def _parallel_fit_estimator(
-    estimator: BaseClassifier,
+    estimator: BaseRegressor | BaseClassifier,
     x: Float2D,
     y: Float1D | Int1D,
     sample_weight: Float1D,
@@ -231,7 +231,7 @@ def _parallel_fit_estimator(
     max_samples: int,
     max_features: int,
     rng: np.random.Generator,
-) -> tuple[BaseClassifier, Int1D, Int1D]:
+) -> tuple[BaseRegressor | BaseClassifier, Int1D, Int1D]:
     """Fit a single base estimator in parallel.
 
     This function is executed concurrently via `joblib.Parallel`.
