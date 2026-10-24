@@ -3,5 +3,10 @@
     "python.testing.unittestEnabled": false,
     "python.testing.pytestEnabled": true,
     "python.testing.pytestPath": ".pixi/envs/test/bin/pytest",
-    "python.testing.pytestArgs": []
+    "python.testing.pytestArgs": [],
+    "python.analysis.diagnosticsSource": "Pylance + Pyrefly",
+    
+    "files.watcherExclude": {
+        "**/.pixi/**": true
+    }
 }

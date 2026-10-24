@@ -23,7 +23,10 @@ from ._base import BaseBagging
 
 
 class BaggingClassifier(
-    BaseClassifier, ProbabilityMixin, DecisionFunctionMixin, BaseBagging
+    BaseClassifier,
+    ProbabilityMixin,
+    DecisionFunctionMixin,
+    BaseBagging[BaseClassifier, Int1D],
 ):
     """Bagging wrapper around classifiers.
 
@@ -64,7 +67,6 @@ class BaggingClassifier(
         "estimator": (BaseClassifier, None),
     }
 
-    estimator_: BaseClassifier
     estimators_: list[BaseClassifier]
     oob_decision_function_: Float2D
 
