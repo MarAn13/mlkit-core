@@ -9,13 +9,13 @@ from mlkit import (
     decomposition as mk_decomposition,
 )
 from mlkit import (
+    discriminant_analysis as mk_da,
+)
+from mlkit import (
     dummy as mk_dummy,
 )
 from mlkit import (
     ensemble as mk_ensemble,
-)
-from mlkit import (
-    gda as mk_gda,
 )
 from mlkit import (
     linear_model as mk_lm,
@@ -46,7 +46,8 @@ _MODELS = {
     "CLASSIFICATION_BINARY": [
         mk_dummy.DummyClassifier,
         mk_lm.LogisticRegression,
-        mk_gda.GDA,
+        mk_da.LDA,
+        mk_da.QDA,
         mk_svm.SVC,
         mk_tree.DecisionTreeClassifier,
         mk_ensemble.BaggingClassifier,
@@ -57,7 +58,8 @@ _MODELS = {
     "CLASSIFICATION_MULTICLASS": [
         mk_dummy.DummyClassifier,
         mk_lm.LogisticRegression,
-        mk_gda.GDA,
+        mk_da.LDA,
+        mk_da.QDA,
         mk_svm.SVC,
         mk_tree.DecisionTreeClassifier,
         mk_ensemble.BaggingClassifier,
