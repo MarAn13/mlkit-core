@@ -108,7 +108,11 @@ def _base_data_generator(
         random_state=random_state,
     )
 
-    return {"linear": (x_lin, y_lin), "nonlinear": (x_nlin, y_nlin)}
+    return {
+        "linear": (x_lin, y_lin),
+        "nonlinear": (x_nlin, y_nlin),
+        "n_classes": n_classes,
+    }
 
 
 # ==========================
