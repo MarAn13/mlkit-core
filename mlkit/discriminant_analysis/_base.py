@@ -161,7 +161,7 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
         if self.n_classes_ == 2:
             return log_p_yx[1] - log_p_yx[0]
         else:
-            return log_p_yx
+            return log_p_yx.T
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
