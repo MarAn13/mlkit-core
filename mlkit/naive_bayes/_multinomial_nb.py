@@ -1,9 +1,7 @@
 from typing import ClassVar
 
 import numpy as np
-from numpy.typing import ArrayLike
 
-from mlkit.base import BaseClassifier, ProbabilityMixin
 from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
     Float1D,
@@ -12,8 +10,10 @@ from mlkit.utils._typing import (
 )
 from mlkit.utils._validation import Interval
 
+from ._base import BaseNB
 
-class MultinomialNB(BaseClassifier, ProbabilityMixin):
+
+class MultinomialNB(BaseNB):
     """Multinomial Naive Bayes (Multinomial NB) implementation.
 
     Multinomial NB classifier is suitable for classification with discrete features.
@@ -21,10 +21,10 @@ class MultinomialNB(BaseClassifier, ProbabilityMixin):
     Warning: NB is known to be a bad estimator, so the probability outputs should not to be taken too seriously.
 
     Args:
-        alpha: Additive smoothing parameter. Set `alpha=0` and `force_alpha=True` for no smoothing.
+        alpha: Additive smoothing parameter. Set `alpha=0` and `force_alpha=True` for no smoothing. Can also be passed as an array of shape `(n_features,)`.
         force_alpha: If `False` and `alpha` is less than 1e-10, it will set `alpha` to 1e-10. If `True`, `alpha` will remain unchanged. This may cause numerical errors if `alpha` is too close to 0.
         fit_prior: Whether to learn class prior probabilities or not. If `False`, a uniform prior will be used.
-        class_prior: Prior probabilities of the classes. If specified, the priors are not adjusted according to the data.
+        class_prior: Prior probabilities of the classes. If specified, the priors are not adjusted according to the data. Expected to be of shape `(n_classes,)` and to sum up to 1.0.
 
     Attributes:
         alpha_: Effective `alpha` of shape `(n_features,)`. When scalar `alpha` is passed, the array is filled with it.
@@ -35,15 +35,13 @@ class MultinomialNB(BaseClassifier, ProbabilityMixin):
     """
 
     _parameter_constraints: ClassVar[dict] = {
+        **BaseNB._parameter_constraints,
         "alpha": (Interval(float, 0.0, None, "neither"), Float1D),
         "force_alpha": (bool,),
         "fit_prior": (bool,),
-        "class_prior": (Float1D, None),
     }
 
     alpha_: Float1D
-    class_count_: Float1D
-    class_log_prior_: Float1D
     feature_count_: Float2D
     feature_log_prob_: Float2D
 
@@ -54,12 +52,11 @@ class MultinomialNB(BaseClassifier, ProbabilityMixin):
         fit_prior: bool = True,
         class_prior: Float1D | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(class_prior=class_prior)
 
         self.alpha = alpha
         self.force_alpha = force_alpha
         self.fit_prior = fit_prior
-        self.class_prior = class_prior
 
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         if (x < 0.0).any():
@@ -119,49 +116,6 @@ class MultinomialNB(BaseClassifier, ProbabilityMixin):
         prior = np.clip(prior, EPS.SMOOTH, None)
         self.class_log_prior_ = np.log(prior)
         self.feature_log_prob_ = np.log(theta)
-
-    def _predict(self, x: Float2D) -> Int1D:
-        log_joint = self._predict_joint_log_proba(x)
-        class_idx = np.argmax(log_joint, axis=1)
-        return self.classes_[class_idx]
-
-    def _predict_proba(self, x: Float2D) -> Float2D:
-        log_joint = self._predict_joint_log_proba(x)
-        # numerical stability
-        z = log_joint - log_joint.max(axis=1, keepdims=True)
-        joint = np.exp(z)
-        joint_sum = joint.sum(axis=1)
-
-        # if all joint probs are zero (underflow or data sparsity)
-        # assign uniform probs as fallback
-        mask_zero = np.isclose(joint_sum, 0.0)
-        if mask_zero.any():
-            joint[mask_zero, :] = 1.0 / self.n_classes_
-            joint_sum[mask_zero] = 1.0
-
-        proba = joint / joint_sum[:, np.newaxis]
-        return proba
-
-    def _predict_log_proba(self, x: Float2D) -> Float2D:
-        proba = self._predict_proba(x)
-        # to avoid log(0)
-        proba = np.clip(proba, EPS.SMOOTH, None)
-        log_proba = np.log(proba)
-        return log_proba
-
-    def predict_joint_log_proba(self, x: ArrayLike) -> Float2D:
-        """Joint log-probability estimates for each class.
-
-        Args:
-            x: Features of shape `(n_samples, n_features)`.
-
-        Returns:
-            Joint log-probabilities of shape `(n_samples, n_classes)`.
-        """
-        self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
-
-        return self._predict_joint_log_proba(x_arr)
 
     def _predict_joint_log_proba(self, x: Float2D) -> Float2D:
         log_likelihood = x @ self.feature_log_prob_.T
