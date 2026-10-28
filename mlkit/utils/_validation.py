@@ -234,7 +234,7 @@ def _check_array(x: ArrayLike, ensure_2d: bool = True) -> Float1D | Float2D:
     try:
         x_arr = np.asarray(x, dtype=np.float64)
     except (ValueError, TypeError) as e:
-        msg = "Expected floating-valued array"
+        msg = "Expected numeric array (convertible to float64)"
         raise TypeError(msg) from e
 
     if not np.isfinite(x_arr).all():
