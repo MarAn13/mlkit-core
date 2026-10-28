@@ -28,6 +28,10 @@ class GaussianNB(BaseNB):
         var_: Variance of each feature per class of shape `(n_classes, n_features)`.
         class_count_: Number of samples encountered for each class during fitting. This value is weighted by the sample weight when provided. Has shape `(n_classes,)`.
         class_log_prior_: Smoothed empirical log probability for each class. Has shape `(n_classes,)`.
+
+    References:
+        - Mitchell, T. M. (2020). Machine learning (additional chapter Generative and Discriminative Classifiers: Naive Bayes and Logistic Regression, pp. 3–7). McGraw Hill.
+          https://www.cs.cmu.edu/~tom/mlbook/NBayesLogReg.pdf
     """
 
     _parameter_constraints: ClassVar[dict] = {
