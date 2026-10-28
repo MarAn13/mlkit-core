@@ -2,83 +2,81 @@ from typing import Literal
 
 import pytest
 
-from mlkit import (
-    cluster as mk_cluster,
-)
-from mlkit import (
-    decomposition as mk_decomposition,
-)
-from mlkit import (
-    discriminant_analysis as mk_da,
-)
-from mlkit import (
-    dummy as mk_dummy,
-)
-from mlkit import (
-    ensemble as mk_ensemble,
-)
-from mlkit import (
-    linear_model as mk_lm,
-)
-from mlkit import (
-    manifold as mk_manifold,
-)
-from mlkit import (
-    svm as mk_svm,
-)
-from mlkit import (
-    tree as mk_tree,
-)
+from mlkit.cluster import DBSCAN, GaussianMixture, KMeans
 from mlkit.data import gen_data
+from mlkit.decomposition import ICA, PCA, FactorAnalysis, FastICA
+from mlkit.discriminant_analysis import LDA, QDA
+from mlkit.dummy import DummyClassifier, DummyRegressor
+from mlkit.ensemble import (
+    AdaBoostClassifier,
+    AdaBoostRegressor,
+    BaggingClassifier,
+    BaggingRegressor,
+    GradientBoostingClassifier,
+    GradientBoostingRegressor,
+    HistGradientBoostingClassifier,
+    HistGradientBoostingRegressor,
+)
+from mlkit.linear_model import LWLR, LinearRegression, LogisticRegression
+from mlkit.manifold import TSNE, UMAP
+from mlkit.naive_bayes import BernoulliNB, GaussianNB, MultinomialNB
+from mlkit.svm import SVC, SVR
+from mlkit.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 _MODELS = {
     "REGRESSION": [
-        mk_dummy.DummyRegressor,
-        mk_lm.LinearRegression,
-        mk_lm.LWLR,
-        mk_svm.SVR,
-        mk_tree.DecisionTreeRegressor,
-        mk_ensemble.AdaBoostRegressor,
-        mk_ensemble.BaggingRegressor,
-        mk_ensemble.GradientBoostingRegressor,
-        mk_ensemble.HistGradientBoostingRegressor,
+        DummyRegressor,
+        LinearRegression,
+        LWLR,
+        SVR,
+        DecisionTreeRegressor,
+        AdaBoostRegressor,
+        BaggingRegressor,
+        GradientBoostingRegressor,
+        HistGradientBoostingRegressor,
     ],
     "CLASSIFICATION_BINARY": [
-        mk_dummy.DummyClassifier,
-        mk_lm.LogisticRegression,
-        mk_da.LDA,
-        mk_da.QDA,
-        mk_svm.SVC,
-        mk_tree.DecisionTreeClassifier,
-        mk_ensemble.BaggingClassifier,
-        mk_ensemble.AdaBoostClassifier,
-        mk_ensemble.GradientBoostingClassifier,
-        mk_ensemble.HistGradientBoostingClassifier,
+        DummyClassifier,
+        LogisticRegression,
+        LDA,
+        QDA,
+        BernoulliNB,
+        MultinomialNB,
+        GaussianNB,
+        SVC,
+        DecisionTreeClassifier,
+        BaggingClassifier,
+        AdaBoostClassifier,
+        GradientBoostingClassifier,
+        HistGradientBoostingClassifier,
     ],
     "CLASSIFICATION_MULTICLASS": [
-        mk_dummy.DummyClassifier,
-        mk_lm.LogisticRegression,
-        mk_da.LDA,
-        mk_da.QDA,
-        mk_svm.SVC,
-        mk_tree.DecisionTreeClassifier,
-        mk_ensemble.BaggingClassifier,
-        mk_ensemble.AdaBoostClassifier,
-        mk_ensemble.GradientBoostingClassifier,
-        mk_ensemble.HistGradientBoostingClassifier,
+        DummyClassifier,
+        LogisticRegression,
+        LDA,
+        QDA,
+        BernoulliNB,
+        MultinomialNB,
+        GaussianNB,
+        SVC,
+        DecisionTreeClassifier,
+        BaggingClassifier,
+        AdaBoostClassifier,
+        GradientBoostingClassifier,
+        HistGradientBoostingClassifier,
     ],
     "CLUSTER": [
-        mk_cluster.KMeans,
-        mk_cluster.GaussianMixture,
-        mk_cluster.DBSCAN,
+        KMeans,
+        GaussianMixture,
+        DBSCAN,
     ],
     "DIMENSIONALITY_REDUCTION": [
-        mk_decomposition.FactorAnalysis,
-        mk_decomposition.PCA,
-        mk_decomposition.ICA,
-        mk_decomposition.FastICA,
-        mk_manifold.TSNE,
-        mk_manifold.UMAP,
+        FactorAnalysis,
+        PCA,
+        ICA,
+        FastICA,
+        TSNE,
+        UMAP,
     ],
 }
 
