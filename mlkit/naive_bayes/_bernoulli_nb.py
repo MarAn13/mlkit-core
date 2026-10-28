@@ -69,9 +69,16 @@ class BernoulliNB(BaseNB):
         if (x < 0.0).any():
             raise ValueError("Expected non-negative values in x")
 
-        x = self._binarize(x)
-
         n_features = x.shape[1]
+
+        if self.binarize is None:
+            has_more_than_two = any(
+                np.unique_values(x[:, i]).size > 2 for i in range(n_features)
+            )
+            if has_more_than_two:
+                raise ValueError("Expected boolean features when binarize=None")
+
+        x = self._binarize(x)
 
         match self.alpha:
             case float():
