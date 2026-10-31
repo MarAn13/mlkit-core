@@ -2,10 +2,10 @@ import numpy as np
 
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import Float1D, Int1D, RandomStateType
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval, validate_params
 
 
-@_validate_params(
+@validate_params(
     {
         "n_samples": (Interval(int, 1, None, "left"),),
         "n_features": (Interval(int, 1, None, "left"),),
@@ -76,16 +76,6 @@ def make_classification(
 
     rng = np.random.default_rng(random_state)
 
-    # sample vertices from hypercube
-    # to be used as cluster centers
-    sampled_vertices = np.empty((0, n_informative))
-    while len(sampled_vertices) < n_clusters:
-        n_vert_remaining = n_clusters - len(sampled_vertices)
-        sampled = rng.choice([-1, 1], size=(n_vert_remaining * 2, n_informative))
-        sampled_vertices = np.unique(np.vstack([sampled_vertices, sampled]), axis=0)
-
-    sampled_vertices = sampled_vertices[:n_clusters] * class_sep
-
     match weights:
         case None:
             weights_ = np.full(n_classes, fill_value=1.0 / n_classes)
@@ -97,6 +87,46 @@ def make_classification(
 
             # normalize
             weights_ = weights / weights.sum()
+
+    match shift:
+        case None:
+            shift_ = rng.uniform(low=-class_sep, high=class_sep + 1)
+
+        case float():
+            shift_ = shift
+
+        case np.ndarray():
+            if not np.issubdtype(shift, np.number) or shift.size != n_features:
+                raise ValueError(
+                    "Expected numeric np.ndarray for shift with shape (n_features,)"
+                )
+
+            shift_ = shift.astype(np.float64)
+
+    match scale:
+        case None:
+            scale_ = rng.uniform(low=1, high=101)
+
+        case float():
+            scale_ = scale
+
+        case np.ndarray():
+            if scale.size != n_features or (scale < 0.0).any():
+                raise ValueError(
+                    "Expected positive numeric np.ndarray for scale with shape (n_features,)"
+                )
+
+            scale_ = scale.astype(np.float64)
+
+    # sample vertices from hypercube
+    # to be used as cluster centers
+    sampled_vertices = np.empty((0, n_informative))
+    while len(sampled_vertices) < n_clusters:
+        n_vert_remaining = n_clusters - len(sampled_vertices)
+        sampled = rng.choice([-1, 1], size=(n_vert_remaining * 2, n_informative))
+        sampled_vertices = np.unique(np.vstack([sampled_vertices, sampled]), axis=0)
+
+    sampled_vertices = sampled_vertices[:n_clusters] * class_sep
 
     n_samples_noise = int(flip_y * n_samples)
     samples_per_class = ((n_samples - n_samples_noise) * weights_).astype(np.int64)
@@ -141,11 +171,13 @@ def make_classification(
 
     x_redundant = np.empty((n_samples, n_redundant), dtype=np.float64)
     for i in range(n_redundant):
-        scale = rng.normal(size=n_informative)
-        scale_norm = safe_divide(
-            scale - scale.min(), scale.max() - scale.min(), fill_val=0.0
+        comb_scale = rng.normal(size=n_informative)
+        comb_scale_norm = safe_divide(
+            comb_scale - comb_scale.min(),
+            comb_scale.max() - comb_scale.min(),
+            fill_val=0.0,
         )
-        x_redundant[:, i] = np.mean(x_informative * scale_norm, axis=1)
+        x_redundant[:, i] = np.mean(x_informative * comb_scale_norm, axis=1)
 
     x = np.concatenate([x_informative, x_redundant], axis=1)
     x_repeated = x[:, rng.choice(x.shape[1], size=n_repeated)]
@@ -155,39 +187,7 @@ def make_classification(
         x_useless = rng.normal(size=(n_samples, n_useless))
         x = np.concatenate([x, x_useless], axis=1)
 
-    match shift:
-        case None:
-            shift_ = rng.uniform(low=-class_sep, high=class_sep + 1)
-
-        case float():
-            shift_ = shift
-
-        case np.ndarray():
-            if not np.issubdtype(shift, np.number) or shift.size != n_features:
-                raise ValueError(
-                    "Expected numeric np.ndarray for shift with shape (n_features,)"
-                )
-
-            shift_ = shift.astype(np.float64)
-
-    x += shift_
-
-    match scale:
-        case None:
-            scale_ = rng.uniform(low=1, high=101)
-
-        case float():
-            scale_ = scale
-
-        case np.ndarray():
-            if scale.size != n_features or (scale < 0.0).any():
-                raise ValueError(
-                    "Expected positive numeric np.ndarray for scale with shape (n_features,)"
-                )
-
-            scale_ = scale.astype(np.float64)
-
-    x *= scale_
+    x = (x + shift_) * scale_
 
     if shuffle:
         indices = np.arange(n_samples)
