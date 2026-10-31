@@ -128,18 +128,20 @@ def make_classification(
 
     sampled_vertices = sampled_vertices[:n_clusters] * class_sep
 
-    n_samples_noise = int(flip_y * n_samples)
-    samples_per_class = ((n_samples - n_samples_noise) * weights_).astype(np.int64)
+    samples_per_class = (n_samples * weights_).astype(np.int64)
 
     # add remaining samples (because of floor rounding)
-    n_rem_samples = (n_samples - n_samples_noise) - samples_per_class.sum()
+    n_rem_samples = n_samples - samples_per_class.sum()
     if n_rem_samples > 0:
         np.add.at(samples_per_class, rng.choice(n_classes, size=n_rem_samples), 1)
 
-    # add noise
-    np.add.at(samples_per_class, rng.choice(n_classes, size=n_samples_noise), 1)
-
     y = np.arange(n_classes, dtype=np.int64).repeat(samples_per_class)
+
+    # make noisy labels
+    n_samples_noise = int(flip_y * n_samples)
+    noise_indices = rng.choice(n_samples, size=n_samples_noise, replace=False)
+    noise_labels = rng.choice(n_classes, size=n_samples_noise)
+    y[noise_indices] = noise_labels
 
     samples_per_cluster = np.empty(n_clusters, dtype=np.int64)
     for k in range(n_classes):
