@@ -3,7 +3,7 @@ from typing import ClassVar, Literal, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseRegressor
+from mlkit.base import BaseRegressor, _fit_context
 from mlkit.dummy import DummyRegressor
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._typing import (
@@ -13,7 +13,6 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import _validate_params
 
 from ._base import BaseHistGradientBoosting
 
@@ -101,7 +100,7 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
 
         self.loss = loss
 
-    @_validate_params
+    @_fit_context
     def fit(
         self,
         x: ArrayLike,

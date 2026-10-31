@@ -7,6 +7,7 @@ from mlkit.base import (
     BaseClassifier,
     DecisionFunctionMixin,
     ProbabilityMixin,
+    _fit_context,
 )
 from mlkit.dummy import DummyClassifier
 from mlkit.utils._loss import _LOSSES
@@ -19,7 +20,6 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import _validate_params
 
 from ._base import BaseHistGradientBoosting
 
@@ -111,7 +111,7 @@ class HistGradientBoostingClassifier(
         self.loss = loss
         self.class_weight = class_weight
 
-    @_validate_params
+    @_fit_context
     def fit(
         self,
         x: ArrayLike,
