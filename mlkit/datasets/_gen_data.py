@@ -162,14 +162,14 @@ def make_classification(
                 1,
             )
 
-    cov = np.eye(n_informative)
-    x_informative = np.concatenate(
-        [
-            rng.multivariate_normal(mean=vertex, cov=cov, size=n_vertex_samples)
-            for vertex, n_vertex_samples in zip(sampled_vertices, samples_per_cluster)
-        ],
-        axis=0,
-    )
+    x_informative = np.empty((0, n_informative), dtype=np.float64)
+    for vertex, n_vertex_samples in zip(sampled_vertices, samples_per_cluster):
+        A = rng.uniform(-1.0, 1.0, size=(n_informative, n_informative))
+        cluster_cov = A.T @ A
+        cluster_samples = rng.multivariate_normal(
+            mean=vertex, cov=cluster_cov, size=n_vertex_samples
+        )
+        x_informative = np.vstack([x_informative, cluster_samples])
 
     x_redundant = np.empty((n_samples, n_redundant), dtype=np.float64)
     for i in range(n_redundant):
@@ -200,3 +200,19 @@ def make_classification(
         rng.shuffle(x, axis=1)
 
     return x, y
+
+
+def make_regression(
+    n_samples: int = 100,
+    n_features: int = 100,
+    *,
+    n_informative: int = 10,
+    n_targets: int = 1,
+    bias: float = 0.0,
+    effective_rank: int | None = None,
+    tail_strength: float = 0.5,
+    noise: float = 0.0,
+    shuffle: bool = True,
+    coef: bool = False,
+    random_state: RandomStateType = None,
+): ...
