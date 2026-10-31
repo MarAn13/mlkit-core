@@ -101,10 +101,18 @@ def _check_type_alias(val: Any, alias: Any) -> bool:
         allowed_values = get_args(alias)
         if val in allowed_values:
             return True
+
         return hasattr(val, "value") and val.value in allowed_values
 
     actual_type = getattr(alias, "__value__", alias)
     origin = get_origin(actual_type)
+
+    # if the alias is NumPy array variant but val is a list, reject
+    is_array_alias = (
+        origin is np.ndarray or getattr(actual_type, "__name__", "") == "ndarray"
+    )
+    if is_array_alias and not isinstance(val, np.ndarray):
+        return False
 
     # complex alias
     if origin is not None or hasattr(alias, "__value__"):
@@ -118,6 +126,7 @@ def _check_type_alias(val: Any, alias: Any) -> bool:
         for sub_arg in args:
             if _check_type_alias(val, sub_arg):
                 return True
+
         return False
 
     if alias is Callable and callable(val):
