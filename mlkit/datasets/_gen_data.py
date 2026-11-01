@@ -265,3 +265,153 @@ def make_regression(
         y = y[sample_indices]
 
     return x, y
+
+
+@validate_params(
+    {
+        "n_samples": (Interval(int, 1, None, "left"), Int1D),
+        "n_features": (Interval(int, 1, None, "left"),),
+        "centers": (Interval(int, 1, None, "left"), Float2D, None),
+        "cluster_std": (Interval(float, 0.0, None, "neither"), Float1D),
+        "center_box": (tuple[float, float],),
+        "shuffle": (bool,),
+        "random_state": (RandomStateType,),
+        "return_centers": (bool,),
+    }
+)
+def make_blobs(
+    n_samples: int | Int1D = 100,
+    n_features: int = 2,
+    *,
+    centers: int | Float2D | None = None,
+    cluster_std: float | Float1D = 1.0,
+    center_box: tuple[float, float] = (-10.0, 10.0),
+    shuffle: bool = True,
+    random_state: RandomStateType = None,
+    return_centers: bool = False,
+) -> tuple[Float2D, Int1D] | tuple[Float2D, Int1D, Float2D]:
+    """Generate isotropic Gaussian blobs for clustering.
+
+    Args:
+        n_samples: The total number of samples, or the number of samples per cluster.
+            - if `int`, it is the total number of points equally divided among clusters
+            - if integer-valued `np.ndarray`, each element of the sequence indicates the number of samples per cluster. Expected shape is `(n_clusters,)`
+        n_features: Number of features for each sample.
+        centers: The number of centers to generate, or the fixed center locations. If `n_samples` is an `int` and `centers` is `None`, 3 centers are generated. If `n_samples` is integer-value `np.ndarray`, `centers` must be either `None` or a floating-valued `np.ndarray` of length equal to the length of `n_samples`. In case of `centers` being a floating-valued `np.ndarray`, the expected shape is `(n_centers, n_features)`.
+        cluster_std: The standard deviation of the clusters. Expects a float scalar, or a floating-valued `np.ndarray` of shape `(n_clusters,)`.
+        center_box: The bounding box for each cluster center when centers are generated at random. Expected a floating-valued 2-element tuple with format `(min,max)`.
+        shuffle: Shuffle the samples.
+        random_state: Determines random number generation for dataset creation.
+        return_centers: If `True`, then return the centers of each cluster.
+
+    Returns:
+        x: Generated features of shape `(n_samples, n_features)`.
+        y: Generated integer labels for cluster membership of each sample of shape `(n_samples,)`.
+        centers: The centers of each cluster of shape `(n_centers, n_features)`. Only returned if `return_centers=True`.
+    """
+    rng = np.random.default_rng(random_state)
+
+    if center_box[0] > center_box[1]:
+        raise ValueError("Expected center_box to have (min, max) format")
+
+    match n_samples:
+        case int():
+            n_samples_ = n_samples
+        case np.ndarray():
+            if (n_samples < 0).any():
+                raise ValueError("Expected positive np.ndarray for n_samples")
+
+            n_samples_ = n_samples.sum()
+
+    match centers:
+        case None:
+            if isinstance(n_samples, np.ndarray):
+                n_clusters = n_samples.size
+                samples_per_cluster = n_samples
+            else:
+                n_clusters = 3
+                samples_per_cluster = np.full(
+                    n_clusters, fill_value=n_samples_ // n_clusters, dtype=np.int64
+                )
+
+                samples_rem = n_samples_ - samples_per_cluster.sum()
+                np.add.at(
+                    samples_per_cluster, rng.choice(n_clusters, size=samples_rem), 1
+                )
+
+            centers_ = rng.uniform(*center_box, size=(n_clusters, n_features))
+
+        case int():
+            if isinstance(n_samples, np.ndarray):
+                raise ValueError("Expected n_samples to be a scalar integer")
+
+            n_clusters = centers
+            samples_per_cluster = np.full(
+                n_clusters, fill_value=n_samples_ // n_clusters, dtype=np.int64
+            )
+
+            samples_rem = n_samples_ - samples_per_cluster.sum()
+            np.add.at(samples_per_cluster, rng.choice(n_clusters, size=samples_rem), 1)
+
+            centers_ = rng.uniform(*center_box, size=(n_clusters, n_features))
+
+        case np.ndarray():
+            if centers.shape[1] != n_features:
+                raise ValueError("Expected centers of shape (n_centers, n_features)")
+
+            n_clusters = centers.shape[0]
+
+            if isinstance(n_samples, np.ndarray):
+                if n_samples.size != n_clusters:
+                    raise ValueError(
+                        "Expected n_samples and centers to have equal length"
+                    )
+
+                samples_per_cluster = n_samples
+            else:
+                samples_per_cluster = np.full(
+                    n_clusters, fill_value=n_samples_ // n_clusters, dtype=np.int64
+                )
+
+                samples_rem = n_samples_ - samples_per_cluster.sum()
+                np.add.at(
+                    samples_per_cluster, rng.choice(n_clusters, size=samples_rem), 1
+                )
+
+            centers_ = centers
+
+    match cluster_std:
+        case float():
+            cluster_std_ = np.full(n_clusters, fill_value=cluster_std, dtype=np.float64)
+        case np.ndarray():
+            if cluster_std.size != n_clusters:
+                raise ValueError("Expected cluster_std of shape (n_clusters,)")
+
+            cluster_std_ = cluster_std
+
+    x = np.empty((n_samples_, n_features), dtype=np.float64)
+    index_k = 0
+    for k in range(n_clusters):
+        samples_k = samples_per_cluster[k]
+
+        x[index_k : index_k + samples_k] = rng.normal(
+            loc=centers_[k],
+            scale=cluster_std_[k],
+            size=(samples_k, n_features),
+        )
+        index_k += samples_k
+
+    y = np.arange(n_clusters, dtype=np.int64).repeat(samples_per_cluster)
+
+    if shuffle:
+        indices = np.arange(n_samples_)
+        rng.shuffle(indices)
+        x = x[indices]
+        y = y[indices]
+
+    if return_centers:
+        return x, y, centers_
+
+    return x, y
+
+
