@@ -190,6 +190,18 @@ def _is_value_valid(val: Any, valid_options: list | tuple) -> bool:
         `True` if the value satisfies at least one constraint option, `False` otherwise.
     """
     for option in valid_options:
+        # tuple validation
+        if isinstance(option, types.GenericAlias) and option.__origin__ is tuple:
+            # validate inner constraints of the tuple and rebind the option to tuple to validate the type itself later on
+            if not (
+                isinstance(val, tuple)
+                and len(val) == len(option.__args__)
+                and all(isinstance(v, t) for v, t in zip(val, option.__args__))
+            ):
+                continue
+
+            option = tuple
+
         # custom Numpy arrays check
         if hasattr(option, "__value__") and _check_array_type(val, option):
             return True
