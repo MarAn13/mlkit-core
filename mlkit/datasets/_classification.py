@@ -1,0 +1,202 @@
+import numpy as np
+
+from mlkit.utils._ops import safe_divide
+from mlkit.utils._typing import Float1D, Float2D, Int1D, RandomStateType
+from mlkit.utils._validation import Interval, validate_params
+
+
+@validate_params(
+    {
+        "n_samples": (Interval(int, 1, None, "left"),),
+        "n_features": (Interval(int, 1, None, "left"),),
+        "n_informative": (Interval(int, 0, None, "left"),),
+        "n_redundant": (Interval(int, 0, None, "left"),),
+        "n_repeated": (Interval(int, 0, None, "left"),),
+        "n_classes": (Interval(int, 1, None, "left"),),
+        "n_clusters_per_class": (Interval(int, 1, None, "left"),),
+        "weights": (Float1D, None),
+        "flip_y": (Interval(float, 0.0, 1.0, "both"),),
+        "class_sep": (Interval(float, 0.0, None, "neither"),),
+        "shift": (float, Int1D, Float1D, None),
+        "scale": (Interval(float, 0.0, None, "neither"), Int1D, Float1D, None),
+        "shuffle": (bool,),
+        "random_state": (RandomStateType,),
+    }
+)
+def make_classification(
+    n_samples: int = 100,
+    n_features: int = 20,
+    *,
+    n_informative: int = 2,
+    n_redundant: int = 2,
+    n_repeated: int = 0,
+    n_classes: int = 2,
+    n_clusters_per_class: int = 2,
+    weights: Float1D | None = None,
+    flip_y: float = 0.01,
+    class_sep: float = 1.0,
+    shift: float | Int1D | Float1D | None = 0.0,
+    scale: float | Int1D | Float1D | None = 1.0,
+    shuffle: bool = True,
+    random_state: RandomStateType = None,
+) -> tuple[Float2D, Int1D]:
+    """Generate a random classification problem.
+
+    Args:
+        n_samples: Number of samples.
+        n_features: Total number of features. These comprise `n_informative` informative features, `n_redundant` redundant features, `n_repeated` duplicated features and `n_features-n_informative-n_redundant-n_repeated` useless features drawn at random.
+        n_informative: Number of informative features. Each class is composed of a number of gaussian clusters each located around the vertices of a hypercube in a subspace of dimension `n_informative`. For each cluster, informative features are drawn independently from `N(0, 1)` and then randomly linearly combined within each cluster in order to add covariance. The clusters are then placed on the vertices of the hypercube.
+        n_redundant: Number of redundant features. These features are generated as random linear combinations of the informative features.
+        n_repeated: Number of duplicated features, drawn randomly from the informative and the redundant features.
+        n_classes: Number of classes.
+        n_clusters_per_class: Number of clusters per class.
+        weights: The proportions of samples assigned to each class. If `None`, then classes are balanced. If floating-valued `np.ndarray` of shape `(n_classes,)`, then the weights are normalized to sum up to 1.0.
+        flip_y: The fraction of samples whose class is assigned randomly. Larger values introduce noise in the labels and make the classification task harder.
+        class_sep: The factor multiplying the hypercube size. Larger values spread out the clusters/classes and make the classification task easier.
+        shift: Shift features by the specified value. If `None`, then features are shifted by a random value drawn in `[-class_sep, class_sep]`. Otherwise, a scalar or `(n_features,)` shape is expected.
+        scale: Multiply features by the specified value. If `None`, then features are scaled by a random value drawn in `[1, 100]`. Otherwise, a scalar or `(n_features,)` shape is expected. Note that scaling happens after shifting.
+        shuffle: Shuffle the samples and the features.
+        random_state: Determines random number generation for dataset creation.
+
+    Returns:
+        Generated features of shape `(n_samples, n_features)`.
+        Generated contiguous integer-valued labels of shape `(n_samples,)`.
+    """
+    n_clusters = n_classes * n_clusters_per_class
+    if n_clusters > 2**n_informative:
+        raise ValueError(
+            "n_classes * n_clusters_per_class must be less than or equal to 2**n_informative (hypercube vertices constraint)"
+        )
+
+    n_useless = n_features - n_informative - n_redundant - n_repeated
+    if n_useless < 0:
+        raise ValueError(
+            "Expected (n_features - n_informative - n_redundant - n_repeated) >= 0"
+        )
+
+    rng = np.random.default_rng(random_state)
+
+    match weights:
+        case None:
+            weights_ = np.full(n_classes, fill_value=1.0 / n_classes)
+        case np.ndarray():
+            if weights.size != n_classes or (weights < 0.0).any():
+                raise ValueError(
+                    "Expected non-negative numeric np.ndarray for weights of shape (n_classes,)"
+                )
+
+            # normalize
+            weights_ = weights / weights.sum()
+
+    match shift:
+        case None:
+            shift_ = rng.uniform(low=-class_sep, high=class_sep + 1)
+
+        case float():
+            shift_ = shift
+
+        case np.ndarray():
+            if not np.issubdtype(shift, np.number) or shift.size != n_features:
+                raise ValueError(
+                    "Expected numeric np.ndarray for shift with shape (n_features,)"
+                )
+
+            shift_ = shift.astype(np.float64)
+
+    match scale:
+        case None:
+            scale_ = rng.uniform(low=1, high=101)
+
+        case float():
+            scale_ = scale
+
+        case np.ndarray():
+            if scale.size != n_features or (scale < 0.0).any():
+                raise ValueError(
+                    "Expected positive numeric np.ndarray for scale with shape (n_features,)"
+                )
+
+            scale_ = scale.astype(np.float64)
+
+    # sample vertices from hypercube
+    # to be used as cluster centers
+    sampled_vertices = np.empty((0, n_informative))
+    while len(sampled_vertices) < n_clusters:
+        n_vert_remaining = n_clusters - len(sampled_vertices)
+        sampled = rng.choice([-1, 1], size=(n_vert_remaining * 2, n_informative))
+        sampled_vertices = np.unique(np.vstack([sampled_vertices, sampled]), axis=0)
+
+    sampled_vertices = sampled_vertices[:n_clusters] * class_sep
+
+    samples_per_class = (n_samples * weights_).astype(np.int64)
+
+    # add remaining samples (because of floor rounding)
+    n_rem_samples = n_samples - samples_per_class.sum()
+    if n_rem_samples > 0:
+        np.add.at(samples_per_class, rng.choice(n_classes, size=n_rem_samples), 1)
+
+    y = np.arange(n_classes, dtype=np.int64).repeat(samples_per_class)
+
+    # make noisy labels
+    n_samples_noise = int(flip_y * n_samples)
+    noise_indices = rng.choice(n_samples, size=n_samples_noise, replace=False)
+    noise_labels = rng.choice(n_classes, size=n_samples_noise)
+    y[noise_indices] = noise_labels
+
+    samples_per_cluster = np.empty(n_clusters, dtype=np.int64)
+    for k in range(n_classes):
+        n_samples_k = samples_per_class[k]
+        n_samples_k_per_cluster = n_samples_k // n_clusters_per_class
+        index_k_start = k * n_clusters_per_class
+        index_k_end = (k + 1) * n_clusters_per_class
+
+        samples_per_cluster[index_k_start:index_k_end] = np.full(
+            n_clusters_per_class, fill_value=n_samples_k_per_cluster, dtype=np.int64
+        )
+
+        n_samples_k_rem = n_samples_k - n_samples_k_per_cluster * n_clusters_per_class
+        if n_samples_k_rem > 0:
+            np.add.at(
+                samples_per_cluster,
+                rng.choice(n_clusters_per_class, size=n_samples_k_rem) + index_k_start,
+                1,
+            )
+
+    x_informative = np.empty((0, n_informative), dtype=np.float64)
+    for vertex, n_vertex_samples in zip(sampled_vertices, samples_per_cluster):
+        A = rng.uniform(-1.0, 1.0, size=(n_informative, n_informative))
+        cluster_cov = A.T @ A
+        cluster_samples = rng.multivariate_normal(
+            mean=vertex, cov=cluster_cov, size=n_vertex_samples
+        )
+        x_informative = np.vstack([x_informative, cluster_samples])
+
+    x_redundant = np.empty((n_samples, n_redundant), dtype=np.float64)
+    for i in range(n_redundant):
+        comb_scale = rng.normal(size=n_informative)
+        comb_scale_norm = safe_divide(
+            comb_scale - comb_scale.min(),
+            comb_scale.max() - comb_scale.min(),
+            fill_val=0.0,
+        )
+        x_redundant[:, i] = np.mean(x_informative * comb_scale_norm, axis=1)
+
+    x = np.concatenate([x_informative, x_redundant], axis=1)
+    x_repeated = x[:, rng.choice(x.shape[1], size=n_repeated)]
+    x = np.concatenate([x, x_repeated], axis=1)
+
+    if n_useless > 0:
+        x_useless = rng.normal(size=(n_samples, n_useless))
+        x = np.concatenate([x, x_useless], axis=1)
+
+    x = (x + shift_) * scale_
+
+    if shuffle:
+        indices = np.arange(n_samples)
+        rng.shuffle(indices)
+        x = x[indices]
+        y = y[indices]
+
+        rng.shuffle(x, axis=1)
+
+    return x, y
