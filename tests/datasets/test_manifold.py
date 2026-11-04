@@ -13,7 +13,17 @@ for dataset_func in [make_s_curve, make_swiss_roll, make_spiral]:
     grid = build_valid_param_grid(dataset_func)
     cases = generate_cartesian_params(grid)
     for case in cases:
-        ALL_TEST_CASES.append((dataset_func, case))
+        param_dict = case.values[0]
+
+        # rewrap the arguments so that tuple is processed correctly
+        ALL_TEST_CASES.append(
+            pytest.param(
+                dataset_func,
+                param_dict,
+                id=f"{dataset_func.__name__}-{case.id}",
+                marks=case.marks,
+            )
+        )
 
 
 def assert_projection(x, t):
