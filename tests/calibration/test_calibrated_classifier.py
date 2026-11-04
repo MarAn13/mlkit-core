@@ -36,7 +36,12 @@ def ctx(request, data_classification_multiclass):
     calibrated_model = CalibratedClassifier(estimator=base_estimator, method=method)
     calibrated_model.fit(x, y)
 
-    return {"model": calibrated_model, "x": x, "y": y}
+    return {
+        "model": calibrated_model,
+        "x": x,
+        "y": y,
+        "n_classes": data_classification_multiclass["linear"]["n_classes"],
+    }
 
 
 def test_predict(ctx):
@@ -57,13 +62,14 @@ def test_predict(ctx):
 def test_predict_proba(ctx):
     model = ctx["model"]
     x = ctx["x"]
+    n_classes = ctx["n_classes"]
+    n_samples = len(x)
 
     proba = model.predict_proba(x)
 
     assert proba.ndim == 2, f"Expected 2D probabilities, got {proba.ndim}D"
-    n_samples = x.shape[0]
-    assert proba.shape == (n_samples, model.n_classes_), (
-        f"Expected probabilities of shape ({n_samples}, {model.n_classes_}), got {proba.shape}"
+    assert proba.shape == (n_samples, n_classes), (
+        f"Expected probabilities of shape ({n_samples}, {n_classes}), got {proba.shape}"
     )
     assert np.issubdtype(proba.dtype, np.floating), (
         f"Probabilities must be floating-valued, got {proba.dtype}"
@@ -76,8 +82,8 @@ def test_predict_proba(ctx):
 def test_predict_log_proba(ctx):
     model = ctx["model"]
     x = ctx["x"]
-    n_samples = x.shape[0]
-    n_classes = model.n_classes_
+    n_classes = ctx["n_classes"]
+    n_samples = len(x)
 
     log_proba = model.predict_log_proba(x)
     assert log_proba.shape == (n_samples, n_classes), (

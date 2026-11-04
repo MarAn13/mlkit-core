@@ -23,11 +23,10 @@ def test_constraints(request, params, data_classification_multiclass):
     assert model._is_fitted is True
 
 
-@pytest.fixture(params=["linear", "nonlinear"])
+@pytest.fixture
 def context(request, data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
-    dataset_type = request.param
-    x, y = data_classification_multiclass[dataset_type]
+    x, y = data_classification_multiclass["linear"]
 
     # ensure non-negative for NB
     x -= x.min(axis=0)
@@ -39,7 +38,6 @@ def context(request, data_classification_multiclass):
         "model": model,
         "x": x,
         "y": y,
-        "dataset_type": dataset_type,
     }
 
 

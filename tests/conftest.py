@@ -99,6 +99,8 @@ def _base_data_generator(
     random_state = kwargs.get("random_state", 42)
     rng = np.random.default_rng(random_state)
 
+    results = {}
+
     match problem:
         case "regression":
             x_lin, y_lin = make_regression(
@@ -116,6 +118,8 @@ def _base_data_generator(
 
         case "classification":
             n_classes = kwargs.get("n_classes", 2)
+            results["linear"]["n_classes"] = n_classes
+            results["nonlinear"]["n_classes"] = n_classes
 
             x_lin, y_lin = make_classification(
                 n_samples=n_samples,
@@ -129,6 +133,8 @@ def _base_data_generator(
                 random_state=rng,
             )
 
+            results["linear"]["classes"] = np.unique(y_lin)
+
             factors = rng.uniform(0.5, 1.0 - 1e-15, size=n_classes)
 
             x_nlin, y_nlin = make_circles(
@@ -139,6 +145,8 @@ def _base_data_generator(
                 shuffle=True,
                 random_state=rng,
             )
+
+            results["nonlinear"]["classes"] = np.unique(y_nlin)
 
         case "clustering":
             x_lin, y_lin = make_blobs(
@@ -176,11 +184,10 @@ def _base_data_generator(
                 random_state=rng,
             )
 
-    return {
-        "linear": (x_lin, y_lin),
-        "nonlinear": (x_nlin, y_nlin),
-        "n_classes": n_classes,
-    }
+    results["linear"]["data"] = x_lin, y_lin
+    results["nonlinear"]["data"] = x_nlin, y_nlin
+
+    return results
 
 
 # ==========================

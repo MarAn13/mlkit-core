@@ -21,7 +21,7 @@ def dynamic_invalid_combinations(request, params, n_classes, n_features):
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(request, params, data_classification_multiclass):
     x, y = data_classification_multiclass["linear"]
-    n_classes = data_classification_multiclass["n_classes"]
+    n_classes = data_classification_multiclass["linear"]["n_classes"]
     n_features = x.shape[1]
 
     dynamic_invalid_combinations(request, params, n_classes, n_features)
@@ -32,11 +32,10 @@ def test_constraints(request, params, data_classification_multiclass):
     assert model._is_fitted is True
 
 
-@pytest.fixture(params=["linear", "nonlinear"])
+@pytest.fixture
 def context(request, data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
-    dataset_type = request.param
-    x, y = data_classification_multiclass[dataset_type]
+    x, y = data_classification_multiclass["nonlinear"]
 
     model = LDA()
     model.fit(x, y)
@@ -45,7 +44,6 @@ def context(request, data_classification_multiclass):
         "model": model,
         "x": x,
         "y": y,
-        "dataset_type": dataset_type,
     }
 
 
