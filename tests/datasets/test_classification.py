@@ -24,11 +24,9 @@ def test_constraints(params):
         error_msg = str(e)
 
         if any(known_error in error_msg for known_error in KNOWN_VALIDATION_ERRORS):
-            pytest.mark.xfail(reason=error_msg)
+            pytest.xfail(reason=error_msg)
 
         raise e
-
-    n_samples = params.get("n_samples", 100)
 
     assert isinstance(x, np.ndarray), "Expected x to be np.ndarray"
     assert x.ndim == 2, f"Expected 2D generated features, got {x.ndim}D"

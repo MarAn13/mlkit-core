@@ -64,7 +64,7 @@ def test_constraints_blobs(params):
         if any(
             known_error in error_msg for known_error in KNOWN_VALIDATION_ERRORS["BLOBS"]
         ):
-            pytest.mark.xfail(reason=error_msg)
+            pytest.xfail(reason=error_msg)
 
         raise e
 
@@ -91,7 +91,7 @@ def test_constraints_circles(params):
             known_error in error_msg
             for known_error in KNOWN_VALIDATION_ERRORS["CIRCLES"]
         ):
-            pytest.mark.xfail(reason=error_msg)
+            pytest.xfail(reason=error_msg)
 
         raise e
 
@@ -110,7 +110,7 @@ def test_constraints_moons(params):
         if any(
             known_error in error_msg for known_error in KNOWN_VALIDATION_ERRORS["MOONS"]
         ):
-            pytest.mark.xfail(reason=error_msg)
+            pytest.xfail(reason=error_msg)
 
         raise e
 
