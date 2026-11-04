@@ -41,6 +41,9 @@ def make_regression(
         Generated features of shape `(n_samples, n_features)`.
         Generated floating-valued scalar target of shape `(n_samples,)`.
     """
+    if n_features < n_informative:
+        raise ValueError("n_informative must be less than or equal to n_features")
+
     rng = np.random.default_rng(random_state)
 
     x = rng.standard_normal(size=(n_samples, n_features))
