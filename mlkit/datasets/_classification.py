@@ -9,7 +9,7 @@ from mlkit.utils._validation import Interval, validate_params
     {
         "n_samples": (Interval(int, 1, None, "left"),),
         "n_features": (Interval(int, 1, None, "left"),),
-        "n_informative": (Interval(int, 0, None, "left"),),
+        "n_informative": (Interval(int, 1, None, "left"),),
         "n_redundant": (Interval(int, 0, None, "left"),),
         "n_repeated": (Interval(int, 0, None, "left"),),
         "n_classes": (Interval(int, 1, None, "left"),),
