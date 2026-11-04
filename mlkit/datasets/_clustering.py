@@ -187,7 +187,7 @@ def make_circles(
 
     Returns:
         x: Generated features of shape `(n_samples, 2)`.
-        y: Generated integer labels `{0, 1}` for class membership of each sample of shape `(n_samples,)`.
+        y: Generated integer labels for class membership of each sample of shape `(n_samples,)`.
     """
     rng = np.random.default_rng(random_state)
 
@@ -218,7 +218,7 @@ def make_circles(
 
             if (factor < 0.0).any():
                 raise ValueError(
-                    "Expected floating-valued np.ndarray in range [0.0, 1.0)"
+                    "Expected floating-valued np.ndarray in range (0.0, 1.0)"
                 )
 
             factor_ = factor
