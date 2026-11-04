@@ -162,7 +162,7 @@ def make_blobs(
         "random_state": (RandomStateType,),
     }
 )
-def make_circle(
+def make_circles(
     n_samples: int | Int1D = 100,
     n_circles: int = 2,
     *,

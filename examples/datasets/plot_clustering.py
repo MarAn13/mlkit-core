@@ -1,7 +1,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-from mlkit.datasets import make_blobs, make_circle, make_moons
+from mlkit.datasets import make_blobs, make_circles, make_moons
 
 fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 5))
 rng_seed = 42
@@ -27,7 +27,7 @@ x_moons, y_moons = make_moons(
 ax2.scatter(x_moons[:, 0], x_moons[:, 1], c=y_moons)
 ax2.set_title("make_moons")
 
-x_circles, y_circles = make_circle(
+x_circles, y_circles = make_circles(
     n_samples=200,
     n_circles=5,
     factor=np.array([0.8, 0.5, 0.8, 0.8, 0.2]),
