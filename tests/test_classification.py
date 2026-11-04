@@ -7,6 +7,14 @@ def binary_context(classifier_binary_cls, data_classification_binary):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_classification_binary["linear"]["data"]
 
+    # TODO: remove after tag support is added to the models and tests
+    # hardcode forced non-negativity for NB
+    is_naive_bayes = any(
+        base.__name__ == "BaseNB" for base in classifier_binary_cls.__mro__
+    )
+    if is_naive_bayes:
+        x -= x.min(axis=0)
+
     model = classifier_binary_cls()
     model.fit(x, y)
 
@@ -23,6 +31,14 @@ def binary_context(classifier_binary_cls, data_classification_binary):
 def multiclass_context(classifier_multiclass_cls, data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_classification_multiclass["linear"]["data"]
+
+    # TODO: remove after tag support is added to the models and tests
+    # hardcode forced non-negativity for NB
+    is_naive_bayes = any(
+        base.__name__ == "BaseNB" for base in classifier_multiclass_cls.__mro__
+    )
+    if is_naive_bayes:
+        x -= x.min(axis=0)
 
     model = classifier_multiclass_cls()
     model.fit(x, y)

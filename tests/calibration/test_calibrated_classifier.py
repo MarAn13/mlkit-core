@@ -8,16 +8,15 @@ from mlkit.linear_model import LogisticRegression
 from mlkit.svm import SVC
 from tests.utils import build_valid_param_grid, generate_cartesian_params
 
-INVALID_COMBINATIONS = []
-
-
 DYNAMIC_GRID = build_valid_param_grid(CalibratedClassifier)
 
 MODELS_MAPPING = {"LogisticRegression": LogisticRegression(), "SVC": SVC()}
 DYNAMIC_GRID["estimator"] = list(MODELS_MAPPING.keys())
 
+DYNAMIC_GRID["method"] = ["sigmoid", "temperature"]
+
 SKIP_ARGS = ["n_jobs"]
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS, SKIP_ARGS)
+TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, invalid_keys=SKIP_ARGS)
 
 CTX_COMBINATIONS = list(
     itertools.product(DYNAMIC_GRID["estimator"], ["sigmoid", "temperature"])
