@@ -12,7 +12,7 @@ TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(request, params, data_classification_multiclass):
-    x, y = data_classification_multiclass["linear"]
+    x, y = data_classification_multiclass["linear"]["data"]
 
     # ensure non-negative for NB
     x -= x.min(axis=0)
@@ -26,7 +26,7 @@ def test_constraints(request, params, data_classification_multiclass):
 @pytest.fixture
 def context(request, data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
-    x, y = data_classification_multiclass["linear"]
+    x, y = data_classification_multiclass["linear"]["data"]
 
     # ensure non-negative for NB
     x -= x.min(axis=0)

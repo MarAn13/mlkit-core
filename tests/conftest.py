@@ -100,6 +100,8 @@ def _base_data_generator(
     rng = np.random.default_rng(random_state)
 
     results = {}
+    results["linear"] = {}
+    results["nonlinear"] = {}
 
     match problem:
         case "regression":

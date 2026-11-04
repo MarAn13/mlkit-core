@@ -5,7 +5,7 @@ import pytest
 @pytest.fixture
 def binary_context(classifier_binary_cls, data_classification_binary):
     """Dynamically fit model and get metadata for the task."""
-    x, y = data_classification_binary["linear"]
+    x, y = data_classification_binary["linear"]["data"]
 
     model = classifier_binary_cls()
     model.fit(x, y)
@@ -22,7 +22,7 @@ def binary_context(classifier_binary_cls, data_classification_binary):
 @pytest.fixture
 def multiclass_context(classifier_multiclass_cls, data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
-    x, y = data_classification_multiclass["linear"]
+    x, y = data_classification_multiclass["linear"]["data"]
 
     model = classifier_multiclass_cls()
     model.fit(x, y)

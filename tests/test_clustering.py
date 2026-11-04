@@ -5,7 +5,7 @@ import pytest
 @pytest.fixture
 def context(clustering_cls, data_clustering):
     """Dynamically fit model and get metadata for the task."""
-    x, y = data_clustering["linear"]
+    x, y = data_clustering["linear"]["data"]
 
     model = clustering_cls()
     model.fit(x)

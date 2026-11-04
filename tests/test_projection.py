@@ -4,7 +4,7 @@ import pytest
 @pytest.fixture
 def context(projection_cls, data_projection):
     """Dynamically fit model and get metadata for the task."""
-    x, y = data_projection["nonlinear"]
+    x, y = data_projection["nonlinear"]["data"]
 
     model = projection_cls()
     model.fit(x)

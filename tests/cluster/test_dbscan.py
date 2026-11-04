@@ -12,7 +12,7 @@ TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_clustering):
-    x, y = data_clustering["linear"]
+    x, y = data_clustering["linear"]["data"]
 
     model = DBSCAN(**params)
     model.fit(x, y)
