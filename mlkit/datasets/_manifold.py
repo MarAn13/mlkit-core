@@ -185,6 +185,4 @@ def make_s_curve(
     if noise is not None:
         x += rng.normal(scale=noise, size=x.shape)
 
-    t = np.squeeze(t)
-
     return x, t
