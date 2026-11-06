@@ -4,7 +4,12 @@ import numpy as np
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseClassifier, DecisionFunctionMixin, ProbabilityMixin
+from mlkit.base import (
+    BaseClassifier,
+    DecisionFunctionMixin,
+    ProbabilityMixin,
+    _fit_context,
+)
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._loss import BCELoss, CrossEntropyLoss
 from mlkit.utils._ops import (
@@ -25,7 +30,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 from ._ops import init_batch_size
 
@@ -113,7 +118,7 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
         self.random_state = random_state
         self.verbose = verbose
 
-    @_validate_params
+    @_fit_context
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:

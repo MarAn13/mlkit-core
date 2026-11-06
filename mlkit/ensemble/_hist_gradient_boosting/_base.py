@@ -9,7 +9,7 @@ from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.tree._grower._grower_hist_tree import HistTreeGrower
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._loss import BaseLoss
-from mlkit.utils._ops import Binner
+from mlkit.preprocessing import Binner
 from mlkit.utils._typing import (
     Float1D,
     Float2D,

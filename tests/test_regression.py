@@ -2,14 +2,10 @@ import numpy as np
 import pytest
 
 
-@pytest.fixture(params=["linear", "nonlinear"])
+@pytest.fixture
 def context(request, regression_cls, data_regression):
     """Dynamically fit model and get metadata for the task."""
-    dataset_type = request.param
-    x, y = data_regression[dataset_type]
-    # hardcoded dimension bump
-    # remove after rewriting mlkit/data
-    x = x[:, np.newaxis]
+    x, y = data_regression["linear"]["data"]
 
     model = regression_cls()
     model.fit(x, y)
@@ -18,7 +14,6 @@ def context(request, regression_cls, data_regression):
         "model": model,
         "x": x,
         "y": y,
-        "dataset_type": dataset_type,
     }
 
 

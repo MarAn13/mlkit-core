@@ -101,10 +101,18 @@ def _check_type_alias(val: Any, alias: Any) -> bool:
         allowed_values = get_args(alias)
         if val in allowed_values:
             return True
+
         return hasattr(val, "value") and val.value in allowed_values
 
     actual_type = getattr(alias, "__value__", alias)
     origin = get_origin(actual_type)
+
+    # if the alias is NumPy array variant but val is a list, reject
+    is_array_alias = (
+        origin is np.ndarray or getattr(actual_type, "__name__", "") == "ndarray"
+    )
+    if is_array_alias and not isinstance(val, np.ndarray):
+        return False
 
     # complex alias
     if origin is not None or hasattr(alias, "__value__"):
@@ -118,6 +126,7 @@ def _check_type_alias(val: Any, alias: Any) -> bool:
         for sub_arg in args:
             if _check_type_alias(val, sub_arg):
                 return True
+
         return False
 
     if alias is Callable and callable(val):
@@ -129,73 +138,84 @@ def _check_type_alias(val: Any, alias: Any) -> bool:
     return not isinstance(val, np.ndarray) and val == alias
 
 
-def _validate_params(constraints: dict | Callable | None = None) -> Callable:
-    """Decorator for parameter validation.
+def validate_params(constraints: dict[str, Any]) -> Callable:
+    """Decorator to validate arguments passed to a function or method signature.
 
-    Works by indexing '_parameter_constraints' dictionary.
-    Can accept custom constraints via 'constraints' argument.
+    This decorator inspects the runtime arguments passed to the decorated function or method, and validates them using the provided constraints dictionary.
+
+    Args:
+        constraints: Dictionary mapping parameter names to a collection of allowed types, values, or intervals.
+
+    Returns:
+        Decorated function with runtime signature validation.
     """
-    local_constraints = constraints if isinstance(constraints, dict) else None
 
     def decorator(func: Callable) -> Callable:
         sig = inspect.signature(func)
 
         @wraps(func)
-        def wrapper(self, *args: Any, **kwargs: Any) -> Any:
-            if local_constraints is not None:
-                # local custom constraints passed as arg
-                bound_args = sig.bind(self, *args, **kwargs)
-                bound_args.apply_defaults()
-                source_args = bound_args.arguments
-                active_constraints = local_constraints
-            else:
-                # class-specific global constraints
-                active_constraints = getattr(self, "_parameter_constraints", {})
-                source_args = {}
-                for name in active_constraints:
-                    if not hasattr(self, name):
-                        raise AttributeError(
-                            f"{self.__class__.__name__} is missing the '{name}' attribute defined in '_parameter_constraints'"
-                        )
-                    source_args[name] = getattr(self, name)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            # bind and apply defaults to passed arguments
+            bound_args = sig.bind(*args, **kwargs)
+            bound_args.apply_defaults()
+            source_args = bound_args.arguments
 
-            for param_name, valid_options in active_constraints.items():
+            context_name = func.__qualname__
+
+            for param_name, valid_options in constraints.items():
                 if param_name not in source_args:
                     continue
 
                 val = source_args[param_name]
-
-                # check whether any valid option is satisfied
-                is_valid = False
-                for option in valid_options:
-                    if hasattr(option, "__value__") and _check_array_type(val, option):
-                        is_valid = True
-                        break
-                    elif _check_type_alias(val, option):
-                        is_valid = True
-                        break
-                    elif isinstance(option, Interval) and val in option:
-                        is_valid = True
-                        break
-                    # classes and interfaces
-                    elif isinstance(option, type) and isinstance(val, option):
-                        is_valid = True
-                        break
-
-                if not is_valid:
+                if not _is_value_valid(val, valid_options):
                     raise ValueError(
-                        f"Parameter '{param_name}' of '{self.__class__.__name__}' has unsupported value {val!r}"
+                        f"Parameter {param_name!r} of {context_name!r} has unsupported value {val!r}"
                     )
 
-            return func(self, *args, **kwargs)
+            return func(*args, **kwargs)
 
         return wrapper
 
-    # no args in outermost function received
-    if callable(constraints):
-        return decorator(constraints)
-
     return decorator
+
+
+def _is_value_valid(val: Any, valid_options: list | tuple) -> bool:
+    """Validation helper to verify if a value satisfies any of the given constraints.
+
+    Args:
+        val: The parameter value to validate.
+        valid_options: Collection of acceptable types, instances, intervals, or helper structures.
+
+    Returns:
+        `True` if the value satisfies at least one constraint option, `False` otherwise.
+    """
+    for option in valid_options:
+        # tuple validation
+        if isinstance(option, types.GenericAlias) and option.__origin__ is tuple:
+            # validate inner constraints of the tuple and rebind the option to tuple to validate the type itself later on
+            if not (
+                isinstance(val, tuple)
+                and len(val) == len(option.__args__)
+                and all(isinstance(v, t) for v, t in zip(val, option.__args__))
+            ):
+                continue
+
+            option = tuple
+
+        # custom Numpy arrays check
+        if hasattr(option, "__value__") and _check_array_type(val, option):
+            return True
+        # other types check (Callable, python types, etc.)
+        elif _check_type_alias(val, option):
+            return True
+        # Interval specific check
+        elif isinstance(option, Interval) and val in option:
+            return True
+        # class inheritance check
+        elif isinstance(option, type) and isinstance(val, option):
+            return True
+
+    return False
 
 
 def _check_sample_weight(sample_weight: ArrayLike, n_samples: int) -> Float1D:

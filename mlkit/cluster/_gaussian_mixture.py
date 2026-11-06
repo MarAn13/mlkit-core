@@ -6,7 +6,7 @@ from typing import ClassVar, Literal, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseClusterer
+from mlkit.base import BaseClusterer, _fit_context
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import EPS, safe_divide
@@ -19,7 +19,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval, validate_params
 
 from ._kmeans import KMeans, init_kmeans_pp
 
@@ -166,7 +166,7 @@ class GaussianMixture(BaseClusterer):
         self.verbose = verbose
         self.random_state = random_state
 
-    @_validate_params
+    @_fit_context
     def fit(self, x: ArrayLike, y: None = None) -> Self:
         x_arr, _, _ = self._validate_data(x, reset=True)
 
@@ -557,7 +557,7 @@ class GaussianMixture(BaseClusterer):
 
         return log_joint
 
-    @_validate_params({"n_samples": [Interval(int, 1, None, "left")]})
+    @validate_params({"n_samples": [Interval(int, 1, None, "left")]})
     def sample(self, n_samples: int = 1) -> tuple[Float2D, Int1D]:
         """Generate random samples from the fitted Gaussian distribution.
 

@@ -1,10 +1,13 @@
 from abc import ABC, abstractmethod
+from functools import wraps
 from pathlib import Path
-from typing import ClassVar, Literal, Protocol, Self
+from typing import Any, Callable, ClassVar, Literal, Protocol, Self
 
 import joblib
 import numpy as np
 from numpy.typing import ArrayLike
+
+from mlkit.utils._validation import _is_value_valid
 
 from .metrics import (
     accuracy,
@@ -23,8 +26,47 @@ from .utils._validation import (
     _check_array,
     _check_sample_weight,
     _check_x_y,
-    _validate_params,
+    validate_params,
 )
+
+
+def _fit_context(func: Callable) -> Callable:
+    """Decorator for estimator 'fit' methods to validate bound state.
+
+    Validates attributes stored in the instance (`self`) against the class-level `_parameter_constraints`.
+    Should only be used to validate arguments originally passed during `__init__`.
+
+    Args:
+        func: The `fit` method of an estimator instance.
+
+    Returns:
+        Wrapped `fit` method that enforces class-level constraints prior to execution.
+    """
+
+    @wraps(func)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        # fallback if _parameter_constraints is not defined
+        active_constraints = getattr(self, "_parameter_constraints", {})
+        context_name = f"{self.__class__.__name__}"
+
+        # validate attributes bound to the instance
+        for param_name, valid_options in active_constraints.items():
+            if not hasattr(self, param_name):
+                raise AttributeError(
+                    f"{self.__class__.__name__} is missing the {param_name!r} attribute defined in _parameter_constraints"
+                )
+
+            val = getattr(self, param_name)
+
+            # validate instance attribute against class constraints
+            if not _is_value_valid(val, valid_options):
+                raise ValueError(
+                    f"Parameter {param_name!r} of {context_name!r} has unsupported value {val!r}"
+                )
+
+        return func(self, *args, **kwargs)
+
+    return wrapper
 
 
 class _EstimatorProtocol(Protocol):
@@ -43,6 +85,7 @@ class _EstimatorProtocol(Protocol):
         y: ArrayLike | None = None,
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
+        skip_feature_check: bool = False,
     ) -> tuple[Float2D, Int1D | Float1D | None, Float1D | None]: ...
 
     def _check_is_fitted(self) -> None: ...
@@ -137,7 +180,7 @@ class BaseModel(ABC):
             msg = "Operation was not successfull. The model is not fitted yet"
             raise RuntimeError(msg)
 
-    @_validate_params({"filepath": [str]})
+    @validate_params({"filepath": [str]})
     def save(self, filepath: str) -> None:
         """Save the model state.
 
@@ -152,7 +195,7 @@ class BaseModel(ABC):
         state_dict = {k: v for k, v in self.__dict__.items()}
         joblib.dump(state_dict, filepath, compress=3)
 
-    @_validate_params({"filepath": [str]})
+    @validate_params({"filepath": [str]})
     def load(self, filepath: str) -> None:
         """Load the model state.
 
@@ -229,7 +272,7 @@ class BaseClassifier(BaseModel):
     ) -> None:
         super().__init__(random_state=random_state, verbose=verbose)
 
-    @_validate_params
+    @_fit_context
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
@@ -369,7 +412,7 @@ class BaseRegressor(BaseModel):
     ) -> None:
         super().__init__(random_state=random_state, verbose=verbose)
 
-    @_validate_params
+    @_fit_context
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
@@ -433,7 +476,7 @@ class BaseClusterer(BaseModel):
     ) -> None:
         super().__init__(random_state=random_state, verbose=verbose)
 
-    @_validate_params
+    @_fit_context
     def fit(
         self,
         x: ArrayLike,
@@ -478,7 +521,7 @@ class BaseProjection(BaseModel):
     ) -> None:
         super().__init__(random_state=random_state, verbose=verbose)
 
-    @_validate_params
+    @_fit_context
     def fit(self, x: ArrayLike, y: None = None) -> Self:
         x_arr, _, _ = self._validate_data(x, y, reset=True)
         self._fit(x_arr)

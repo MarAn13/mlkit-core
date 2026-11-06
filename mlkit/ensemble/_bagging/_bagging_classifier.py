@@ -4,7 +4,12 @@ import numpy as np
 from joblib import Parallel, delayed
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseClassifier, DecisionFunctionMixin, ProbabilityMixin
+from mlkit.base import (
+    BaseClassifier,
+    DecisionFunctionMixin,
+    ProbabilityMixin,
+    _fit_context,
+)
 from mlkit.metrics import accuracy
 from mlkit.tree import DecisionTreeClassifier
 from mlkit.utils._ops import EPS, safe_divide
@@ -17,7 +22,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import _available_if, _validate_params
+from mlkit.utils._validation import _available_if
 
 from ._base import BaseBagging
 
@@ -101,7 +106,7 @@ class BaggingClassifier(
 
         self.estimator = estimator
 
-    @_validate_params
+    @_fit_context
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:

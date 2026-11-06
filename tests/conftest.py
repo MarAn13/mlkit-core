@@ -1,9 +1,18 @@
 from typing import Literal
 
+import numpy as np
 import pytest
 
 from mlkit.cluster import DBSCAN, GaussianMixture, KMeans
-from mlkit.data import gen_data
+from mlkit.datasets import (
+    make_blobs,
+    make_circles,
+    make_classification,
+    make_friedman1,
+    make_moons,
+    make_regression,
+    make_swiss_roll,
+)
 from mlkit.decomposition import ICA, PCA, FactorAnalysis, FastICA
 from mlkit.discriminant_analysis import LDA, QDA
 from mlkit.dummy import DummyClassifier, DummyRegressor
@@ -87,32 +96,100 @@ def _base_data_generator(
 ) -> dict:
     """Generate linear and nonlinear datasets for selected task."""
     n_samples = kwargs.get("n_samples", 200)
-    n_classes = kwargs.get("n_classes", 2)
     random_state = kwargs.get("random_state", 42)
+    rng = np.random.default_rng(random_state)
 
-    x_lin, y_lin = gen_data(
-        problem=problem,
-        norm=True,
-        linear=True,
-        n_samples=n_samples,
-        n_classes=n_classes,
-        random_state=random_state,
-    )
+    results = {}
+    results["linear"] = {}
+    results["nonlinear"] = {}
 
-    x_nlin, y_nlin = gen_data(
-        problem=problem,
-        norm=True,
-        linear=False,
-        n_samples=n_samples,
-        n_classes=n_classes,
-        random_state=random_state,
-    )
+    match problem:
+        case "regression":
+            x_lin, y_lin = make_regression(
+                n_samples=n_samples,
+                n_features=1,
+                n_informative=1,
+                bias=0.0,
+                noise=0.1,
+                random_state=rng,
+            )
 
-    return {
-        "linear": (x_lin, y_lin),
-        "nonlinear": (x_nlin, y_nlin),
-        "n_classes": n_classes,
-    }
+            x_nlin, y_nlin = make_friedman1(
+                n_samples=n_samples, noise=0.1, random_state=rng
+            )
+
+        case "classification":
+            n_classes = kwargs.get("n_classes", 2)
+            results["linear"]["n_classes"] = n_classes
+            results["nonlinear"]["n_classes"] = n_classes
+
+            x_lin, y_lin = make_classification(
+                n_samples=n_samples,
+                n_features=4,
+                n_informative=3,
+                n_repeated=0,
+                n_redundant=0,
+                n_classes=n_classes,
+                n_clusters_per_class=1,
+                shuffle=True,
+                random_state=rng,
+            )
+
+            results["linear"]["classes"] = np.unique(y_lin)
+
+            factors = rng.uniform(0.5, 1.0 - 1e-15, size=n_classes)
+
+            x_nlin, y_nlin = make_circles(
+                n_samples=n_samples,
+                n_circles=n_classes,
+                factor=factors,
+                noise=0.01,
+                shuffle=True,
+                random_state=rng,
+            )
+
+            results["nonlinear"]["classes"] = np.unique(y_nlin)
+
+        case "clustering":
+            x_lin, y_lin = make_blobs(
+                n_samples=n_samples,
+                n_features=2,
+                centers=3,
+                cluster_std=0.2,
+                center_box=(-1.0, 1.0),
+                shuffle=True,
+                random_state=rng,
+            )
+
+            x_nlin, y_nlin = make_moons(
+                n_samples=n_samples,
+                noise=0.07,
+                shuffle=True,
+                random_state=rng,
+            )
+
+        case "projection":
+            x_lin, y_lin = make_blobs(
+                n_samples=n_samples,
+                n_features=3,
+                centers=3,
+                cluster_std=0.2,
+                center_box=(-2.0, 2.0),
+                shuffle=True,
+                random_state=rng,
+            )
+
+            x_nlin, y_nlin = make_swiss_roll(
+                n_samples=n_samples,
+                noise=0.02,
+                hole=True,
+                random_state=rng,
+            )
+
+    results["linear"]["data"] = x_lin, y_lin
+    results["nonlinear"]["data"] = x_nlin, y_nlin
+
+    return results
 
 
 # ==========================
@@ -203,5 +280,4 @@ def data_projection():
     return _base_data_generator(
         problem="projection",
         n_samples=200,
-        n_classes=3,
     )

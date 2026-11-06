@@ -21,7 +21,7 @@ TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS, SKIP_
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_classification_multiclass):
-    x, y = data_classification_multiclass["linear"]
+    x, y = data_classification_multiclass["linear"]["data"]
 
     model = HistGradientBoostingClassifier(**params)
     model.fit(x, y)

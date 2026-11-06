@@ -123,12 +123,12 @@ Never trust raw inputs inside public operational routines. All public methods mu
 
 We use automatic parameter validation via constraints and decorators to catch configuration errors early.
 
-- Class parameters: Define a `_parameter_constraints` dictionary as a class attribute. Apply the default `@_validate_params` decorator **only** to the `fit` method to trigger this validation automatically.
-- Method-specific parameters: For public methods that accept configuration arguments other than raw data inputs (i.e. parameters distinct from `x` and `y`), pass explicit constraint directly to the decorator.
+- Class parameters: Define a `_parameter_constraints` dictionary as a class attribute. Apply the default `@_fit_context` decorator **only** to the `fit` method to trigger this validation automatically.
+- Method-specific parameters: For public methods that accept configuration arguments other than raw data inputs (i.e. parameters distinct from `x` and `y`), pass explicit constraint directly to the `@validate_params`.
 
 ```python
-# Example of method-specific parameter validation
-@_validate_params({"precision": [Interval(float, 0.0, None, "neither")]})
+# example of method-specific parameter validation
+@validate_params({"precision": [Interval(float, 0.0, None, "neither")]})
 def predict_with_precision(self, x: ArrayLike, precision: float = 0.01):
     self._check_is_fitted()
     x_arr, _, _ = self._validate_data(x)

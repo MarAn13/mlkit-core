@@ -28,7 +28,7 @@ def dynamic_invalid_combinations(request, params, x):
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(request, params, data_projection):
-    x, _ = data_projection["linear"]
+    x, _ = data_projection["linear"]["data"]
 
     dynamic_invalid_combinations(request, params, x)
 

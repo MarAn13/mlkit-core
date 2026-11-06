@@ -24,6 +24,7 @@ exclude = [
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
+unfixable = ["F401"]
 
 [tool.pyright]
 include = ["mlkit"]

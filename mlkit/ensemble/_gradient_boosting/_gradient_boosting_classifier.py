@@ -8,6 +8,7 @@ from mlkit.base import (
     BaseClassifier,
     DecisionFunctionMixin,
     ProbabilityMixin,
+    _fit_context,
 )
 from mlkit.dummy import DummyClassifier
 from mlkit.tree import DecisionTreeRegressor
@@ -22,7 +23,6 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import _validate_params
 
 from ._base import BaseGradientBoosting
 
@@ -151,7 +151,7 @@ class GradientBoostingClassifier(
         self.loss = loss
         self.init = init
 
-    @_validate_params
+    @_fit_context
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:

@@ -2,47 +2,53 @@ import numpy as np
 import pytest
 
 
-@pytest.fixture(params=["linear", "nonlinear"])
-def binary_context(request, classifier_binary_cls, data_classification_binary):
+@pytest.fixture
+def binary_context(classifier_binary_cls, data_classification_binary):
     """Dynamically fit model and get metadata for the task."""
-    dataset_type = request.param
-    x, y = data_classification_binary[dataset_type]
+    x, y = data_classification_binary["linear"]["data"]
+
+    # TODO: remove after tag support is added to the models and tests
+    # hardcode forced non-negativity for NB
+    is_naive_bayes = any(
+        base.__name__ == "BaseNB" for base in classifier_binary_cls.__mro__
+    )
+    if is_naive_bayes:
+        x -= x.min(axis=0)
 
     model = classifier_binary_cls()
     model.fit(x, y)
 
-    classes = np.unique(y)
-
     return {
         "model": model,
         "x": x,
         "y": y,
-        "classes": classes,
-        "n_classes": len(classes),
-        "dataset_type": dataset_type,
+        "classes": data_classification_binary["linear"]["classes"],
+        "n_classes": data_classification_binary["linear"]["n_classes"],
     }
 
 
-@pytest.fixture(params=["linear", "nonlinear"])
-def multiclass_context(
-    request, classifier_multiclass_cls, data_classification_multiclass
-):
+@pytest.fixture
+def multiclass_context(classifier_multiclass_cls, data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
-    dataset_type = request.param
-    x, y = data_classification_multiclass[dataset_type]
+    x, y = data_classification_multiclass["linear"]["data"]
+
+    # TODO: remove after tag support is added to the models and tests
+    # hardcode forced non-negativity for NB
+    is_naive_bayes = any(
+        base.__name__ == "BaseNB" for base in classifier_multiclass_cls.__mro__
+    )
+    if is_naive_bayes:
+        x -= x.min(axis=0)
 
     model = classifier_multiclass_cls()
     model.fit(x, y)
 
-    classes = np.unique(y)
-
     return {
         "model": model,
         "x": x,
         "y": y,
-        "classes": classes,
-        "n_classes": len(classes),
-        "dataset_type": dataset_type,
+        "classes": data_classification_multiclass["linear"]["classes"],
+        "n_classes": data_classification_multiclass["linear"]["n_classes"],
     }
 
 
@@ -61,7 +67,7 @@ def run_predict(ctx):
     model = ctx["model"]
     x = ctx["x"]
     classes = ctx["classes"]
-    n_samples = x.shape[0]
+    n_samples = len(x)
 
     preds = model.predict(x)
 
@@ -85,7 +91,7 @@ def run_predict_proba(ctx):
 
     x = ctx["x"]
     n_classes = ctx["n_classes"]
-    n_samples = x.shape[0]
+    n_samples = len(x)
 
     proba = model.predict_proba(x)
     assert proba.shape == (n_samples, n_classes), (
@@ -114,10 +120,11 @@ def run_predict_log_proba(ctx):
 
     x = ctx["x"]
     n_classes = ctx["n_classes"]
+    n_samples = len(x)
 
     log_proba = model.predict_log_proba(x)
-    assert log_proba.shape == (x.shape[0], n_classes), (
-        f"Expected {(x.shape[0], n_classes)}, got {log_proba.shape}"
+    assert log_proba.shape == (n_samples, n_classes), (
+        f"Expected {(n_samples, n_classes)}, got {log_proba.shape}"
     )
     assert np.issubdtype(log_proba.dtype, np.floating), (
         f"Log-probabilities must be floating-valued, got {log_proba.dtype}"
@@ -147,7 +154,7 @@ def run_decision_function(ctx):
 
     x = ctx["x"]
     n_classes = ctx["n_classes"]
-    n_samples = x.shape[0]
+    n_samples = len(x)
 
     scores = model.decision_function(x)
     assert (

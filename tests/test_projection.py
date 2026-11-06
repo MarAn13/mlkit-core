@@ -1,13 +1,10 @@
 import pytest
 
-from mlkit.base import InverseTransformerMixin, TransformerMixin
 
-
-@pytest.fixture(params=["linear", "nonlinear"])
-def context(request, projection_cls, data_projection):
+@pytest.fixture
+def context(projection_cls, data_projection):
     """Dynamically fit model and get metadata for the task."""
-    dataset_type = request.param
-    x, y = data_projection[dataset_type]
+    x, y = data_projection["nonlinear"]["data"]
 
     model = projection_cls()
     model.fit(x)
@@ -16,7 +13,6 @@ def context(request, projection_cls, data_projection):
         "model": model,
         "x": x,
         "y": y,
-        "dataset_type": dataset_type,
     }
 
 

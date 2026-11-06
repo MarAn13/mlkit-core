@@ -1,4 +1,7 @@
+import inspect
 import itertools
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -6,15 +9,53 @@ from mlkit.base import BaseModel
 from mlkit.utils._validation import Interval
 
 
-def build_valid_param_grid(
-    estimator_cls: BaseModel,
-) -> dict[str, int | float | bool | str]:
-    """Parses the estimator's `_parameter_constraints` dictionary and extracts a grid of valid hyperparameters.
+def extract_constraints(func: Callable[..., Any]) -> dict[str, Any]:
+    """Extract the constraints dictionary from a function or method wrapped with `@validate_params`.
+
+    Args:
+        func: The decorated function or method to inspect.
 
     Returns:
-        Grid of valid hyperparameters of format `{"param": [val_1, val_2, ...]}`.
+        The parameters constraints dictionary, or an empty dictionary if the function is not wrapped with `@validate_params` or has no constraints.
     """
-    constraints = getattr(estimator_cls, "_parameter_constraints", {})
+    cur_func = func
+
+    while cur_func:
+        try:
+            closure_vars = inspect.getclosurevars(cur_func)
+            if "constraints" in closure_vars.nonlocals:
+                return closure_vars.nonlocals["constraints"]
+
+        except (TypeError, ValueError):
+            ...
+
+        # step down (inside another wrapper)
+        if hasattr(cur_func, "__wrapped__"):
+            cur_func = getattr(cur_func, "__wrapped__")
+        else:
+            break
+
+    return {}
+
+
+def build_valid_param_grid(
+    constrained_obj: BaseModel | Callable[..., Any],
+) -> dict[str, list[Any]]:
+    """Parses a constrained object to extract its parameter constraints and build a grid of valid hyperparameters.
+
+    Supports estimator classes/instances containing `_parameter_constraints` or independent functions (and methods) wrapped with the `@validate_params` decorator.
+
+    Args:
+        constrained_obj: An estimator class, estimator instance, decorated function or method.
+
+    Returns:
+        A dictionary mapping parameter names to a list of valid test values. Format: `{"param_name": [val_1, val_2, ...]}`.
+    """
+    if isinstance(constrained_obj, BaseModel):
+        constraints = getattr(constrained_obj, "_parameter_constraints", {})
+    else:
+        constraints = extract_constraints(constrained_obj)
+
     grid = {}
 
     ignored_params = {"random_state", "verbose", "verbose_interval"}
@@ -82,7 +123,7 @@ def build_valid_param_grid(
 
 def generate_cartesian_params(
     grid: dict[str, int | float | bool | str],
-    invalid_combinations: list[dict],
+    invalid_combinations: list[dict] | None = None,
     invalid_keys: list[str] | None = None,
 ):
     """Computes the Cartesian product of the grid of hyperparameters."""
@@ -91,6 +132,9 @@ def generate_cartesian_params(
         grid_filtered = {k: v for k, v in grid.items() if k not in invalid_set}
     else:
         grid_filtered = grid
+
+    if invalid_combinations is None:
+        invalid_combinations = []
 
     keys = list(grid_filtered.keys())
     values = list(grid_filtered.values())

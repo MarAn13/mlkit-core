@@ -5,7 +5,7 @@ from joblib import Parallel, delayed
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseRegressor
+from mlkit.base import BaseRegressor, _fit_context
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
@@ -14,7 +14,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 
 class LWLR(BaseRegressor):
@@ -51,7 +51,7 @@ class LWLR(BaseRegressor):
         self.alpha = alpha
         self.verbose = verbose
 
-    @_validate_params
+    @_fit_context
     def fit(self, x: ArrayLike, y: ArrayLike) -> Self:
         x_arr, y_arr, _ = self._validate_data(x, y, reset=True)
 

@@ -48,8 +48,7 @@ def dynamic_invalid_combinations(request, params, x):
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(request, params, data_regression):
-    x, y = data_regression["linear"]
-    x = x[:, np.newaxis]
+    x, y = data_regression["linear"]["data"]
 
     dynamic_invalid_combinations(request, params, x)
 

@@ -4,7 +4,7 @@ import numpy as np
 from joblib import Parallel, delayed
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseRegressor
+from mlkit.base import BaseRegressor, _fit_context
 from mlkit.metrics import coefficient_of_determination
 from mlkit.tree import DecisionTreeRegressor
 from mlkit.utils._ops import safe_divide
@@ -15,7 +15,6 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import _validate_params
 
 from ._base import BaseBagging
 
@@ -94,7 +93,7 @@ class BaggingRegressor(BaseRegressor, BaseBagging[BaseRegressor, Float1D]):
 
         self.estimator = estimator
 
-    @_validate_params
+    @_fit_context
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:

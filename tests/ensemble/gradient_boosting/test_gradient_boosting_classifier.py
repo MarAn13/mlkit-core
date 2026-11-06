@@ -35,7 +35,7 @@ def dynamic_invalid_combinations(request, params):
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(request, params, data_classification_multiclass):
-    x, y = data_classification_multiclass["linear"]
+    x, y = data_classification_multiclass["linear"]["data"]
 
     dynamic_invalid_combinations(request, params)
 

@@ -4,9 +4,7 @@ from typing import ClassVar, Literal, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import (
-    BaseRegressor,
-)
+from mlkit.base import BaseRegressor, _fit_context
 from mlkit.dummy import DummyRegressor
 from mlkit.tree import DecisionTreeRegressor
 from mlkit.utils._loss import _LOSSES
@@ -19,7 +17,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, _validate_params
+from mlkit.utils._validation import Interval
 
 from ._base import BaseGradientBoosting
 
@@ -136,7 +134,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         self.init = init
         self.alpha = alpha
 
-    @_validate_params
+    @_fit_context
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:

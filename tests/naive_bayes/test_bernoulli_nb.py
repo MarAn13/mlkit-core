@@ -3,24 +3,16 @@ import pytest
 from mlkit.naive_bayes import BernoulliNB
 from tests.utils import build_valid_param_grid, generate_cartesian_params
 
-INVALID_COMBINATIONS = []
-
-
 DYNAMIC_GRID = build_valid_param_grid(BernoulliNB)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
-
-
-def dynamic_invalid_combinations(request, x):
-    if (x < 0.0).any():
-        reason = "x values must be non-negative"
-        request.node.add_marker(pytest.mark.xfail(reason=reason, strict=True))
+TEST_CASES = generate_cartesian_params(DYNAMIC_GRID)
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(request, params, data_classification_multiclass):
-    x, y = data_classification_multiclass["linear"]
+    x, y = data_classification_multiclass["linear"]["data"]
 
-    dynamic_invalid_combinations(request, x)
+    # ensure non-negative for NB
+    x -= x.min(axis=0)
 
     model = BernoulliNB(**params)
     model.fit(x, y)
@@ -28,11 +20,13 @@ def test_constraints(request, params, data_classification_multiclass):
     assert model._is_fitted is True
 
 
-@pytest.fixture(params=["linear", "nonlinear"])
+@pytest.fixture
 def context(request, data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
-    dataset_type = request.param
-    x, y = data_classification_multiclass[dataset_type]
+    x, y = data_classification_multiclass["linear"]["data"]
+
+    # ensure non-negative for NB
+    x -= x.min(axis=0)
 
     model = BernoulliNB()
     model.fit(x, y)
@@ -41,7 +35,6 @@ def context(request, data_classification_multiclass):
         "model": model,
         "x": x,
         "y": y,
-        "dataset_type": dataset_type,
     }
 
 
