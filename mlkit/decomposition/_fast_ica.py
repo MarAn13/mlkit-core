@@ -17,7 +17,9 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class FastICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
+class FastICA(
+    BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Float2D]
+):
     """FastICA (fixed point) implementation according to A. Hyvärinen and E. Oja paper.
 
     Paper source: https://www.cs.helsinki.fi/u/ahyvarin/papers/NN00new.pdf.

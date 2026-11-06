@@ -18,6 +18,7 @@ from .utils._typing import (
     Float1D,
     Float2D,
     Int1D,
+    Int2D,
     RandomStateType,
     VerboseLevel,
     VerboseType,
@@ -535,29 +536,33 @@ class BaseProjection(BaseModel):
     def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D: ...
 
 
-class _TransformerMixinProtocol(_EstimatorProtocol, Protocol):
-    def transform(self, x: ArrayLike) -> Float2D: ...
-    def _transform(self, x: Float2D) -> Float2D: ...
+class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
+    _EstimatorProtocol, Protocol
+):
+    def transform(self, x: ArrayLike) -> ReturnType: ...
+    def _transform(self, x: Float2D) -> ReturnType: ...
 
 
-class _InverseTransformerMixinProtocol(_EstimatorProtocol, Protocol):
-    def inverse_transform(self, x: ArrayLike) -> Float2D: ...
-    def _inverse_transform(self, x: Float2D) -> Float2D: ...
-
-
-class TransformerMixin(ABC):
+class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
     """Mixin for estimators that can transform new data."""
 
-    def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> Float2D:
+    def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> ReturnType:
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x)
         return self._transform(x_arr)
 
     @abstractmethod
-    def _transform(self, x: Float2D) -> Float2D: ...
+    def _transform(self, x: Float2D) -> ReturnType: ...
 
 
-class InverseTransformerMixin(ABC):
+class _InverseTransformerMixinProtocol[XType: (Float2D, Int2D)](
+    _EstimatorProtocol, Protocol
+):
+    def inverse_transform(self, x: ArrayLike) -> Float2D: ...
+    def _inverse_transform(self, x: XType) -> Float2D: ...
+
+
+class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
     """Mixin for estimators that can invert a transformation."""
 
     def inverse_transform(
@@ -568,4 +573,4 @@ class InverseTransformerMixin(ABC):
         return self._inverse_transform(x_arr)
 
     @abstractmethod
-    def _inverse_transform(self, x: Float2D) -> Float2D: ...
+    def _inverse_transform(self, x: XType) -> Float2D: ...

@@ -14,7 +14,7 @@ from mlkit.utils._validation import Interval
 from ._base import BaseGDA
 
 
-class LDA(BaseGDA, TransformerMixin):
+class LDA(BaseGDA, TransformerMixin[Float2D]):
     """Linear discriminant analysis (LDA) implementation.
 
     Args:

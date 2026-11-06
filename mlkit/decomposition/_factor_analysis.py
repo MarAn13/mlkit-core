@@ -17,7 +17,7 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class FactorAnalysis(BaseProjection, TransformerMixin):
+class FactorAnalysis(BaseProjection, TransformerMixin[Float2D]):
     """Factor analysis implementation via EM algorithm.
 
     Args:
