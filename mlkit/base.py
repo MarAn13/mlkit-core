@@ -80,14 +80,7 @@ class _EstimatorProtocol(Protocol):
     _verbose: VerboseLevel
     _is_fitted: bool
 
-    def _validate_data(
-        self,
-        x: ArrayLike,
-        y: ArrayLike | None = None,
-        sample_weight: ArrayLike | None = None,
-        reset: bool = False,
-        skip_feature_check: bool = False,
-    ) -> tuple[Float2D, Int1D | Float1D | None, Float1D | None]: ...
+    n_features_in_: int
 
     def _check_is_fitted(self) -> None: ...
 
@@ -96,31 +89,11 @@ class _EstimatorProtocol(Protocol):
     def load(self, filepath: str) -> None: ...
 
 
-class BaseModel(ABC):
-    """Base abstraction for all estimator classes.
-
-    Args:
-        random_state: Controls the randomness of the estimator.
-        verbose: Verbosity level.
-
-    Attributes:
-        _is_fitted: Flag that indicates the estimator's training state.
-        n_features_in_: The number of features the estimator is originally fitted with. Used in the input data validation.
-    """
-
-    n_features_in_: int
-
-    def __init__(
-        self,
-        random_state: RandomStateType,
-        verbose: VerboseType,
-    ) -> None:
-        self._rng = np.random.default_rng(random_state)
-        self._verbose = VerboseLevel(verbose)
-        self._is_fitted = False
+class _NumericValidationMixin(ABC):
+    """Mixin that provides numerical data validation."""
 
     def _validate_data(
-        self,
+        self: _EstimatorProtocol,
         x: ArrayLike,
         y: ArrayLike | None = None,
         sample_weight: ArrayLike | None = None,
@@ -174,6 +147,30 @@ class BaseModel(ABC):
                 )
 
         return x_arr, y_arr, sw_arr
+
+
+class BaseModel(ABC):
+    """Base abstraction for all estimator classes.
+
+    Args:
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
+
+    Attributes:
+        _is_fitted: Flag that indicates the estimator's training state.
+        n_features_in_: The number of features the estimator is originally fitted with. Used in the input data validation.
+    """
+
+    n_features_in_: int
+
+    def __init__(
+        self,
+        random_state: RandomStateType,
+        verbose: VerboseType,
+    ) -> None:
+        self._rng = np.random.default_rng(random_state)
+        self._verbose = VerboseLevel(verbose)
+        self._is_fitted = False
 
     def _check_is_fitted(self) -> None:
         """Check whether the model is fitted."""
@@ -248,7 +245,7 @@ class _ClassifierProtocol(_EstimatorProtocol, Protocol):
     def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float: ...
 
 
-class BaseClassifier(BaseModel):
+class BaseClassifier(_NumericValidationMixin, BaseModel):
     """Base abstraction for classifiers.
 
     Args:
@@ -393,7 +390,7 @@ class DecisionFunctionMixin(ABC):
     def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
 
 
-class BaseRegressor(BaseModel):
+class BaseRegressor(_NumericValidationMixin, BaseModel):
     """Base abstraction for regressors.
 
     Args:
@@ -457,7 +454,7 @@ class BaseRegressor(BaseModel):
         return coefficient_of_determination(y, y_pred, sample_weight)
 
 
-class BaseClusterer(BaseModel):
+class BaseClusterer(_NumericValidationMixin, BaseModel):
     """Base abstraction for clusterers.
 
     Args:
@@ -502,7 +499,7 @@ class BaseClusterer(BaseModel):
     ) -> Int1D: ...
 
 
-class BaseProjection(BaseModel):
+class BaseProjection(_NumericValidationMixin, BaseModel):
     """Base abstraction for dimensionality reduction models.
 
     Args:
