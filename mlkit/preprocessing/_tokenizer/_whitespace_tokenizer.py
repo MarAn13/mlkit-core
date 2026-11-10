@@ -16,6 +16,7 @@ class WhitespaceTokenizer(BaseTokenizer):
         max_len: Maximum length of each sample for processing.
 
     Attributes:
+        tokens_special_: Collection of special tokens (`"[PAD]"`, `"[UNK]"`, etc.).
         stop_words_: Effective set of stop words. If `stop_words=None`, the set is empty.
         token_to_id_: `{token: id}` vocabulary built during the training phase. Special tokens: `["UNK"]` for unknown tokens and `["PAD"]` for padding.
         id_to_token_: `{id: token}` vocabulary built during the training phase.
@@ -46,13 +47,12 @@ class WhitespaceTokenizer(BaseTokenizer):
         x_pt = self._pre_tokenize(x_norm)
         x_tokens = self._filter_tokens(x_pt)
 
-        vocab = {}
+        unique_tokens = set()
         for sample in x_tokens:
             for token in sample:
-                if token not in vocab:
-                    vocab[token] = len(vocab)
+                unique_tokens.add(token)
 
-        self.token_to_id_ = self._post_processing(vocab)
+        self.token_to_id_ = self._post_processing(unique_tokens)
         self.id_to_token_ = {v: k for k, v in self.token_to_id_.items()}
 
     def _encode(self, x: list[str]) -> list[list[int]]:
@@ -63,3 +63,19 @@ class WhitespaceTokenizer(BaseTokenizer):
         token_ids = self.convert_tokens_to_ids(x_tokens)
         token_ids = self._pad_tokens(token_ids)
         return token_ids
+
+    def _decode(self, token_ids: list[list[int]]) -> list[str]:
+        x = []
+        for sample in token_ids:
+            sample_filtered = filter(
+                lambda token_id: (
+                    self.id_to_token_[token_id] not in self.tokens_special_
+                ),
+                sample,
+            )
+
+            x.append(
+                " ".join([self.id_to_token_[token_id] for token_id in sample_filtered])
+            )
+
+        return x

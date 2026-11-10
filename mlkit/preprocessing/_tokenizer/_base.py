@@ -11,6 +11,7 @@ from mlkit.base import (
     _EstimatorProtocol,
     _fit_context,
 )
+from mlkit.utils._typing import VerboseLevel
 from mlkit.utils._validation import Interval
 
 type TextSeq = Sequence[str] | pd.Series
@@ -66,7 +67,7 @@ class _TextValidationMixin(ABC):
             return x_list
 
 
-class BaseTokenizer(_TextValidationMixin, BaseModel):
+class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
     """Base abstraction for tokenization classes.
 
     Args:
@@ -77,8 +78,9 @@ class BaseTokenizer(_TextValidationMixin, BaseModel):
         max_len: Maximum length of each sample for processing.
 
     Attributes:
+        tokens_special_: Collection of special tokens (`"[PAD]"`, `"[UNK]"`, etc.).
         stop_words_: Effective set of stop words. If `stop_words=None`, the set is empty.
-        token_to_id_: `{token: id}` vocabulary built during the training phase. Special tokens: `["UNK"]` for unknown tokens and `["PAD"]` for padding.
+        token_to_id_: `{token: id}` vocabulary built during the training phase.
         id_to_token_: `{id: token}` vocabulary built during the training phase.
     """
 
@@ -87,6 +89,7 @@ class BaseTokenizer(_TextValidationMixin, BaseModel):
         "max_len": (Interval(int, 1, None, "left"),),
     }
 
+    tokens_special_: dict[str, int]
     stop_words_: set[str]
     token_to_id_: dict[str, int]
     id_to_token_: dict[int, str]
@@ -96,8 +99,12 @@ class BaseTokenizer(_TextValidationMixin, BaseModel):
         stop_words: Literal["english"] | list["str"] | None = None,
         max_len: int = 128,
     ) -> None:
+        BaseModel.__init__(self, random_state=None, verbose=VerboseLevel.SILENT)
+
         self.stop_words = stop_words
         self.max_len = max_len
+
+        self.set_special_tokens({"[PAD]": 0, "[UNK]": 1})
 
     @_fit_context
     def fit(self, x: TextSeq) -> Self:
@@ -153,20 +160,30 @@ class BaseTokenizer(_TextValidationMixin, BaseModel):
 
         return tokens_clean
 
-    def _post_processing(self, vocab: dict[str, int]) -> dict[str, int]:
+    def _post_processing(self, unique_tokens: set[str]) -> dict[str, int]:
         """Post-processing phase.
 
         Args:
-            vocab: Vocabulary without special tokens.
+            unique_tokens: Unique tokens.
 
         Returns:
             Vocabulary with special tokens included.
         """
-        special_tokens = {"[PAD]": 0, "[UNK]": 1}
+        taken_token_ids = set(self.tokens_special_.values())
+
+        free_token_ids = []
+        needed = len(unique_tokens)
+
+        cur_id = 0
+        while len(free_token_ids) != needed:
+            if cur_id not in taken_token_ids:
+                free_token_ids.append(cur_id)
+
+            cur_id += 1
 
         return {
-            **special_tokens,
-            **{k: v + len(special_tokens) for k, v in vocab.items()},
+            **self.tokens_special_,
+            **dict(zip(unique_tokens, free_token_ids)),
         }
 
     def _pad_tokens(self, token_ids: list[list[int]]) -> list[list[int]]:
@@ -214,7 +231,7 @@ class BaseTokenizer(_TextValidationMixin, BaseModel):
 
                 if token not in self.token_to_id_:
                     raise ValueError(
-                        f"Unexpected token encountered. Token {token} is not in the vocabulary"
+                        f"Unexpected token encountered. Token {token!r} is not in the vocabulary"
                     )
 
         return tokens
@@ -248,6 +265,7 @@ class BaseTokenizer(_TextValidationMixin, BaseModel):
         return token_ids
 
     def encode(self, x: TextSeq) -> list[list[int]]:
+        self._check_is_fitted()
         x_seq = self._validate_data(x)
         return self._encode(x_seq)
 
@@ -255,17 +273,15 @@ class BaseTokenizer(_TextValidationMixin, BaseModel):
     def _encode(self, x: list[str]) -> list[list[int]]: ...
 
     def decode(self, token_ids: list[list[int]]) -> list[str]:
+        self._check_is_fitted()
         token_ids = self._validate_token_ids(token_ids)
         return self._decode(token_ids)
 
-    def _decode(self, token_ids: list[list[int]]) -> list[str]:
-        x = []
-        for sample in token_ids:
-            x.append(" ".join([self.id_to_token_[token_id] for token_id in sample]))
-
-        return x
+    @abstractmethod
+    def _decode(self, token_ids: list[list[int]]) -> list[str]: ...
 
     def convert_tokens_to_ids(self, tokens: list[list[str]]) -> list[list[int]]:
+        self._check_is_fitted()
         tokens = self._validate_tokens(tokens)
 
         token_ids = []
@@ -275,6 +291,7 @@ class BaseTokenizer(_TextValidationMixin, BaseModel):
         return token_ids
 
     def convert_ids_to_tokens(self, token_ids: list[list[int]]) -> list[list[str]]:
+        self._check_is_fitted()
         token_ids = self._validate_token_ids(token_ids)
 
         tokens = []
@@ -282,3 +299,29 @@ class BaseTokenizer(_TextValidationMixin, BaseModel):
             tokens.append([self.id_to_token_[token_id] for token_id in sample])
 
         return tokens
+
+    def set_special_tokens(self, special_vocab: dict[str, int]) -> None:
+        if len(special_vocab) == 0:
+            raise ValueError(
+                "Found tokens with 0 samples. Can't process an empty sequence"
+            )
+
+        for token, token_id in special_vocab.items():
+            if not isinstance(token, str):
+                raise TypeError(
+                    "Not all elements in the tokens are strings. Mixed types are not supported"
+                )
+
+            if not isinstance(token_id, int):
+                raise TypeError(
+                    "Not all elements in the token IDs are integers. Mixed types are not supported"
+                )
+
+        self.tokens_special_ = special_vocab
+
+        if self._is_fitted:
+            warnings.warn(
+                "Special vocabulary is reset while the tokenizer is already fitted. Refit the tokenizer to apply the new special vocabulary",
+                stacklevel=2,
+            )
+            self._is_fitted = False
