@@ -8,13 +8,19 @@ from mlkit.base import (
     InverseTransformerMixin,
     TransformerMixin,
     _fit_context,
+    _NumericValidationMixin,
 )
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import Float1D, Float2D, Int1D, Int2D
 from mlkit.utils._validation import Interval
 
 
-class Binner(BaseModel, TransformerMixin[Int2D], InverseTransformerMixin[Int2D]):
+class Binner(
+    _NumericValidationMixin,
+    BaseModel,
+    TransformerMixin[Int2D],
+    InverseTransformerMixin[Int2D],
+):
     """Transform floating-valued 2D arrays into contiguous integer-valued bins.
 
     Args:
