@@ -4,22 +4,25 @@ from typing import Any, ClassVar, Literal
 import nltk
 import numpy as np
 
-from ._base import BaseTokenizer
+from mlkit.utils._validation import Interval
+
+from ._base import BaseTokenizer, TokenIDSeq, TokenSeq
 
 
 class BPETokenizer(BaseTokenizer):
-    """Byte-Pair Encoding (BPE) implementation.
+    """Byte-Pair Encoding (BPE) tokenizer implementation.
 
     Args:
-        stop_words: words that should be filtered from the resulting tokens.
+        vocab_size: The target size of the vocabulary to reach during training.
+        stop_words: Words that should be filtered from the resulting tokens.
             - `None`: no stop words are used
             - `"english"`: nltk English stop words
             - `list[str]`: user-provided list of stop words
         whitespace_token: Character placeholder for whitespace. By default it's 'Ġ'.
-        max_len: Maximum length of each sample for processing.
+        max_len: Maximum length of each sample for processing. Longer sequences will be truncated, shorter ones will be padded.
 
     Attributes:
-        tokens_special_: Collection of special tokens (`"[PAD]"`, `"[UNK]"`, etc.).
+        tokens_special_: Collection of special tokens (`"[PAD]"`, `"[UNK]"`).
         stop_words_: Effective set of stop words. If `stop_words=None`, the set is empty.
         token_to_id_: `{token: id}` vocabulary built during the training phase. Special tokens: `["UNK"]` for unknown tokens and `["PAD"]` for padding.
         id_to_token_: `{id: token}` vocabulary built during the training phase.
@@ -32,6 +35,7 @@ class BPETokenizer(BaseTokenizer):
 
     _parameter_constraints: ClassVar[dict[str, tuple[Any, ...]]] = {
         **BaseTokenizer._parameter_constraints,
+        "vocab_size": (Interval(int, 1, None, "left"),),
         "whitespace_token": (str,),
     }
 
@@ -39,12 +43,14 @@ class BPETokenizer(BaseTokenizer):
 
     def __init__(
         self,
+        vocab_size: int = 2000,
         stop_words: Literal["english"] | list["str"] | None = None,
         whitespace_token: str = "\u0120",
         max_len: int = 128,
     ) -> None:
         super().__init__(stop_words=stop_words, max_len=max_len)
 
+        self.vocab_size = vocab_size
         self.whitespace_token = whitespace_token
 
     def _fit(self, x: list[str]) -> None:
@@ -78,8 +84,7 @@ class BPETokenizer(BaseTokenizer):
         splits = {token: [c for c in token] for token in token_freqs.keys()}
 
         self.rules_ = {}
-        vocab_size = 50
-        while len(unique_tokens) > vocab_size:
+        while len(unique_tokens) > self.vocab_size:
             pair_freqs = defaultdict(int)
             for token, freq in token_freqs.items():
                 split = splits[token]
@@ -124,7 +129,7 @@ class BPETokenizer(BaseTokenizer):
         self.token_to_id_ = self._post_processing(unique_tokens)
         self.id_to_token_ = {v: k for k, v in self.token_to_id_.items()}
 
-    def _pre_tokenize(self, x: list[str]) -> list[list[str]]:
+    def _pre_tokenize(self, x: list[str]) -> TokenSeq:
         tokens = []
         for sample in x:
             modified_sample = sample.replace(" ", f" {self.whitespace_token}")
@@ -132,7 +137,7 @@ class BPETokenizer(BaseTokenizer):
 
         return tokens
 
-    def _encode(self, x: list[str]) -> list[list[int]]:
+    def _encode(self, x: list[str]) -> TokenIDSeq:
         x_norm = self._normalize(x)
         x_pt = self._pre_tokenize(x_norm)
         x_tokens = self._filter_tokens(x_pt)
@@ -158,7 +163,7 @@ class BPETokenizer(BaseTokenizer):
         token_ids = self._pad_tokens(token_ids)
         return token_ids
 
-    def _decode(self, token_ids: list[list[int]]) -> list[str]:
+    def _decode(self, token_ids: TokenIDSeq) -> list[str]:
         x = []
         for sample in token_ids:
             sample_filtered = filter(

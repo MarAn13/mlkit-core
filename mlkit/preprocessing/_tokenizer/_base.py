@@ -16,19 +16,20 @@ from mlkit.utils._validation import Interval
 
 type TextSeq = Sequence[str] | pd.Series
 type TokenSeq = list[list[str]]
+type TokenIDSeq = list[list[int]]
 
 
 class _TextValidationMixin(ABC):
-    """Mixin that provides string sequence data validation."""
+    """Mixin class providing text sequence validation utilities for estimators."""
 
     def _validate_data(self: _EstimatorProtocol, x: TextSeq) -> list[str]:
-        """Validate input data.
+        """Validate input text datasets and format them into a standard list of strings.
 
         Args:
-            x: Text dataset containing string sequences.
+            x: The input text dataset containing string sequences.
 
         Returns:
-            A list of string documents.
+            1D list containing validated string documents.
         """
         # special case to exclude single string from Sequence
         if isinstance(x, str):
@@ -71,14 +72,14 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
     """Base abstraction for tokenization classes.
 
     Args:
-        stop_words: words that should be filtered from the resulting tokens.
+        stop_words: Words that should be filtered from the resulting tokens.
             - `None`: no stop words are used
             - `"english"`: nltk English stop words
             - `list[str]`: user-provided list of stop words
-        max_len: Maximum length of each sample for processing.
+        max_len: Maximum length of each sample for processing. Longer sequences will be truncated, shorter ones will be padded.
 
     Attributes:
-        tokens_special_: Collection of special tokens (`"[PAD]"`, `"[UNK]"`, etc.).
+        tokens_special_: Collection of special tokens (`"[PAD]"`, `"[UNK]"`).
         stop_words_: Effective set of stop words. If `stop_words=None`, the set is empty.
         token_to_id_: `{token: id}` vocabulary built during the training phase.
         id_to_token_: `{id: token}` vocabulary built during the training phase.
@@ -119,38 +120,38 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
     def _fit(self, x: list[str]) -> None: ...
 
     def _normalize(self, x: list[str]) -> list[str]:
-        """Normalization phase.
+        """Normalize the input text documents.
 
         Args:
-            x: Raw unprocessed text.
+            x: Raw unprocessed text documents.
 
         Returns:
-            Lowered text with stripped whitespaces.
+            Cleaned text documents.
         """
         return [sample.lower().strip() for sample in x]
 
-    def _pre_tokenize(self, x: list[str]) -> list[list[str]]:
-        """Pre-tokenization phase.
+    def _pre_tokenize(self, x: list[str]) -> TokenSeq:
+        """Pre-tokenize the normalized text documents.
 
         Args:
-            x: Normalized text.
+            x: Normalized text documents.
 
         Returns:
-            Whitespace-processed tokens.
+            2D sequence where each document is represented as a list of raw tokens.
         """
         return [sample.split() for sample in x]
 
-    def _filter_tokens(self, x: list[list[str]]) -> list[list[str]]:
-        """Filter empty or invalid tokens.
+    def _filter_tokens(self, tokens: TokenSeq) -> TokenSeq:
+        """Filter out empty or invalid tokens.
 
         Args:
-            x: Processed text.
+            tokens: Pre-tokenized text sequences.
 
         Returns:
-            Cleaned tokens.
+            Cleaned 2D sequences containing only valid raw tokens.
         """
         tokens_clean = []
-        for sample in x:
+        for sample in tokens:
             sample_clean = []
             for token in sample:
                 if len(token) > 0 and token not in self.stop_words_:
@@ -161,13 +162,15 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
         return tokens_clean
 
     def _post_processing(self, unique_tokens: set[str]) -> dict[str, int]:
-        """Post-processing phase.
+        """Build the final vocabulary mapping by incorporating special tokens.
+
+        Assigns unique integer identifiers to each token from the trained corpus, ensuring that predetermined special tokens (e.g padding and unknown markers) are preserved with their allocated IDs without conflicts.
 
         Args:
-            unique_tokens: Unique tokens.
+            unique_tokens: The set of unique vocabulary tokens extracted from the corpus during training.
 
         Returns:
-            Vocabulary with special tokens included.
+            The complete token-to-ID mapping.
         """
         taken_token_ids = set(self.tokens_special_.values())
 
@@ -186,7 +189,15 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
             **dict(zip(unique_tokens, free_token_ids)),
         }
 
-    def _pad_tokens(self, token_ids: list[list[int]]) -> list[list[int]]:
+    def _pad_tokens(self, token_ids: TokenIDSeq) -> TokenIDSeq:
+        """Pad or truncate token ID sequences to a fixed maximum length.
+
+        Args:
+            token_ids: 2D sequence of token IDs to be padded or truncated.
+
+        Returns:
+            2D sequence where every sample has a fixed length equal to `max_len`.
+        """
         sample_lengths = []
         for i, tokens in enumerate(token_ids):
             tokens_len = len(tokens)
@@ -208,14 +219,14 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
 
         return token_ids
 
-    def _validate_tokens(self, tokens: list[list[str]]) -> list[list[str]]:
-        """Validate tokens.
+    def _validate_tokens(self, tokens: TokenSeq) -> TokenSeq:
+        """Validate the structure and vocabulary presence of token sequences.
 
         Args:
-            x: Tokens.
+            tokens: 2D sequence of extracted token strings to validate.
 
         Returns:
-            Tokens.
+            The validated 2D sequence of token strings.
         """
         if len(tokens) == 0:
             raise ValueError(
@@ -236,14 +247,14 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
 
         return tokens
 
-    def _validate_token_ids(self, token_ids: list[list[int]]) -> list[list[int]]:
-        """Validate token IDs.
+    def _validate_token_ids(self, token_ids: TokenIDSeq) -> TokenIDSeq:
+        """Validate the structure and vocabulary boundaries of token IDs sequences.
 
         Args:
-            x: Token IDs.
+            token_ids: 2D sequence of token IDs to validate.
 
         Returns:
-            Token IDs.
+            The validated 2D sequence of token IDs.
         """
         if len(token_ids) == 0:
             raise ValueError(
@@ -264,23 +275,49 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
 
         return token_ids
 
-    def encode(self, x: TextSeq) -> list[list[int]]:
+    def encode(self, x: TextSeq) -> TokenIDSeq:
+        """Transform text documents into sequences of token identifiers.
+
+        Args:
+            x: The input text corpus containing string sequences to encode.
+
+        Returns:
+            2D sequence where each text document is transformed into a list of integer token identifiers.
+        """
         self._check_is_fitted()
         x_seq = self._validate_data(x)
         return self._encode(x_seq)
 
     @abstractmethod
-    def _encode(self, x: list[str]) -> list[list[int]]: ...
+    def _encode(self, x: list[str]) -> TokenIDSeq: ...
 
-    def decode(self, token_ids: list[list[int]]) -> list[str]:
+    def decode(self, token_ids: TokenIDSeq) -> list[str]:
+        """Reconstruct original text documents from sequences of token identifiers.
+
+        Depending on the tokenizer type and the normalization steps applied during training, the original text may or may not be reconstructed losslessly.
+
+        Args:
+            token_ids: 2D sequence of token identifiers to be decoded back to text.
+
+        Returns:
+            A list of reconstructed string text documents.
+        """
         self._check_is_fitted()
         token_ids = self._validate_token_ids(token_ids)
         return self._decode(token_ids)
 
     @abstractmethod
-    def _decode(self, token_ids: list[list[int]]) -> list[str]: ...
+    def _decode(self, token_ids: TokenIDSeq) -> list[str]: ...
 
-    def convert_tokens_to_ids(self, tokens: list[list[str]]) -> list[list[int]]:
+    def convert_tokens_to_ids(self, tokens: TokenSeq) -> TokenIDSeq:
+        """Convert a 2D sequence of token strings into their corresponding vocabulary identifiers.
+
+        Args:
+            tokens: 2D sequence of tokens to be converted.
+
+        Returns:
+            2D sequence of token identifiers.
+        """
         self._check_is_fitted()
         tokens = self._validate_tokens(tokens)
 
@@ -290,7 +327,15 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
 
         return token_ids
 
-    def convert_ids_to_tokens(self, token_ids: list[list[int]]) -> list[list[str]]:
+    def convert_ids_to_tokens(self, token_ids: TokenIDSeq) -> TokenSeq:
+        """Convert a 2D sequence of token identifiers back into their token strings.
+
+        Args:
+            token_ids: 2D sequence of token identifiers to be converted.
+
+        Returns:
+            2D sequence of reconstructed token strings.
+        """
         self._check_is_fitted()
         token_ids = self._validate_token_ids(token_ids)
 
@@ -301,6 +346,7 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
         return tokens
 
     def set_special_tokens(self, special_vocab: dict[str, int]) -> None:
+        """Configure or reset the set of special tokens and their reserved identifiers."""
         if len(special_vocab) == 0:
             raise ValueError(
                 "Found tokens with 0 samples. Can't process an empty sequence"

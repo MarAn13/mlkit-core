@@ -2,21 +2,23 @@ from typing import Any, ClassVar, Literal
 
 import nltk
 
-from ._base import BaseTokenizer
+from ._base import BaseTokenizer, TokenIDSeq
 
 
 class WhitespaceTokenizer(BaseTokenizer):
     """Whitespace tokenizer implementation.
 
+    Splits text documents into tokens based on whitespace characters.
+
     Args:
-        stop_words: words that should be filtered from the resulting tokens.
+        stop_words: Words that should be filtered from the resulting tokens.
             - `None`: no stop words are used
             - `"english"`: nltk English stop words
             - `list[str]`: user-provided list of stop words
-        max_len: Maximum length of each sample for processing.
+        max_len: Maximum length of each sample for processing. Longer sequences will be truncated, shorter ones will be padded.
 
     Attributes:
-        tokens_special_: Collection of special tokens (`"[PAD]"`, `"[UNK]"`, etc.).
+        tokens_special_: Collection of special tokens (`"[PAD]"`, `"[UNK]"`).
         stop_words_: Effective set of stop words. If `stop_words=None`, the set is empty.
         token_to_id_: `{token: id}` vocabulary built during the training phase. Special tokens: `["UNK"]` for unknown tokens and `["PAD"]` for padding.
         id_to_token_: `{id: token}` vocabulary built during the training phase.
@@ -55,7 +57,7 @@ class WhitespaceTokenizer(BaseTokenizer):
         self.token_to_id_ = self._post_processing(unique_tokens)
         self.id_to_token_ = {v: k for k, v in self.token_to_id_.items()}
 
-    def _encode(self, x: list[str]) -> list[list[int]]:
+    def _encode(self, x: list[str]) -> TokenIDSeq:
         x_norm = self._normalize(x)
         x_pt = self._pre_tokenize(x_norm)
         x_tokens = self._filter_tokens(x_pt)
@@ -64,7 +66,7 @@ class WhitespaceTokenizer(BaseTokenizer):
         token_ids = self._pad_tokens(token_ids)
         return token_ids
 
-    def _decode(self, token_ids: list[list[int]]) -> list[str]:
+    def _decode(self, token_ids: TokenIDSeq) -> list[str]:
         x = []
         for sample in token_ids:
             sample_filtered = filter(
