@@ -8,13 +8,17 @@ from mlkit.base import (
     InverseTransformerMixin,
     TransformerMixin,
     _fit_context,
+    _NumericValidationMixin,
 )
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import Float1D, Float2D
 
 
 class MinMaxScaler(
-    BaseModel, TransformerMixin[Float2D], InverseTransformerMixin[Float2D]
+    _NumericValidationMixin,
+    BaseModel,
+    TransformerMixin[Float2D],
+    InverseTransformerMixin[Float2D],
 ):
     """Transform features by scaling each feature to a given range.
 

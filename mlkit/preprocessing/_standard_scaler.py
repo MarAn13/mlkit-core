@@ -8,13 +8,17 @@ from mlkit.base import (
     InverseTransformerMixin,
     TransformerMixin,
     _fit_context,
+    _NumericValidationMixin,
 )
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import Float1D, Float2D
 
 
 class StandardScaler(
-    BaseModel, TransformerMixin[Float2D], InverseTransformerMixin[Float2D]
+    _NumericValidationMixin,
+    BaseModel,
+    TransformerMixin[Float2D],
+    InverseTransformerMixin[Float2D],
 ):
     """Standardize features by removing the mean and scaling to unit variance.
 
