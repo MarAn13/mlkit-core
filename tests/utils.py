@@ -51,7 +51,7 @@ def build_valid_param_grid(
     Returns:
         A dictionary mapping parameter names to a list of valid test values. Format: `{"param_name": [val_1, val_2, ...]}`.
     """
-    if isinstance(constrained_obj, BaseModel):
+    if isinstance(constrained_obj, type) and issubclass(constrained_obj, BaseModel):
         constraints = getattr(constrained_obj, "_parameter_constraints", {})
     else:
         constraints = extract_constraints(constrained_obj)
