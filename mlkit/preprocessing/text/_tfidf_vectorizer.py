@@ -46,7 +46,7 @@ class TFIDFVectorizer(BaseModel):
         "max_df": (Interval(float, 0.0, 1.0, "both"), Interval(int, 1, None, "left")),
         "min_df": (Interval(float, 0.0, 1.0, "both"), Interval(int, 0, None, "left")),
         "max_features": (Interval(int, 1, None, "left"), None),
-        "vocabulary": (dict[int, int],),
+        "vocabulary": (dict[int, int], None),
         "norm": ("l1", "l2", None),
         "smooth_idf": (bool,),
     }
