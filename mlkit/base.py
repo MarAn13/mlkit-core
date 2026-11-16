@@ -18,6 +18,7 @@ from .utils._typing import (
     Float1D,
     Float2D,
     Int1D,
+    Int2D,
     RandomStateType,
     VerboseLevel,
     VerboseType,
@@ -79,14 +80,7 @@ class _EstimatorProtocol(Protocol):
     _verbose: VerboseLevel
     _is_fitted: bool
 
-    def _validate_data(
-        self,
-        x: ArrayLike,
-        y: ArrayLike | None = None,
-        sample_weight: ArrayLike | None = None,
-        reset: bool = False,
-        skip_feature_check: bool = False,
-    ) -> tuple[Float2D, Int1D | Float1D | None, Float1D | None]: ...
+    n_features_in_: int
 
     def _check_is_fitted(self) -> None: ...
 
@@ -95,31 +89,11 @@ class _EstimatorProtocol(Protocol):
     def load(self, filepath: str) -> None: ...
 
 
-class BaseModel(ABC):
-    """Base abstraction for all estimator classes.
-
-    Args:
-        random_state: Controls the randomness of the estimator.
-        verbose: Verbosity level.
-
-    Attributes:
-        _is_fitted: Flag that indicates the estimator's training state.
-        n_features_in_: The number of features the estimator is originally fitted with. Used in the input data validation.
-    """
-
-    n_features_in_: int
-
-    def __init__(
-        self,
-        random_state: RandomStateType,
-        verbose: VerboseType,
-    ) -> None:
-        self._rng = np.random.default_rng(random_state)
-        self._verbose = VerboseLevel(verbose)
-        self._is_fitted = False
+class _NumericValidationMixin(ABC):
+    """Mixin that provides numerical data validation."""
 
     def _validate_data(
-        self,
+        self: _EstimatorProtocol,
         x: ArrayLike,
         y: ArrayLike | None = None,
         sample_weight: ArrayLike | None = None,
@@ -173,6 +147,30 @@ class BaseModel(ABC):
                 )
 
         return x_arr, y_arr, sw_arr
+
+
+class BaseModel(ABC):
+    """Base abstraction for all estimator classes.
+
+    Args:
+        random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
+
+    Attributes:
+        _is_fitted: Flag that indicates the estimator's training state.
+        n_features_in_: The number of features the estimator is originally fitted with. Used in the input data validation.
+    """
+
+    n_features_in_: int
+
+    def __init__(
+        self,
+        random_state: RandomStateType,
+        verbose: VerboseType,
+    ) -> None:
+        self._rng = np.random.default_rng(random_state)
+        self._verbose = VerboseLevel(verbose)
+        self._is_fitted = False
 
     def _check_is_fitted(self) -> None:
         """Check whether the model is fitted."""
@@ -247,7 +245,7 @@ class _ClassifierProtocol(_EstimatorProtocol, Protocol):
     def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float: ...
 
 
-class BaseClassifier(BaseModel):
+class BaseClassifier(_NumericValidationMixin, BaseModel):
     """Base abstraction for classifiers.
 
     Args:
@@ -392,7 +390,7 @@ class DecisionFunctionMixin(ABC):
     def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
 
 
-class BaseRegressor(BaseModel):
+class BaseRegressor(_NumericValidationMixin, BaseModel):
     """Base abstraction for regressors.
 
     Args:
@@ -456,7 +454,7 @@ class BaseRegressor(BaseModel):
         return coefficient_of_determination(y, y_pred, sample_weight)
 
 
-class BaseClusterer(BaseModel):
+class BaseClusterer(_NumericValidationMixin, BaseModel):
     """Base abstraction for clusterers.
 
     Args:
@@ -501,7 +499,7 @@ class BaseClusterer(BaseModel):
     ) -> Int1D: ...
 
 
-class BaseProjection(BaseModel):
+class BaseProjection(_NumericValidationMixin, BaseModel):
     """Base abstraction for dimensionality reduction models.
 
     Args:
@@ -535,29 +533,33 @@ class BaseProjection(BaseModel):
     def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D: ...
 
 
-class _TransformerMixinProtocol(_EstimatorProtocol, Protocol):
-    def transform(self, x: ArrayLike) -> Float2D: ...
-    def _transform(self, x: Float2D) -> Float2D: ...
+class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
+    _EstimatorProtocol, Protocol
+):
+    def transform(self, x: ArrayLike) -> ReturnType: ...
+    def _transform(self, x: Float2D) -> ReturnType: ...
 
 
-class _InverseTransformerMixinProtocol(_EstimatorProtocol, Protocol):
-    def inverse_transform(self, x: ArrayLike) -> Float2D: ...
-    def _inverse_transform(self, x: Float2D) -> Float2D: ...
-
-
-class TransformerMixin(ABC):
+class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
     """Mixin for estimators that can transform new data."""
 
-    def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> Float2D:
+    def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> ReturnType:
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x)
         return self._transform(x_arr)
 
     @abstractmethod
-    def _transform(self, x: Float2D) -> Float2D: ...
+    def _transform(self, x: Float2D) -> ReturnType: ...
 
 
-class InverseTransformerMixin(ABC):
+class _InverseTransformerMixinProtocol[XType: (Float2D, Int2D)](
+    _EstimatorProtocol, Protocol
+):
+    def inverse_transform(self, x: ArrayLike) -> Float2D: ...
+    def _inverse_transform(self, x: XType) -> Float2D: ...
+
+
+class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
     """Mixin for estimators that can invert a transformation."""
 
     def inverse_transform(
@@ -568,4 +570,4 @@ class InverseTransformerMixin(ABC):
         return self._inverse_transform(x_arr)
 
     @abstractmethod
-    def _inverse_transform(self, x: Float2D) -> Float2D: ...
+    def _inverse_transform(self, x: XType) -> Float2D: ...

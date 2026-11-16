@@ -16,7 +16,7 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class ICA(BaseProjection, TransformerMixin, InverseTransformerMixin):
+class ICA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Float2D]):
     """ICA (gradient ascent via sigmoid function) implementation according to Andrew Ng 2018 CS229.
 
     Args:
