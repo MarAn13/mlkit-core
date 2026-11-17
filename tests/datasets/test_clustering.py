@@ -6,11 +6,11 @@ from mlkit.datasets import (
     make_circles,
     make_moons,
 )
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_function_constraints, get_param_cases
 
-BLOBS_CASES = generate_cartesian_params(build_valid_param_grid(make_blobs))
-CIRCLES_CASES = generate_cartesian_params(build_valid_param_grid(make_circles))
-MOONS_CASES = generate_cartesian_params(build_valid_param_grid(make_moons))
+BLOBS_CASES = get_param_cases(make_blobs)
+CIRCLES_CASES = get_param_cases(make_circles)
+MOONS_CASES = get_param_cases(make_moons)
 
 KNOWN_VALIDATION_ERRORS = {
     "BLOBS": [
@@ -50,23 +50,19 @@ def assert_clustering(x, y):
 
 
 @pytest.mark.parametrize("params", BLOBS_CASES)
-def test_constraints_blobs(params):
+def test_blobs_constraints(params):
     return_centers = params.get("return_centers", False)
 
-    try:
-        if not return_centers:
-            x, y = make_blobs(**params)
-        else:
-            x, y, centers = make_blobs(**params)
-    except ValueError as e:
-        error_msg = str(e)
+    data = check_function_constraints(
+        func=make_blobs,
+        params=params,
+        known_errors=KNOWN_VALIDATION_ERRORS["BLOBS"],
+    )
 
-        if any(
-            known_error in error_msg for known_error in KNOWN_VALIDATION_ERRORS["BLOBS"]
-        ):
-            pytest.xfail(reason=error_msg)
-
-        raise e
+    if not return_centers:
+        x, y = data
+    else:
+        x, y, centers = data
 
     assert_clustering(x, y)
 
@@ -81,39 +77,28 @@ def test_constraints_blobs(params):
 
 
 @pytest.mark.parametrize("params", CIRCLES_CASES)
-def test_constraints_circles(params):
-    try:
-        x, y = make_circles(**params)
-    except ValueError as e:
-        error_msg = str(e)
-
-        if any(
-            known_error in error_msg
-            for known_error in KNOWN_VALIDATION_ERRORS["CIRCLES"]
-        ):
-            pytest.xfail(reason=error_msg)
-
-        raise e
+def test_circles_constraints(params):
+    x, y = check_function_constraints(
+        func=make_circles,
+        params=params,
+        known_errors=KNOWN_VALIDATION_ERRORS["CIRCLES"],
+    )
 
     assert_clustering(x, y)
 
-    assert x.shape[1] == 2, f"Expected x to have 2 features, got {x.shape[1]}"
+    n_features = x.shape[1]
+    assert n_features == 2, f"Expected x to have 2 features, got {n_features}"
 
 
 @pytest.mark.parametrize("params", MOONS_CASES)
-def test_constraints_moons(params):
-    try:
-        x, y = make_moons(**params)
-    except ValueError as e:
-        error_msg = str(e)
-
-        if any(
-            known_error in error_msg for known_error in KNOWN_VALIDATION_ERRORS["MOONS"]
-        ):
-            pytest.xfail(reason=error_msg)
-
-        raise e
+def test_moons_constraints(params):
+    x, y = check_function_constraints(
+        func=make_moons,
+        params=params,
+        known_errors=KNOWN_VALIDATION_ERRORS["MOONS"],
+    )
 
     assert_clustering(x, y)
 
-    assert x.shape[1] == 2, f"Expected x to have 2 features, got {x.shape[1]}"
+    n_features = x.shape[1]
+    assert n_features == 2, f"Expected x to have 2 features, got {n_features}"
