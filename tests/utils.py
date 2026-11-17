@@ -171,14 +171,19 @@ def generate_cartesian_params(
 
 def get_param_cases(
     obj: BaseModel | Callable[..., Any],
-    grid_overrides: dict[str, list[Any]] | None = None,
+    grid_overrides: dict[str, list[Any] | Callable[[list[Any]], list[Any]]]
+    | None = None,
     invalid_combinations: list[dict] | None = None,
     invalid_keys: list[str] | None = None,
 ) -> list:
     """Shortcut combining grid building and Cartesian parameter generation."""
     grid = build_valid_param_grid(obj)
-    if grid_overrides:
-        grid.update(grid_overrides)
+    if grid_overrides is not None:
+        for key, override in grid_overrides.items():
+            if callable(override) and key in grid:
+                grid[key] = override(grid[key])
+            else:
+                grid[key] = override
 
     return generate_cartesian_params(
         grid,
