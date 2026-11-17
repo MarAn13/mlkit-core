@@ -121,6 +121,16 @@ def build_valid_param_grid(
     return grid
 
 
+def _format_param_val(val: Any) -> str:
+    """Formats classes, functions, and estimator instances into clean pytest IDs."""
+    if isinstance(val, type) or callable(val):
+        return getattr(val, "__name__", str(val))
+    if isinstance(val, BaseModel):
+        return type(val).__name__
+
+    return str(val)
+
+
 def generate_cartesian_params(
     grid: dict[str, int | float | bool | str],
     invalid_combinations: list[dict] | None = None,
@@ -144,7 +154,7 @@ def generate_cartesian_params(
     cases = []
     for combo in combinations:
         param_dict = dict(zip(keys, combo))
-        case_id = "-".join(f"{k}:{v}" for k, v in param_dict.items())
+        case_id = "-".join(f"{k}:{_format_param_val(v)}" for k, v in param_dict.items())
 
         marks = []
         for invalid_combo in invalid_combinations:
@@ -157,3 +167,62 @@ def generate_cartesian_params(
         cases.append(pytest.param(param_dict, id=case_id, marks=marks))
 
     return cases
+
+
+def get_param_cases(
+    obj: BaseModel | Callable[..., Any],
+    grid_overrides: dict[str, list[Any]] | None = None,
+    invalid_combinations: list[dict] | None = None,
+    invalid_keys: list[str] | None = None,
+) -> list:
+    """Shortcut combining grid building and Cartesian parameter generation."""
+    grid = build_valid_param_grid(obj)
+    if grid_overrides:
+        grid.update(grid_overrides)
+
+    return generate_cartesian_params(
+        grid,
+        invalid_combinations=invalid_combinations,
+        invalid_keys=invalid_keys,
+    )
+
+
+def check_model_constraints(
+    estimator_cls: BaseModel,
+    params: dict[str, Any],
+    *data: Any,
+    known_errors: list[str] | None = None,
+) -> BaseModel:
+    """Fits a model with provided parameters and data. Asserts whether it's fitted, and returns it."""
+    try:
+        model = estimator_cls(**params)
+        assert not model._is_fitted, "Expected not fitted estimator"
+
+        model.fit(*data)
+        assert model._is_fitted, "Expected fitted estimator"
+    except ValueError as e:
+        error_msg = str(e)
+
+        if known_errors and any(err in error_msg for err in known_errors):
+            pytest.xfail(reason=error_msg)
+
+        raise e
+
+    return model
+
+
+def check_function_constraints(
+    func: Callable[..., Any],
+    params: dict[str, Any],
+    known_errors: list[str] | None = None,
+) -> Any:
+    """Calls a function with provided parameters and returns its output."""
+    try:
+        return func(**params)
+    except ValueError as e:
+        error_msg = str(e)
+
+        if known_errors and any(err in error_msg for err in known_errors):
+            pytest.xfail(reason=error_msg)
+
+        raise e

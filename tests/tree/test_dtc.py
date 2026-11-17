@@ -3,11 +3,8 @@ import pytest
 from mlkit.tree import DecisionTreeClassifier
 from tests.utils import build_valid_param_grid, generate_cartesian_params
 
-INVALID_COMBINATIONS = []
-
-
 DYNAMIC_GRID = build_valid_param_grid(DecisionTreeClassifier)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
+TEST_CASES = generate_cartesian_params(DYNAMIC_GRID)
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
