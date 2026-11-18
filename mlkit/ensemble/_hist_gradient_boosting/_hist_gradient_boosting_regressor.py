@@ -5,6 +5,7 @@ from numpy.typing import ArrayLike
 
 from mlkit.base import BaseRegressor, _fit_context
 from mlkit.dummy import DummyRegressor
+from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._typing import (
     Float1D,
@@ -113,6 +114,15 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
     ) -> Self:
         is_warm_start = self._is_fitted and self.warm_start
 
+        if is_warm_start and self.n_iter_ >= self.max_iter:
+            with scope_logger_level(
+                self.__class__.__name__, self._verbose
+            ) as scope_logger:
+                scope_logger.warning(
+                    f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified max_iter ({self.max_iter}). Skip training..."
+                )
+            return self
+
         x_arr, y_arr, sw_arr = self._validate_data(
             x, y, sample_weight, reset=not is_warm_start
         )
@@ -122,7 +132,7 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         if x_val is not None or y_val is not None or sample_weight is not None:
             if x_val is None or y_val is None:
                 raise ValueError(
-                    "Both 'x_val' and 'y_val' are expected to be passed for early stopping validation"
+                    "Both x_val and y_val are expected to be passed for early stopping validation"
                 )
 
             x_val_arr, y_val_arr, sw_val_arr = self._validate_data(
@@ -156,17 +166,20 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         y_val: Float1D | None = None,
         sample_weight_val: Float1D | None = None,
     ) -> None:
-        self._init_parameters(x, x_val)
+        is_warm_start = self._is_fitted and self.warm_start
 
-        self.loss_ = _LOSSES[self.loss]()
+        if not is_warm_start:
+            self._init_parameters(x, x_val)
 
-        match self.loss:
-            case "squared_error" | "gamma" | "poisson":
-                self.init_ = DummyRegressor("mean")
-            case "absolute_error":
-                self.init_ = DummyRegressor("median")
+            self.loss_ = _LOSSES[self.loss]()
 
-        self.n_trees_per_iteration_ = 1
+            match self.loss:
+                case "squared_error" | "gamma" | "poisson":
+                    self.init_ = DummyRegressor("mean")
+                case "absolute_error":
+                    self.init_ = DummyRegressor("median")
+
+            self.n_trees_per_iteration_ = 1
 
         self._fit_ensemble(
             x,
@@ -189,6 +202,9 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
             self.init_.fit(x, y, sample_weight)
 
         return self.init_.predict(x)
+
+    def _get_warm_start_prediction(self, x: Float2D) -> Float1D:
+        return self._predict(x)
 
     def _predict(self, x: Float2D) -> Float1D:
         preds = self.init_.predict(x)

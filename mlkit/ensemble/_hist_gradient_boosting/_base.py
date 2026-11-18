@@ -6,10 +6,10 @@ from tqdm.auto import tqdm
 
 from mlkit.base import _EstimatorProtocol
 from mlkit.dummy import DummyClassifier, DummyRegressor
+from mlkit.preprocessing import Binner
 from mlkit.tree._grower._grower_hist_tree import HistTreeGrower
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._loss import BaseLoss
-from mlkit.preprocessing import Binner
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -120,21 +120,13 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
 
     def _init_parameters(self, x: Float2D, x_val: Float2D | None) -> None:
         """Initialize shared parameters."""
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            is_warm_start = self._is_fitted and self.warm_start
-            if is_warm_start and self.n_iter_ >= self.max_iter:
-                scope_logger.warning(
-                    f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified 'max_iter' ({self.max_iter}). Skip training..."
-                )
-                return
+        n_samples = x.shape[0]
 
-            n_samples = x.shape[0]
-
-            match self.early_stopping:
-                case "auto":
-                    self.do_early_stopping_ = n_samples > 10000 or x_val is not None
-                case bool():
-                    self.do_early_stopping_ = self.early_stopping
+        match self.early_stopping:
+            case "auto":
+                self.do_early_stopping_ = n_samples > 10000 or x_val is not None
+            case bool():
+                self.do_early_stopping_ = self.early_stopping
 
     def _fit_ensemble(
         self,
@@ -231,7 +223,15 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
                     # convert to link space
                     # ensure training stability and scale correctness
                     raw_prediction_val = self.loss_.link.link(raw_prediction_val)
+
                     cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+
+                    if self.validation_fraction is not None:
+                        self.validation_score_ = [cost_val]
+                    else:
+                        self.validation_score_ = []
+                else:
+                    self.validation_score_ = []
 
                 cost_train_indices = self._rng.choice(
                     np.arange(y_train.size),
@@ -245,15 +245,10 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
                 )
                 self.train_score_ = [cost_train]
             else:
-                raw_prediction_train = self._predict(x_train)
+                raw_prediction_train = self._get_warm_start_prediction(x_train)
 
                 if self.do_early_stopping_:
-                    raw_prediction_val = self._predict(x_val)
-
-            if not self.do_early_stopping_ or self.validation_fraction is None:
-                self.validation_score_ = []
-            else:
-                self.validation_score_ = [cost_val]
+                    raw_prediction_val = self._get_warm_start_prediction(x_val)
 
             if self.do_early_stopping_ and is_warm_start:
                 best_cost_iter = np.argmin(self.validation_score_)
@@ -396,6 +391,9 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
         sample_weight: Float1D | None = None,
         fit: bool = True,
     ) -> Float1D | Float2D: ...
+
+    @abstractmethod
+    def _get_warm_start_prediction(self, x: Float2D) -> Float1D | Float2D: ...
 
     @abstractmethod
     def _predict(self, x: Float2D) -> Float1D | Int1D: ...
