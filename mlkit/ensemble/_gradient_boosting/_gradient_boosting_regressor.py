@@ -146,7 +146,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         if sw_arr is None:
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
-        self._fit(x_arr, y_arr, sw_arr)
+        self._fit_ensemble(x_arr, y_arr, sw_arr)
 
         return self
 
