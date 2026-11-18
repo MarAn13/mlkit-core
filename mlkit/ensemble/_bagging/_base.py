@@ -125,7 +125,7 @@ class BaseBagging[T: (BaseRegressor, BaseClassifier), YType: (Float1D, Int1D)](
             if self.warm_start:
                 if self.n_estimators < n_estimators_trained:
                     raise ValueError(
-                        f"The number of currently fitted estimators ({n_estimators_trained}) is exceeds the specified n_estimators ({self.n_estimators})"
+                        f"The number of currently fitted estimators ({n_estimators_trained}) exceeds the specified n_estimators ({self.n_estimators})"
                     )
                 elif self.n_estimators == n_estimators_trained:
                     scope_logger.warning(
