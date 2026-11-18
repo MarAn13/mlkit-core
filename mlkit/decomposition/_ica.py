@@ -92,7 +92,7 @@ class ICA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Flo
                 self.w_init_ = self.w_init
                 if self.w_init_.shape != (self.n_components_, n_features):
                     raise ValueError(
-                        f"Expected 'w_init' of shape (n_components, n_features), got {self.w_init_.shape}"
+                        f"Expected w_init of shape (n_components, n_features), got {self.w_init_.shape}"
                     )
             else:
                 self.w_init_ = self._rng.normal(size=(self.n_components_, n_features))
@@ -113,7 +113,7 @@ class ICA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Flo
 
             if not converged:
                 scope_logger.warning(
-                    "Initialization did not converge. You might want to increase 'max_iter'"
+                    "Initialization did not converge. You might want to increase max_iter"
                 )
 
             components = W
