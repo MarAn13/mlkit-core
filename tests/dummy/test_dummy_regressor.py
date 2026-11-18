@@ -1,34 +1,24 @@
-import numpy as np
 import pytest
 
 from mlkit.dummy import DummyRegressor
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_model_constraints, get_param_cases
 
-INVALID_COMBINATIONS = []
-DYNAMIC_GRID = build_valid_param_grid(DummyRegressor)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
+TEST_CASES = get_param_cases(DummyRegressor)
 
-
-def dynamic_invalid_combinations(request, params):
-    if (
-        "strategy" in params
-        and params["strategy"] == "constant"
-        and params.get("constant", None) is None
-    ):
-        reason = "strategy='constant' requires constant parameter to be passed"
-        request.node.add_marker(pytest.mark.xfail(reason=reason, strict=True))
+KNOWN_VALIDATION_ERRORS = [
+    "'quantile' was specified but the quantile was not provided",
+    "'constant' was specified but the constant was not provided",
+]
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
-def test_constraints(request, params, data_regression):
+def test_constraints(params, data_regression):
     x, y = data_regression["linear"]["data"]
 
-    dynamic_invalid_combinations(request, params)
+    model = check_model_constraints(
+        DummyRegressor, params, x, y, known_errors=KNOWN_VALIDATION_ERRORS
+    )
 
-    model = DummyRegressor(**params)
-    model.fit(x, y)
-
-    assert model._is_fitted is True, "Expected fitted flag to be set"
-    assert isinstance(model.constant_, int | float), (
-        "constant_ attribute must be an integer- or floating-point scalar"
+    assert isinstance(model.constant_, (int, float)), (
+        "constant_ attribute must be an integer- or floating-valued scalar"
     )
