@@ -1,30 +1,48 @@
-import numpy as np
 import pytest
 
 from mlkit.ensemble import HistGradientBoostingRegressor
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_model_constraints, clamp, get_param_cases
 
-INVALID_COMBINATIONS = []
+# bound the arguments to boost the test performance
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(
+    HistGradientBoostingRegressor,
+    strategy="3-way",
+    grid_overrides={
+        "max_iter": clamp(None, 10),
+    },
+)
 
-DYNAMIC_GRID = build_valid_param_grid(HistGradientBoostingRegressor)
-
-VALUES_UPPER_LIMITS = {"max_iter": 10}
-
-for param, max_val in VALUES_UPPER_LIMITS.items():
-    if param in DYNAMIC_GRID:
-        limited_vals = [min(val, max_val) for val in DYNAMIC_GRID[param]]
-        DYNAMIC_GRID[param] = list(dict.fromkeys(limited_vals))
-
-
-SKIP_ARGS = ["max_depth", "min_samples_leaf", "l2_regularization", "max_bins"]
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS, SKIP_ARGS)
+KNOWN_VALIDATION_ERRORS = ["Both x_val and y_val are expected to be passed"]
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_regression):
     x, y = data_regression["linear"]["data"]
 
-    model = HistGradientBoostingRegressor(**params)
+    check_model_constraints(
+        HistGradientBoostingRegressor,
+        params,
+        x,
+        y,
+        known_errors=KNOWN_VALIDATION_ERRORS,
+    )
+
+
+def test_warm_start(data_regression):
+    """Check whether the model can safely warm start."""
+    x, y = data_regression["linear"]["data"]
+
+    model = HistGradientBoostingRegressor(max_iter=10, warm_start=True, random_state=42)
+    model.fit(x, y)
+    initial_run_estimators = model.estimators_.copy()
+
+    model.max_iter = 15
     model.fit(x, y)
 
-    assert model._is_fitted is True
+    assert len(model.estimators_) == 15, (
+        "Expected 15 estimators after the warm start run"
+    )
+    assert model.estimators_[:10] == initial_run_estimators, (
+        "Expected initial run estimators to be equal to the second run ones (slice)"
+    )
