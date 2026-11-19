@@ -1,17 +1,13 @@
 import pytest
 
 from mlkit.preprocessing.text.tokenizer import WhitespaceTokenizer
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_model_constraints, get_param_cases
 
-DYNAMIC_GRID = build_valid_param_grid(WhitespaceTokenizer)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID)
+TEST_CASES = get_param_cases(WhitespaceTokenizer)
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_sentences):
     x = data_sentences
 
-    model = WhitespaceTokenizer(**params)
-    model.fit(x)
-
-    assert model._is_fitted is True
+    check_model_constraints(WhitespaceTokenizer, params, x)

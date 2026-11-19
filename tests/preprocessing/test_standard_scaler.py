@@ -2,40 +2,24 @@ import numpy as np
 import pytest
 
 from mlkit.preprocessing import StandardScaler
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_model_constraints, get_param_cases
 
-DYNAMIC_GRID = build_valid_param_grid(StandardScaler)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID)
+TEST_CASES = get_param_cases(StandardScaler)
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_regression):
     x, _ = data_regression["linear"]["data"]
 
-    model = StandardScaler(**params)
-    model.fit(x)
-
-    assert model._is_fitted is True
+    check_model_constraints(StandardScaler, params, x)
 
 
-@pytest.fixture
-def context(data_regression):
-    """Dynamically fit model and get metadata for the task."""
+def test_transform(data_regression):
+    """Check whether the model can safely transform data."""
     x, _ = data_regression["linear"]["data"]
 
     model = StandardScaler()
     model.fit(x)
-
-    return {
-        "model": model,
-        "x": x,
-    }
-
-
-def test_transform(context):
-    """Check whether the model can safely transform data."""
-    model = context["model"]
-    x = context["x"]
 
     x_t = model.transform(x)
     assert x.shape == x_t.shape, (
