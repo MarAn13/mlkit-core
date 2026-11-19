@@ -146,19 +146,22 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
                 return_sample_weight=True,
             )
 
-            match self.batch_size:
-                case int():
-                    self.batch_size_ = self.batch_size
-                case "auto":
-                    n_samples = x.shape[0]
-                    self.batch_size_ = init_batch_size(n_samples)
+            is_warm_start = self._is_fitted and self.warm_start
 
-            if self.n_classes_ > 2:
-                self.n_components_ = self.n_classes_
-                self.loss_ = CrossEntropyLoss(n_classes=self.n_classes_)
-            else:
-                self.n_components_ = 1
-                self.loss_ = BCELoss()
+            if not is_warm_start:
+                match self.batch_size:
+                    case int():
+                        self.batch_size_ = self.batch_size
+                    case "auto":
+                        n_samples = x.shape[0]
+                        self.batch_size_ = init_batch_size(n_samples)
+
+                if self.n_classes_ > 2:
+                    self.n_components_ = self.n_classes_
+                    self.loss_ = CrossEntropyLoss(n_classes=self.n_classes_)
+                else:
+                    self.n_components_ = 1
+                    self.loss_ = BCELoss()
 
             y_float = y.astype(np.float64)
 
@@ -184,8 +187,10 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             n_samples, n_features = x.shape
 
+            is_warm_start = self._is_fitted and self.warm_start
+
             # init the coefficients
-            if not self._is_fitted or not self.warm_start:
+            if not is_warm_start:
                 self.intercept_ = np.zeros(self.n_components_, dtype=np.float64)
                 self.theta_ = np.zeros(
                     (self.n_components_, n_features), dtype=np.float64
@@ -343,8 +348,10 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
         with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
             n_samples, n_features = x.shape
 
+            is_warm_start = self._is_fitted and self.warm_start
+
             # init the coefficients
-            if not self._is_fitted or not self.warm_start:
+            if not is_warm_start:
                 self.intercept_ = np.zeros(self.n_components_, dtype=np.float64)
                 self.theta_ = np.zeros(
                     (self.n_components_, n_features), dtype=np.float64
