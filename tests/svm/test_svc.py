@@ -1,20 +1,13 @@
 import pytest
 
 from mlkit.svm import SVC
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_model_constraints, get_param_cases
 
-INVALID_COMBINATIONS = []
-
-
-DYNAMIC_GRID = build_valid_param_grid(SVC)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
+TEST_CASES = get_param_cases(SVC)
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_classification_multiclass):
     x, y = data_classification_multiclass["linear"]["data"]
 
-    model = SVC(**params)
-    model.fit(x, y)
-
-    assert model._is_fitted is True
+    check_model_constraints(SVC, params, x, y)
