@@ -11,7 +11,7 @@ from mlkit.base import (
     _NumericValidationMixin,
 )
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import Float1D, Float2D
+from mlkit.utils._typing import Float1D, Float2D, VerboseLevel
 
 
 class StandardScaler(
@@ -42,6 +42,8 @@ class StandardScaler(
     std_: Float1D
 
     def __init__(self, with_mean: bool = True, with_std: bool = True) -> None:
+        BaseModel.__init__(self, random_state=None, verbose=VerboseLevel.SILENT)
+
         self.with_mean = with_mean
         self.with_std = with_std
 
