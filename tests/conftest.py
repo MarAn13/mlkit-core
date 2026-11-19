@@ -175,6 +175,7 @@ def _base_data_generator(
                 centers=3,
                 cluster_std=0.2,
                 center_box=(-2.0, 2.0),
+                return_centers=False,
                 shuffle=True,
                 random_state=rng,
             )
