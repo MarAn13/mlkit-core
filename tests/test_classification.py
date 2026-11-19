@@ -1,6 +1,8 @@
 import numpy as np
 import pytest
 
+from mlkit.base import BaseClassifier
+
 
 @pytest.fixture
 def binary_context(classifier_binary_cls, data_classification_binary):
@@ -56,10 +58,35 @@ def run_model_init(ctx):
     """Check whether the model is fitted without errors."""
     model = ctx["model"]
 
-    assert model is not None, f"Expected a model object, got {model}"
-    assert hasattr(model, "classes_"), "After fit 'classes_' attribute must appear"
-    assert getattr(model, "_is_fitted", False), (
-        "After fit '_is_fitted' attribute must be `True`"
+    assert isinstance(model, BaseClassifier), (
+        f"Expected a classifier, got {type(model)}"
+    )
+
+    assert hasattr(model, "_estimator_type"), (
+        "Expected _estimator_type attribute to be present in the estimator"
+    )
+    assert model._estimator_type == "classifier", (
+        f"Expected _estimator_type='classifier', got {model._estimator_type}"
+    )
+
+    assert hasattr(model, "n_classes_"), (
+        "Expected n_classes_ attribute to be present in the estimator"
+    )
+    assert isinstance(model.n_classes_, int) and not isinstance(
+        model.n_classes_, bool
+    ), (
+        f"Expected n_classes_ attribute to be integer scalar, got {type(model.n_classes_)}"
+    )
+    assert model.n_classes_ > 0, "Expected positive n_classes_ attribute"
+
+    assert hasattr(model, "classes_"), (
+        "Expected classes_ attribute to be present in the estimator"
+    )
+    assert isinstance(model.classes_, np.ndarray), (
+        "Expected classes_ attribute to be np.ndarray"
+    )
+    assert model.classes_.ndim == 1, (
+        f"Expected classes_ attribute to be 1D np.ndarray, got {model.classes_.ndim}D"
     )
 
 
@@ -70,20 +97,24 @@ def run_predict(ctx):
     n_samples = len(x)
 
     preds = model.predict(x)
-
-    assert preds.shape == (n_samples,), f"Expected {(n_samples,)}, got {preds.shape}"
-    assert np.issubdtype(preds.dtype, np.integer), (
-        "Predictions must be integer-valued labels"
+    assert preds.shape == (n_samples,), (
+        f"Expected {(n_samples,)} shape, got {preds.shape}"
     )
+    assert (
+        np.issubdtype(preds.dtype, np.integer)
+        or np.issubdtype(preds.dtype, np.dtypes.StringDType)
+        or np.issubdtype(preds.dtype, bool)
+    ), f"Expected integer-valued, string or boolean labels, got {preds.dtype}"
 
     invalid_preds = preds[~np.isin(preds, classes)]
     assert invalid_preds.size == 0, (
-        f"Found unexpected class labels {np.unique(invalid_preds)} not present in {classes}"
+        f"Found unexpected class labels ({np.unique(invalid_preds)}) not present in classes_ attribute ({classes})"
     )
 
 
 def run_predict_proba(ctx):
     model = ctx["model"]
+
     if not hasattr(model, "predict_proba"):
         pytest.skip(
             f"Model {model.__class__.__name__} does not support probability estimation"
@@ -95,24 +126,25 @@ def run_predict_proba(ctx):
 
     proba = model.predict_proba(x)
     assert proba.shape == (n_samples, n_classes), (
-        f"Expected {(n_samples, n_classes)}, got {proba.shape}"
+        f"Expected {(n_samples, n_classes)} shape, got {proba.shape}"
     )
     assert np.issubdtype(proba.dtype, np.floating), (
-        "Probabilities must be floating-valued"
+        f"Expected floating-valued probabilities, got {proba.dtype}"
     )
     assert ((proba >= 0.0) & (proba <= 1.0)).all(), (
-        f"Probabilities must be in the range [0.0, 1.0], got [{proba.min():.1f}, {proba.max():.1f}]"
+        f"Expected probabilities in range [0.0, 1.0], got [{proba.min():.1f}, {proba.max():.1f}] range"
     )
 
     proba_sum = np.sum(proba, axis=-1)
     mask_proba_sum = np.isclose(proba_sum, 1.0)
     assert mask_proba_sum.all(), (
-        f"Probabilities must sum to 1.0 class-wise for each sample, got {proba_sum[~mask_proba_sum]}"
+        f"Expected probabilities to sum up to 1.0 class-wise for each sample, got {proba_sum[~mask_proba_sum]}"
     )
 
 
 def run_predict_log_proba(ctx):
     model = ctx["model"]
+
     if not hasattr(model, "predict_log_proba"):
         pytest.skip(
             f"Model {model.__class__.__name__} does not support log-probability estimation"
@@ -124,13 +156,13 @@ def run_predict_log_proba(ctx):
 
     log_proba = model.predict_log_proba(x)
     assert log_proba.shape == (n_samples, n_classes), (
-        f"Expected {(n_samples, n_classes)}, got {log_proba.shape}"
+        f"Expected {(n_samples, n_classes)} shape, got {log_proba.shape}"
     )
     assert np.issubdtype(log_proba.dtype, np.floating), (
-        f"Log-probabilities must be floating-valued, got {log_proba.dtype}"
+        f"Expected floating-valued log-probabilities, got {log_proba.dtype}"
     )
     assert (log_proba <= 0.0).all(), (
-        f"Log-probabilities must be in the range (-inf, 0.0], got [{log_proba.min():.1f}, {log_proba.max():.1f}]"
+        f"Expected log-probabilities in range (-inf, 0.0], got [{log_proba.min():.1f}, {log_proba.max():.1f}] range"
     )
 
     # log-sum-exp check
@@ -141,15 +173,16 @@ def run_predict_log_proba(ctx):
     )
     mask_lse_zero = np.isclose(lse, 0.0)
     assert mask_lse_zero.all(), (
-        f"Probabilities must sum to 1.0 (LSE should be 0.0), got LSE={lse[~mask_lse_zero]}"
+        f"Expected probabilities to sum up to 1.0 (LSE should be 0.0), got LSE={lse[~mask_lse_zero]}"
     )
 
 
 def run_decision_function(ctx):
     model = ctx["model"]
+
     if not hasattr(model, "decision_function"):
         pytest.skip(
-            f"Model {model.__class__.__name__} does not support confidence scores estimation"
+            f"Model {model.__class__.__name__} does not support confidence score estimation"
         )
 
     x = ctx["x"]
@@ -157,15 +190,13 @@ def run_decision_function(ctx):
     n_samples = len(x)
 
     scores = model.decision_function(x)
-    assert (
-        scores.shape == (n_samples, n_classes)
-        or n_classes == 2
-        and scores.shape == (n_samples,)
+    assert scores.shape == (n_samples, n_classes) or (
+        n_classes == 2 and scores.shape == (n_samples,)
     ), (
-        f"Expected {(n_samples, n_classes)} in multiclass or {(n_samples,)} in binary case, got {scores.shape} shape with n_classes={n_classes}"
+        f"Expected {(n_samples, n_classes)} shape in multiclass or {(n_samples,)} shape in binary case, got {scores.shape} shape with n_classes={n_classes}"
     )
     assert np.issubdtype(scores.dtype, np.floating), (
-        "Confidence scores must be floating-valued"
+        f"Expected floating-valued confidence scores, got {scores.dtype}"
     )
 
 
@@ -176,10 +207,10 @@ def run_scoring(ctx):
 
     score = model.score(x, y)
     assert isinstance(score, float), (
-        f"Score must return a floating-point scalar, got {type(score)}"
+        f"Expected floating-valued scalar score, got {type(score)}"
     )
     assert 0.0 <= score <= 1.0, (
-        f"Score scalar must be in the range [0.0, 1.0], got {score:.2f}"
+        f"Expected scalar score in range [0.0, 1.0], got {score:.2f}"
     )
 
 
