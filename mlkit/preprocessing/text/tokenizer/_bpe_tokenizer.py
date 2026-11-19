@@ -63,8 +63,6 @@ class BPETokenizer(BaseTokenizer):
             case list():
                 self.stop_words_ = set(self.stop_words)
 
-        if not isinstance(self.whitespace_token, str):
-            raise TypeError("whitespace_token must be a string")
         if len(self.whitespace_token) != 1:
             raise ValueError("whitespace_token must be exactly 1 character long")
 
