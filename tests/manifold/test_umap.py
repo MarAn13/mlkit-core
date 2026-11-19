@@ -4,11 +4,11 @@ from mlkit.manifold import UMAP
 from tests.utils import check_model_constraints, clamp, get_param_cases
 
 # bound the arguments to boost the test performance
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 TEST_CASES = get_param_cases(
     UMAP,
-    grid_overrides={
-        "n_components": clamp(None, 10),
-    },
+    strategy="3-way",
+    grid_overrides={"n_components": clamp(None, 10)},
 )
 
 KNOWN_VALIDATION_ERRORS = [
