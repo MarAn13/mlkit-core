@@ -1,4 +1,7 @@
+import numpy as np
 import pytest
+
+from mlkit.base import BaseProjection
 
 
 @pytest.fixture
@@ -20,10 +23,15 @@ def test_model_init(context):
     """Check whether the model is fitted without errors."""
     model = context["model"]
 
-    assert model is not None, f"Expected a model object, got {model}"
+    assert isinstance(model, BaseProjection), (
+        f"Expected a projection, got {type(model)}"
+    )
 
-    assert getattr(model, "_is_fitted", False), (
-        "After fit '_is_fitted' attribute must be True"
+    assert hasattr(model, "_estimator_type"), (
+        "Expected _estimator_type attribute to be present in the estimator"
+    )
+    assert model._estimator_type == "projection", (
+        f"Expected _estimator_type='projection', got {model._estimator_type}"
     )
 
 
@@ -32,10 +40,18 @@ def test_transform(context):
     model = context["model"]
 
     if not hasattr(model, "transform"):
-        pytest.skip(f"Model {model.__class__.__name__} does not implement 'transform'")
+        pytest.skip(
+            f"Model {model.__class__.__name__} does not support transforming new data"
+        )
 
     x = context["x"]
-    model.transform(x)
+
+    x_t = model.transform(x)
+    assert isinstance(x_t, np.ndarray), f"Expected np.ndarray, got {type(x_t)}"
+    assert x_t.ndim == 2, f"Expected 2D np.ndarray, got {x_t.ndim}D"
+    assert np.issubdtype(x_t.dtype, np.floating), (
+        f"Expected floating-valued np.ndarray, got {x_t.dtype}"
+    )
 
 
 def test_inverse_transform(context):
@@ -44,9 +60,18 @@ def test_inverse_transform(context):
 
     if not hasattr(model, "inverse_transform"):
         pytest.skip(
-            f"Model {model.__class__.__name__} does not implement 'inverse_transform'"
+            f"Model {model.__class__.__name__} does not support inverse transformation of data"
         )
 
     x = context["x"]
+
     x_t = model.transform(x)
-    model.inverse_transform(x_t)
+    x_it = model.inverse_transform(x_t)
+    assert isinstance(x_it, np.ndarray), f"Expected np.ndarray, got {type(x_it)}"
+    assert x_it.ndim == 2, f"Expected 2D np.ndarray, got {x_it.ndim}D"
+    assert x_it.shape == x.shape, (
+        f"Expected the same shape after transform + inverse-transform pipeline, got {x_it.shape}"
+    )
+    assert np.issubdtype(x_it.dtype, np.floating), (
+        f"Expected floating-valued np.ndarray, got {x_it.dtype}"
+    )
