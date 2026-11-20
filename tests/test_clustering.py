@@ -1,6 +1,8 @@
 import numpy as np
 import pytest
 
+from mlkit.base import BaseClusterer
+
 
 @pytest.fixture
 def context(clustering_cls, data_clustering):
@@ -21,20 +23,31 @@ def test_model_init(context):
     """Check whether the model is fitted without errors."""
     model = context["model"]
 
-    assert model is not None, f"Expected a model object, got {model}"
-    assert getattr(model, "_is_fitted", False), (
-        "After fit '_is_fitted' attribute must be True"
+    assert isinstance(model, BaseClusterer), f"Expected a clusterer, got {type(model)}"
+
+    assert hasattr(model, "_estimator_type"), (
+        "Expected _estimator_type attribute to be present in the estimator"
+    )
+    assert model._estimator_type == "clusterer", (
+        f"Expected _estimator_type='clusterer', got {model._estimator_type}"
     )
 
 
 def test_predict(context):
     model = context["model"]
-    if hasattr(model, "predict"):
-        preds = model.predict(context["x"])
-    else:
-        preds = model.fit_predict(context["x"])
+    x = context["x"]
+    n_samples = len(x)
 
-    assert preds.shape == (context["x"].shape[0],), (
-        f"Expected {(context['x'].shape[0],)}, got {preds.shape}"
+    if hasattr(model, "predict"):
+        preds = model.predict(x)
+    else:
+        preds = model.fit_predict(x)
+
+    assert isinstance(preds, np.ndarray), f"Expected np.ndarray, got {type(preds)}"
+    assert preds.ndim == 1, f"Expected 1D np.ndarray, got {preds.ndim}D"
+    assert preds.shape == (n_samples,), (
+        f"Expected {(n_samples,)} shape, got {preds.shape}"
     )
-    assert np.issubdtype(preds.dtype, np.integer), "Predictions must be integer-valued"
+    assert np.issubdtype(preds.dtype, np.integer), (
+        f"Expected integer-valued cluster labels, got {preds.dtype}"
+    )

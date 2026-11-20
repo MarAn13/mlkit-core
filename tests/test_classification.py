@@ -97,6 +97,8 @@ def run_predict(ctx):
     n_samples = len(x)
 
     preds = model.predict(x)
+    assert isinstance(preds, np.ndarray), f"Expected np.ndarray, got {type(preds)}"
+    assert preds.ndim == 1, f"Expected 1D np.ndarray, got {preds.ndim}D"
     assert preds.shape == (n_samples,), (
         f"Expected {(n_samples,)} shape, got {preds.shape}"
     )
@@ -125,6 +127,8 @@ def run_predict_proba(ctx):
     n_samples = len(x)
 
     proba = model.predict_proba(x)
+    assert isinstance(proba, np.ndarray), f"Expected np.ndarray, got {type(proba)}"
+    assert proba.ndim == 2, f"Expected 2D np.ndarray, got {proba.ndim}D"
     assert proba.shape == (n_samples, n_classes), (
         f"Expected {(n_samples, n_classes)} shape, got {proba.shape}"
     )
@@ -155,6 +159,10 @@ def run_predict_log_proba(ctx):
     n_samples = len(x)
 
     log_proba = model.predict_log_proba(x)
+    assert isinstance(log_proba, np.ndarray), (
+        f"Expected np.ndarray, got {type(log_proba)}"
+    )
+    assert log_proba.ndim == 2, f"Expected 2D np.ndarray, got {log_proba.ndim}D"
     assert log_proba.shape == (n_samples, n_classes), (
         f"Expected {(n_samples, n_classes)} shape, got {log_proba.shape}"
     )
@@ -190,6 +198,12 @@ def run_decision_function(ctx):
     n_samples = len(x)
 
     scores = model.decision_function(x)
+    assert isinstance(scores, np.ndarray), f"Expected np.ndarray, got {type(scores)}"
+    assert (n_classes <= 2 and scores.ndim == 1) or (
+        n_classes > 2 and scores.ndim == 2
+    ), (
+        f"Expected 1D np.ndarray in binary and 2D np.ndarray in multiclass case, got {scores.ndim}D with n_classes={n_classes}"
+    )
     assert scores.shape == (n_samples, n_classes) or (
         n_classes == 2 and scores.shape == (n_samples,)
     ), (
