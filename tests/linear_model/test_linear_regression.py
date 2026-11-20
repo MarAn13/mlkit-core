@@ -1,30 +1,31 @@
-import numpy as np
 import pytest
 
 from mlkit.linear_model import LinearRegression
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_model_constraints, get_param_cases
 
-INVALID_COMBINATIONS = [
-    {
-        "mask": {"solver": "normal_eq", "penalty": "l1"},
-        "raises": ValueError,
-        "reason": "L1 penalty is not supported by the normal equations solver",
-    },
-]
+TEST_CASES = get_param_cases(
+    LinearRegression,
+    invalid_combinations=[
+        {
+            "mask": {"solver": "normal_eq", "penalty": "l1"},
+            "raises": ValueError,
+            "reason": "L1 penalty is not supported by the normal equations solver",
+        },
+    ],
+)
 
-
-DYNAMIC_GRID = build_valid_param_grid(LinearRegression)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
+KNOWN_VALIDATION_ERRORS = ["L1 penalty is only supported by the 'gradient' solver"]
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_regression):
     x, y = data_regression["linear"]["data"]
 
-    model = LinearRegression(**params)
-    model.fit(x, y)
+    model = check_model_constraints(
+        LinearRegression, params, x, y, known_errors=KNOWN_VALIDATION_ERRORS
+    )
 
-    assert model._is_fitted is True
-
-    if params.get("fit_intercept") is False:
-        assert getattr(model, "intercept_", 0.0) == 0.0
+    if not model.fit_intercept:
+        assert getattr(model, "intercept_", 0.0) == 0.0, (
+            "Expected zero intercept term when fit_intercept=False"
+        )

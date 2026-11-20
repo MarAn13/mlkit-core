@@ -171,7 +171,7 @@ class UMAP(BaseProjection):
                         self.n_components,
                     ):
                         raise ValueError(
-                            f"Expected 'init' of shape (n_samples, n_components), got {self.init.shape}"
+                            f"Expected init of shape (n_samples, n_components), got {self.init.shape}"
                         )
 
                     y = self.init.copy()

@@ -1,30 +1,19 @@
-import numpy as np
 import pytest
 
 from mlkit.ensemble import AdaBoostRegressor
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_model_constraints, clamp, get_param_cases
 
-INVALID_COMBINATIONS = []
-
-DYNAMIC_GRID = build_valid_param_grid(AdaBoostRegressor)
-
-VALUES_UPPER_LIMITS = {"n_estimators": 10}
-
-for param, max_val in VALUES_UPPER_LIMITS.items():
-    if param in DYNAMIC_GRID:
-        limited_vals = [min(val, max_val) for val in DYNAMIC_GRID[param]]
-        DYNAMIC_GRID[param] = list(dict.fromkeys(limited_vals))
-
-
-SKIP_ARGS = ["estimator"] 
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS, SKIP_ARGS)
+# bound the arguments to boost the test performance
+TEST_CASES = get_param_cases(
+    AdaBoostRegressor,
+    grid_overrides={
+        "n_estimators": clamp(None, 10),
+    },
+)
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_regression):
     x, y = data_regression["linear"]["data"]
 
-    model = AdaBoostRegressor(**params)
-    model.fit(x, y)
-
-    assert model._is_fitted is True
+    check_model_constraints(AdaBoostRegressor, params, x, y)

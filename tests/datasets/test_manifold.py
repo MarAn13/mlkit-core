@@ -6,24 +6,11 @@ from mlkit.datasets import (
     make_spiral,
     make_swiss_roll,
 )
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_function_constraints, get_param_cases
 
-ALL_TEST_CASES = []
-for dataset_func in [make_s_curve, make_swiss_roll, make_spiral]:
-    grid = build_valid_param_grid(dataset_func)
-    cases = generate_cartesian_params(grid)
-    for case in cases:
-        param_dict = case.values[0]
-
-        # rewrap the arguments so that tuple is processed correctly
-        ALL_TEST_CASES.append(
-            pytest.param(
-                dataset_func,
-                param_dict,
-                id=f"{dataset_func.__name__}-{case.id}",
-                marks=case.marks,
-            )
-        )
+S_CURVE_CASES = get_param_cases(make_s_curve)
+SPIRAL_CASES = get_param_cases(make_spiral)
+SWISS_ROLL_CASES = get_param_cases(make_swiss_roll)
 
 
 def assert_projection(x, t):
@@ -44,7 +31,31 @@ def assert_projection(x, t):
     )
 
 
-@pytest.mark.parametrize("dataset_func, params", ALL_TEST_CASES)
-def test_constraints(dataset_func, params):
-    x, t = dataset_func(**params)
+@pytest.mark.parametrize("params", S_CURVE_CASES)
+def test_s_curve_constraints(params):
+    x, t = check_function_constraints(
+        func=make_s_curve,
+        params=params,
+    )
+
     assert_projection(x, t)
+
+
+@pytest.mark.parametrize("params", SPIRAL_CASES)
+def test_spiral_constraints(params):
+    x, theta = check_function_constraints(
+        func=make_spiral,
+        params=params,
+    )
+
+    assert_projection(x, theta)
+
+
+@pytest.mark.parametrize("params", SWISS_ROLL_CASES)
+def test_swiss_roll_constraints(params):
+    x, theta = check_function_constraints(
+        func=make_swiss_roll,
+        params=params,
+    )
+
+    assert_projection(x, theta)

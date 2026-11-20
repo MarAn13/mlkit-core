@@ -7,27 +7,14 @@ from mlkit.datasets import (
     make_friedman3,
     make_regression,
 )
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_function_constraints, get_param_cases
 
 KNOWN_VALIDATION_ERRORS = ["n_informative must be less than or equal to n_features"]
 
-
-ALL_TEST_CASES = []
-for dataset_func in [make_regression, make_friedman1, make_friedman2, make_friedman3]:
-    grid = build_valid_param_grid(dataset_func)
-    cases = generate_cartesian_params(grid)
-    for case in cases:
-        param_dict = case.values[0]
-
-        # rewrap the arguments so that tuple is processed correctly
-        ALL_TEST_CASES.append(
-            pytest.param(
-                dataset_func,
-                param_dict,
-                id=f"{dataset_func.__name__}-{case.id}",
-                marks=case.marks,
-            )
-        )
+REGRESSION_CASES = get_param_cases(make_regression)
+FRIEDMAN1_CASES = get_param_cases(make_friedman1)
+FRIEDMAN2_CASES = get_param_cases(make_friedman2)
+FRIEDMAN3_CASES = get_param_cases(make_friedman3)
 
 
 def assert_regression(x, y):
@@ -48,16 +35,37 @@ def assert_regression(x, y):
     )
 
 
-@pytest.mark.parametrize("dataset_func, params", ALL_TEST_CASES)
-def test_constraints(dataset_func, params):
-    try:
-        x, y = dataset_func(**params)
-    except ValueError as e:
-        error_msg = str(e)
+@pytest.mark.parametrize("params", REGRESSION_CASES)
+def test_regression_constraints(params):
+    x, y = check_function_constraints(
+        func=make_regression, params=params, known_errors=KNOWN_VALIDATION_ERRORS
+    )
 
-        if any(known_error in error_msg for known_error in KNOWN_VALIDATION_ERRORS):
-            pytest.xfail(reason=error_msg)
+    assert_regression(x, y)
 
-        raise e
+
+@pytest.mark.parametrize("params", FRIEDMAN1_CASES)
+def test_friedman1_constraints(params):
+    x, y = check_function_constraints(
+        func=make_friedman1, params=params, known_errors=KNOWN_VALIDATION_ERRORS
+    )
+
+    assert_regression(x, y)
+
+
+@pytest.mark.parametrize("params", FRIEDMAN2_CASES)
+def test_friedman2_constraints(params):
+    x, y = check_function_constraints(
+        func=make_friedman2, params=params, known_errors=KNOWN_VALIDATION_ERRORS
+    )
+
+    assert_regression(x, y)
+
+
+@pytest.mark.parametrize("params", FRIEDMAN3_CASES)
+def test_friedman3_constraints(params):
+    x, y = check_function_constraints(
+        func=make_friedman3, params=params, known_errors=KNOWN_VALIDATION_ERRORS
+    )
 
     assert_regression(x, y)

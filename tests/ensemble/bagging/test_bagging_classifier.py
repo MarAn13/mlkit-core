@@ -1,57 +1,47 @@
 import pytest
 
 from mlkit.ensemble import BaggingClassifier
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import call_with_seed, check_model_constraints, clamp, get_param_cases
 
-INVALID_COMBINATIONS = []
+# bound the arguments to boost the test performance
+TEST_CASES = get_param_cases(
+    BaggingClassifier,
+    grid_overrides={
+        "n_estimators": clamp(None, 10),
+    },
+    invalid_keys=["n_jobs"],
+)
 
-DYNAMIC_GRID = build_valid_param_grid(BaggingClassifier)
-
-VALUES_UPPER_LIMITS = {"n_estimators": 10}
-
-for param, max_val in VALUES_UPPER_LIMITS.items():
-    if param in DYNAMIC_GRID:
-        limited_vals = [min(val, max_val) for val in DYNAMIC_GRID[param]]
-        DYNAMIC_GRID[param] = list(dict.fromkeys(limited_vals))
-
-
-SKIP_ARGS = ["estimator", "n_jobs"]
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS, SKIP_ARGS)
-
-
-def dynamic_invalid_combinations(request, params, x):
-    n_samples, n_features = x.shape
-
-    if (
-        "max_samples" in params
-        and not params.get("bootstrap", True)
-        and type(params["max_samples"]) is int
-        and params["max_samples"] > n_samples
-    ):
-        reason = (
-            "Resolved max_samples can't be greater than n_samples when bootstrap=False"
-        )
-
-        request.node.add_marker(pytest.mark.xfail(reason=reason, strict=True))
-
-    if (
-        "max_features" in params
-        and not params.get("bootstrap_features", False)
-        and type(params["max_features"]) is int
-        and params["max_features"] > n_features
-    ):
-        reason = "Resolved max_features can't be greater than n_features when bootstrap_features=False"
-
-        request.node.add_marker(pytest.mark.xfail(reason=reason, strict=True))
+KNOWN_VALIDATION_ERRORS = [
+    "exceeds the specified n_estimators",
+    "can't be greater than n_samples",
+    "can't be greater than n_features",
+]
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
-def test_constraints(request, params, data_classification_multiclass):
+def test_constraints(params, data_classification_multiclass):
     x, y = data_classification_multiclass["linear"]["data"]
 
-    dynamic_invalid_combinations(request, params, x)
+    check_model_constraints(
+        BaggingClassifier, params, x, y, known_errors=KNOWN_VALIDATION_ERRORS
+    )
 
-    model = BaggingClassifier(**params)
+
+def test_warm_start(data_classification_multiclass):
+    """Check whether the model can safely warm start."""
+    x, y = data_classification_multiclass["nonlinear"]["data"]
+
+    model = call_with_seed(BaggingClassifier, n_estimators=10, warm_start=True)
+    model.fit(x, y)
+    initial_run_estimators = model.estimators_.copy()
+
+    model.n_estimators = 15
     model.fit(x, y)
 
-    assert model._is_fitted is True
+    assert len(model.estimators_) == 15, (
+        "Expected 15 estimators after the warm start run"
+    )
+    assert model.estimators_[:10] == initial_run_estimators, (
+        "Expected initial run estimators to be equal to the second run ones (slice)"
+    )

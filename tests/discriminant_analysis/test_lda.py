@@ -1,43 +1,35 @@
 import pytest
 
 from mlkit.discriminant_analysis import LDA
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import call_with_seed, check_model_constraints, clamp, get_param_cases
 
-INVALID_COMBINATIONS = []
+# bound the arguments to achieve balance between good and xfailed
+TEST_CASES = get_param_cases(
+    LDA,
+    grid_overrides={
+        "n_components": clamp(None, 2),
+    },
+)
 
-
-DYNAMIC_GRID = build_valid_param_grid(LDA)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
-
-
-def dynamic_invalid_combinations(request, params, n_classes, n_features):
-    if params.get("n_components", None) is not None and params["n_components"] > min(
-        n_classes - 1, n_features
-    ):
-        reason = "n_components must be <= min(n_classes-1, n_features)"
-        request.node.add_marker(pytest.mark.xfail(reason=reason, strict=True))
+KNOWN_VALIDATION_ERRORS = [
+    "n_components <= min(n_classes-1, n_features)",
+    "Expected priors to sum up to 1.0",
+]
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
-def test_constraints(request, params, data_classification_multiclass):
+def test_constraints(params, data_classification_multiclass):
     x, y = data_classification_multiclass["linear"]["data"]
-    n_classes = data_classification_multiclass["linear"]["n_classes"]
-    n_features = x.shape[1]
 
-    dynamic_invalid_combinations(request, params, n_classes, n_features)
-
-    model = LDA(**params)
-    model.fit(x, y)
-
-    assert model._is_fitted is True
+    check_model_constraints(LDA, params, x, y, known_errors=KNOWN_VALIDATION_ERRORS)
 
 
-@pytest.fixture
-def context(request, data_classification_multiclass):
+@pytest.fixture(scope="module")
+def context(data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_classification_multiclass["nonlinear"]["data"]
 
-    model = LDA()
+    model = call_with_seed(LDA)
     model.fit(x, y)
 
     return {

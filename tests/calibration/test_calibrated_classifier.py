@@ -6,33 +6,41 @@ import pytest
 from mlkit.calibration import CalibratedClassifier
 from mlkit.linear_model import LogisticRegression
 from mlkit.svm import SVC
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
-DYNAMIC_GRID = build_valid_param_grid(CalibratedClassifier)
+BASE_ESTIMATORS = [LogisticRegression, SVC]
+METHODS = ["sigmoid", "temperature"]
 
-MODELS_MAPPING = {"LogisticRegression": LogisticRegression(), "SVC": SVC()}
-DYNAMIC_GRID["estimator"] = list(MODELS_MAPPING.keys())
-
-DYNAMIC_GRID["method"] = ["sigmoid", "temperature"]
-
-SKIP_ARGS = ["n_jobs"]
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, invalid_keys=SKIP_ARGS)
-
-CTX_COMBINATIONS = list(
-    itertools.product(DYNAMIC_GRID["estimator"], ["sigmoid", "temperature"])
+TEST_CASES = get_param_cases(
+    CalibratedClassifier,
+    grid_overrides={
+        "estimator": BASE_ESTIMATORS,
+        "method": METHODS,
+    },
+    invalid_keys=["n_jobs"],
 )
-CTX_COMBO_IDS = [f"{est}-{method}" for est, method in CTX_COMBINATIONS]
+
+CTX_COMBINATIONS = list(itertools.product(BASE_ESTIMATORS, METHODS))
+CTX_COMBO_IDS = [f"{est_cls.__name__}-{method}" for est_cls, method in CTX_COMBINATIONS]
+
+
+@pytest.mark.parametrize("params", TEST_CASES)
+def test_constraints(params, data_classification_multiclass):
+    x, y = data_classification_multiclass["linear"]["data"]
+    run_params = {**params, "estimator": params["estimator"]()}
+
+    check_model_constraints(CalibratedClassifier, run_params, x, y)
 
 
 @pytest.fixture(scope="module", params=CTX_COMBINATIONS, ids=CTX_COMBO_IDS)
 def ctx(request, data_classification_multiclass):
-    model_name, method = request.param
-
-    base_estimator = MODELS_MAPPING[model_name]
-
+    est_cls, method = request.param
     x, y = data_classification_multiclass["linear"]["data"]
 
-    calibrated_model = CalibratedClassifier(estimator=base_estimator, method=method)
+    calibrated_model = call_with_seed(
+        CalibratedClassifier, estimator=call_with_seed(est_cls), method=method
+    )
+
     calibrated_model.fit(x, y)
 
     return {
@@ -54,7 +62,7 @@ def test_predict(ctx):
         f"Expected predictions of shape ({n_samples},), got {preds.shape}"
     )
     assert np.issubdtype(preds.dtype, np.integer), (
-        f"Probabilities must be integer-valued, got {preds.dtype}"
+        f"Predictions must be integer-valued, got {preds.dtype}"
     )
 
 
@@ -105,17 +113,3 @@ def test_predict_log_proba(ctx):
     assert mask_lse_zero.all(), (
         f"Probabilities must sum to 1.0 (LSE should be 0.0), got LSE={lse[~mask_lse_zero]}"
     )
-
-
-@pytest.mark.parametrize("params", TEST_CASES)
-def test_constraints(params, data_classification_multiclass):
-    x, y = data_classification_multiclass["linear"]["data"]
-
-    run_params = params.copy()
-    model_name = run_params["estimator"]
-    run_params["estimator"] = MODELS_MAPPING[model_name]
-
-    model = CalibratedClassifier(**run_params)
-    model.fit(x, y)
-
-    assert model._is_fitted is True

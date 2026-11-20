@@ -1,9 +1,9 @@
+import importlib
 from typing import Literal
 
 import numpy as np
 import pytest
 
-from mlkit.cluster import DBSCAN, GaussianMixture, KMeans
 from mlkit.datasets import (
     make_blobs,
     make_circles,
@@ -13,81 +13,69 @@ from mlkit.datasets import (
     make_regression,
     make_swiss_roll,
 )
-from mlkit.decomposition import ICA, PCA, FactorAnalysis, FastICA
-from mlkit.discriminant_analysis import LDA, QDA
-from mlkit.dummy import DummyClassifier, DummyRegressor
-from mlkit.ensemble import (
-    AdaBoostClassifier,
-    AdaBoostRegressor,
-    BaggingClassifier,
-    BaggingRegressor,
-    GradientBoostingClassifier,
-    GradientBoostingRegressor,
-    HistGradientBoostingClassifier,
-    HistGradientBoostingRegressor,
-)
-from mlkit.linear_model import LWLR, LinearRegression, LogisticRegression
-from mlkit.manifold import TSNE, UMAP
-from mlkit.naive_bayes import BernoulliNB, GaussianNB, MultinomialNB
-from mlkit.svm import SVC, SVR
-from mlkit.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
-_MODELS = {
+_ESTIMATORS_SPECS = {
     "REGRESSION": [
-        DummyRegressor,
-        LinearRegression,
-        LWLR,
-        SVR,
-        DecisionTreeRegressor,
-        AdaBoostRegressor,
-        BaggingRegressor,
-        GradientBoostingRegressor,
-        HistGradientBoostingRegressor,
+        "mlkit.dummy:DummyRegressor",
+        "mlkit.linear_model:LinearRegression",
+        "mlkit.linear_model:LWLR",
+        "mlkit.svm:SVR",
+        "mlkit.tree:DecisionTreeRegressor",
+        "mlkit.ensemble:AdaBoostRegressor",
+        "mlkit.ensemble:BaggingRegressor",
+        "mlkit.ensemble:GradientBoostingRegressor",
+        "mlkit.ensemble:HistGradientBoostingRegressor",
     ],
     "CLASSIFICATION_BINARY": [
-        DummyClassifier,
-        LogisticRegression,
-        LDA,
-        QDA,
-        BernoulliNB,
-        MultinomialNB,
-        GaussianNB,
-        SVC,
-        DecisionTreeClassifier,
-        BaggingClassifier,
-        AdaBoostClassifier,
-        GradientBoostingClassifier,
-        HistGradientBoostingClassifier,
+        "mlkit.dummy:DummyClassifier",
+        "mlkit.linear_model:LogisticRegression",
+        "mlkit.discriminant_analysis:LDA",
+        "mlkit.discriminant_analysis:QDA",
+        "mlkit.naive_bayes:BernoulliNB",
+        "mlkit.naive_bayes:MultinomialNB",
+        "mlkit.naive_bayes:GaussianNB",
+        "mlkit.svm:SVC",
+        "mlkit.tree:DecisionTreeClassifier",
+        "mlkit.ensemble:BaggingClassifier",
+        "mlkit.ensemble:AdaBoostClassifier",
+        "mlkit.ensemble:GradientBoostingClassifier",
+        "mlkit.ensemble:HistGradientBoostingClassifier",
     ],
     "CLASSIFICATION_MULTICLASS": [
-        DummyClassifier,
-        LogisticRegression,
-        LDA,
-        QDA,
-        BernoulliNB,
-        MultinomialNB,
-        GaussianNB,
-        SVC,
-        DecisionTreeClassifier,
-        BaggingClassifier,
-        AdaBoostClassifier,
-        GradientBoostingClassifier,
-        HistGradientBoostingClassifier,
+        "mlkit.dummy:DummyClassifier",
+        "mlkit.linear_model:LogisticRegression",
+        "mlkit.discriminant_analysis:LDA",
+        "mlkit.discriminant_analysis:QDA",
+        "mlkit.naive_bayes:BernoulliNB",
+        "mlkit.naive_bayes:MultinomialNB",
+        "mlkit.naive_bayes:GaussianNB",
+        "mlkit.svm:SVC",
+        "mlkit.tree:DecisionTreeClassifier",
+        "mlkit.ensemble:BaggingClassifier",
+        "mlkit.ensemble:AdaBoostClassifier",
+        "mlkit.ensemble:GradientBoostingClassifier",
+        "mlkit.ensemble:HistGradientBoostingClassifier",
     ],
     "CLUSTER": [
-        KMeans,
-        GaussianMixture,
-        DBSCAN,
+        "mlkit.cluster:KMeans",
+        "mlkit.cluster:GaussianMixture",
+        "mlkit.cluster:DBSCAN",
     ],
     "DIMENSIONALITY_REDUCTION": [
-        FactorAnalysis,
-        PCA,
-        ICA,
-        FastICA,
-        TSNE,
-        UMAP,
+        "mlkit.decomposition:FactorAnalysis",
+        "mlkit.decomposition:PCA",
+        "mlkit.decomposition:ICA",
+        "mlkit.decomposition:FastICA",
+        "mlkit.manifold:TSNE",
+        "mlkit.manifold:UMAP",
     ],
 }
+
+
+def _load_cls(spec: str):
+    """Lazy estimator class import."""
+    module_path, cls_name = spec.split(":")
+    return getattr(importlib.import_module(module_path), cls_name)
 
 
 def _base_data_generator(
@@ -175,6 +163,7 @@ def _base_data_generator(
                 centers=3,
                 cluster_std=0.2,
                 center_box=(-2.0, 2.0),
+                return_centers=False,
                 shuffle=True,
                 random_state=rng,
             )
@@ -197,16 +186,22 @@ def _base_data_generator(
 # ==========================
 
 
-@pytest.fixture(params=_MODELS["CLASSIFICATION_BINARY"], ids=lambda cls: cls.__name__)
+@pytest.fixture(
+    scope="module",
+    params=_ESTIMATORS_SPECS["CLASSIFICATION_BINARY"],
+    ids=lambda spec: spec.split(":")[1],
+)
 def classifier_binary_cls(request):
-    return request.param
+    return _load_cls(request.param)
 
 
 @pytest.fixture(
-    params=_MODELS["CLASSIFICATION_MULTICLASS"], ids=lambda cls: cls.__name__
+    scope="module",
+    params=_ESTIMATORS_SPECS["CLASSIFICATION_MULTICLASS"],
+    ids=lambda spec: spec.split(":")[1],
 )
 def classifier_multiclass_cls(request):
-    return request.param
+    return _load_cls(request.param)
 
 
 @pytest.fixture(scope="session")
@@ -232,9 +227,13 @@ def data_classification_multiclass():
 # ==========================
 
 
-@pytest.fixture(params=_MODELS["REGRESSION"], ids=lambda cls: cls.__name__)
+@pytest.fixture(
+    scope="module",
+    params=_ESTIMATORS_SPECS["REGRESSION"],
+    ids=lambda spec: spec.split(":")[1],
+)
 def regression_cls(request):
-    return request.param
+    return _load_cls(request.param)
 
 
 @pytest.fixture(scope="session")
@@ -250,9 +249,13 @@ def data_regression():
 # ==========================
 
 
-@pytest.fixture(params=_MODELS["CLUSTER"], ids=lambda cls: cls.__name__)
+@pytest.fixture(
+    scope="module",
+    params=_ESTIMATORS_SPECS["CLUSTER"],
+    ids=lambda spec: spec.split(":")[1],
+)
 def clustering_cls(request: pytest.FixtureRequest):
-    return request.param
+    return _load_cls(request.param)
 
 
 @pytest.fixture(scope="session")
@@ -269,10 +272,12 @@ def data_clustering():
 
 
 @pytest.fixture(
-    params=_MODELS["DIMENSIONALITY_REDUCTION"], ids=lambda cls: cls.__name__
+    scope="module",
+    params=_ESTIMATORS_SPECS["DIMENSIONALITY_REDUCTION"],
+    ids=lambda spec: spec.split(":")[1],
 )
 def projection_cls(request):
-    return request.param
+    return _load_cls(request.param)
 
 
 @pytest.fixture(scope="session")

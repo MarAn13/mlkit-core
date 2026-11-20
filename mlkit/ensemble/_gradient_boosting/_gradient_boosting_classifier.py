@@ -163,7 +163,7 @@ class GradientBoostingClassifier(
         if sw_arr is None:
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
-        self._fit(x_arr, y_arr, sw_arr)
+        self._fit_ensemble(x_arr, y_arr, sw_arr)
 
         return self
 
@@ -197,7 +197,7 @@ class GradientBoostingClassifier(
 
             case BaseClassifier():
                 if not hasattr(self.init, "predict_proba"):
-                    raise ValueError("'init' must implement 'predict_proba' method")
+                    raise ValueError("init must implement predict_proba method")
 
                 self.init_ = self.init
 
@@ -224,16 +224,15 @@ class GradientBoostingClassifier(
         return float(safe_divide(numerator, denominator, fill_val=0.0))
 
     def _gamma_exponential(
-        self, y: Float1D, y_pred: Float2D, w: Float1D, c: int
+        self, y: Float1D, y_pred: Float1D, w: Float1D, c: int
     ) -> float:
         y_one_hot = (y == c).astype(np.float64) * self.n_classes_ - 1.0
-        margin = np.sum(y_pred, axis=1)
-        w_exp = w * np.exp(-margin)
+        w_exp = w * np.exp(-y_one_hot * y_pred)
 
         numerator = np.sum(w_exp * (y_one_hot == 1.0))
         denominator = np.sum(w_exp * (y_one_hot == -1.0))
 
-        if denominator < 1e-10:
+        if denominator < 1e-10 or numerator < 1e-10:
             return 0.0
 
         return (self.n_classes_ - 1) / self.n_classes_ * np.log(numerator / denominator)
@@ -256,7 +255,7 @@ class GradientBoostingClassifier(
 
         return proba
 
-    def _get_warm_start_prediction(self, x: Float2D) -> Float2D:
+    def _get_warm_start_prediction(self, x: Float2D) -> Float1D | Float2D:
         return self._decision_function(x)
 
     def _apply_gamma(
@@ -306,7 +305,7 @@ class GradientBoostingClassifier(
 
         return ensemble_node_ids
 
-    def _decision_function(self, x: Float2D) -> Float2D:
+    def _decision_function(self, x: Float2D) -> Float1D | Float2D:
         proba = self._get_init_prediction(x, fit=False)
 
         # take positive class for binary case

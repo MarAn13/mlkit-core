@@ -5,7 +5,6 @@ from mlkit.base import _EstimatorProtocol
 from mlkit.utils._typing import (
     Float1D,
     RandomStateType,
-    VerboseLevel,
     VerboseType,
 )
 from mlkit.utils._validation import Interval

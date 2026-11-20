@@ -2,40 +2,30 @@ import numpy as np
 import pytest
 
 from mlkit.preprocessing import MinMaxScaler
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
-DYNAMIC_GRID = build_valid_param_grid(MinMaxScaler)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID)
+TEST_CASES = get_param_cases(MinMaxScaler)
+
+KNOWN_VALIDATION_ERRORS = [
+    "Expected floating-valued 2-element tuple in the format (min, max)"
+]
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_regression):
     x, _ = data_regression["linear"]["data"]
 
-    model = MinMaxScaler(**params)
-    model.fit(x)
+    check_model_constraints(
+        MinMaxScaler, params, x, known_errors=KNOWN_VALIDATION_ERRORS
+    )
 
-    assert model._is_fitted is True
 
-
-@pytest.fixture
-def context(data_regression):
-    """Dynamically fit model and get metadata for the task."""
+def test_transform(data_regression):
+    """Check whether the model can safely transform data."""
     x, _ = data_regression["linear"]["data"]
 
-    model = MinMaxScaler()
+    model = call_with_seed(MinMaxScaler)
     model.fit(x)
-
-    return {
-        "model": model,
-        "x": x,
-    }
-
-
-def test_transform(context):
-    """Check whether the model can safely transform data."""
-    model = context["model"]
-    x = context["x"]
 
     x_t = model.transform(x)
     assert x.shape == x_t.shape, (

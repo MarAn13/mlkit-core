@@ -1,7 +1,8 @@
 import inspect
 import itertools
 from collections.abc import Callable
-from typing import Any
+from functools import lru_cache, partial
+from typing import Any, Literal
 
 import pytest
 
@@ -39,14 +40,14 @@ def extract_constraints(func: Callable[..., Any]) -> dict[str, Any]:
 
 
 def build_valid_param_grid(
-    constrained_obj: BaseModel | Callable[..., Any],
+    constrained_obj: type[BaseModel] | Callable[..., Any],
 ) -> dict[str, list[Any]]:
     """Parses a constrained object to extract its parameter constraints and build a grid of valid hyperparameters.
 
-    Supports estimator classes/instances containing `_parameter_constraints` or independent functions (and methods) wrapped with the `@validate_params` decorator.
+    Supports estimator classes containing `_parameter_constraints` or independent functions (and methods) wrapped with the `@validate_params` decorator.
 
     Args:
-        constrained_obj: An estimator class, estimator instance, decorated function or method.
+        constrained_obj: An estimator class, decorated function or method.
 
     Returns:
         A dictionary mapping parameter names to a list of valid test values. Format: `{"param_name": [val_1, val_2, ...]}`.
@@ -121,12 +122,32 @@ def build_valid_param_grid(
     return grid
 
 
+def _format_param_val(val: Any) -> str:
+    """Formats classes, functions, and estimator instances into clean pytest IDs."""
+    if isinstance(val, type) or callable(val):
+        return getattr(val, "__name__", str(val))
+    if isinstance(val, BaseModel):
+        return type(val).__name__
+
+    return str(val)
+
+
 def generate_cartesian_params(
-    grid: dict[str, int | float | bool | str],
-    invalid_combinations: list[dict] | None = None,
+    grid: dict[str, list[Any]],
+    *,
+    invalid_combinations: list[dict[str, Any]] | None = None,
     invalid_keys: list[str] | None = None,
-):
-    """Computes the Cartesian product of the grid of hyperparameters."""
+) -> list[Any]:
+    """Computes the Cartesian product of a hyperparameter grid.
+
+    Args:
+        grid: Mapping of parameter names to lists of candidate values.
+        invalid_combinations: List of rules marking matching parameter combinations as expected failures, each containing `"mask"` and `"raises"` keys.
+        invalid_keys: Parameter names to exclude from the grid before computing the Cartesian product.
+
+    Returns:
+        List containing every combination of parameter values, formatted IDs, and any `xfail` marks.
+    """
     if invalid_keys is not None:
         invalid_set = set(invalid_keys)
         grid_filtered = {k: v for k, v in grid.items() if k not in invalid_set}
@@ -144,7 +165,7 @@ def generate_cartesian_params(
     cases = []
     for combo in combinations:
         param_dict = dict(zip(keys, combo))
-        case_id = "-".join(f"{k}:{v}" for k, v in param_dict.items())
+        case_id = "-".join(f"{k}:{_format_param_val(v)}" for k, v in param_dict.items())
 
         marks = []
         for invalid_combo in invalid_combinations:
@@ -157,3 +178,214 @@ def generate_cartesian_params(
         cases.append(pytest.param(param_dict, id=case_id, marks=marks))
 
     return cases
+
+
+def generate_tway_params(
+    grid: dict[str, list[Any]],
+    *,
+    strength: int = 2,
+    invalid_combinations: list[dict[str, Any]] | None = None,
+    invalid_keys: list[str] | None = None,
+) -> list[Any]:
+    """Greedily select a minimal subset of cases covering all t-way parameter tuples.
+
+    Args:
+        grid: Mapping of parameter names to lists of candidate values.
+        strength: Interaction strength (`t`) specifying how many parameters are combined in every tuple (e.g. 2 for pairwise).
+        invalid_combinations: List of rules marking matching parameter combinations as expected failures, each containing `"mask"` and `"raises"` keys.
+        invalid_keys: Parameter names to exclude from the grid before generating combinations.
+
+    Returns:
+        A minimal list that covers all unique t-way `(parameter, value)` interactions across the grid.
+    """
+    all_cases = generate_cartesian_params(
+        grid, invalid_combinations=invalid_combinations, invalid_keys=invalid_keys
+    )
+    if not all_cases:
+        return []
+
+    # get all parameter names
+    keys = list(all_cases[0].values[0].keys())
+
+    t = min(strength, len(keys))
+
+    # get all t-combinations for each exhaustive test
+    candidate_tuples = [
+        {
+            tuple((k, p.values[0][k]) for k in combo)
+            for combo in itertools.combinations(keys, t)
+        }
+        for p in all_cases
+    ]
+
+    # unique combinations which must be covered by tests
+    uncovered = set().union(*candidate_tuples)
+
+    selected = []
+    while uncovered:
+        # select a test that covers as many combinations as possible
+        best_idx = max(
+            range(len(all_cases)),
+            key=lambda i: len(candidate_tuples[i] & uncovered),
+        )
+        selected.append(all_cases[best_idx])
+        uncovered -= candidate_tuples[best_idx]
+
+    return selected
+
+
+def get_param_cases(
+    obj: type[BaseModel] | Callable[..., Any],
+    *,
+    strategy: Literal["cartesian", "2-way", "3-way"] = "cartesian",
+    grid_overrides: dict[str, list[Any] | Callable[[list[Any]], list[Any]]]
+    | None = None,
+    invalid_combinations: list[dict[str, Any]] | None = None,
+    invalid_keys: list[str] | None = None,
+) -> list[Any]:
+    """Builds a parameter grid for an estimator or function and generates pytest cases.
+
+    Args:
+        obj: estimator class or callable whose signature defines the base parameter grid.
+        strategy: Combination generation strategy.
+            - `"cartesian"`: full Cartesian product
+            - `"2-way"`: pairwise coverage
+            - `"3-way"`: 3-wise interaction coverage
+        grid_overrides: Mapping of parameter names to explicit value lists or transformation callables applied to the base grid.
+        invalid_combinations: List of rules marking matching parameter combinations as expected failures, each containing `"mask"` and `"raises"` keys.
+        invalid_keys: Parameter names to exclude from the grid before generating test cases.
+
+    Returns:
+        List of `pytest.ParameterSet` objects.
+    """
+    grid = build_valid_param_grid(obj)
+    if grid_overrides is not None:
+        for key, override in grid_overrides.items():
+            if callable(override) and key in grid:
+                grid[key] = override(grid[key])
+            else:
+                grid[key] = override
+
+    match strategy:
+        case "cartesian":
+            generator = generate_cartesian_params
+        case "2-way":
+            generator = partial(generate_tway_params, strength=2)
+        case "3-way":
+            generator = partial(generate_tway_params, strength=3)
+
+    return generator(
+        grid,
+        invalid_combinations=invalid_combinations,
+        invalid_keys=invalid_keys,
+    )
+
+
+@lru_cache(maxsize=None)
+def _has_random_state(obj: type[BaseModel] | Callable[..., Any]) -> bool:
+    """Check whether a model class or callable accepts a `random_state` parameter."""
+    return "random_state" in inspect.signature(obj).parameters
+
+
+def call_with_seed(
+    obj: type[BaseModel] | Callable[..., Any], **kwargs: Any
+) -> BaseModel | Any:
+    """Instantiate a model or call a function with `random_state=42` if supported."""
+    if "random_state" not in kwargs and _has_random_state(obj):
+        kwargs["random_state"] = 42
+
+    return obj(**kwargs)
+
+
+def check_model_constraints(
+    estimator_cls: type[BaseModel],
+    params: dict[str, Any],
+    *data: Any,
+    known_errors: list[str] | None = None,
+) -> BaseModel:
+    """Instantiates and fits an estimator.
+
+    Args:
+        estimator_cls: Estimator class to instantiate with `params`.
+        params: Hyperparameter dictionary passed as keyword arguments to `estimator_cls`.
+        *data: Positional dataset arguments (e.g. `x` or `x, y`) passed to `model.fit`.
+        known_errors: Substrings of expected `ValueError` messages that mark the test case as `pytest.xfail` instead of failing.
+
+    Returns:
+        The fitted model instance.
+    """
+    try:
+        model = call_with_seed(estimator_cls, **params)
+        assert not model._is_fitted, "Expected not fitted estimator"
+
+        model.fit(*data)
+        assert model._is_fitted, "Expected fitted estimator"
+    except ValueError as e:
+        error_msg = str(e)
+
+        if known_errors and any(err in error_msg for err in known_errors):
+            pytest.xfail(reason=error_msg)
+
+        raise
+
+    return model
+
+
+def check_function_constraints(
+    func: Callable[..., Any],
+    params: dict[str, Any],
+    known_errors: list[str] | None = None,
+) -> Any:
+    """Calls a function with provided parameters.
+
+    Args:
+        func: Callable to invoke with `params`.
+        params: Argument dictionary passed as keyword arguments to `func`.
+        known_errors: Substrings of expected `ValueError` messages that mark the test case as `pytest.xfail` instead of failing.
+
+    Returns:
+        The return value of `func(**params)`.
+    """
+    try:
+        return call_with_seed(func, **params)
+    except ValueError as e:
+        error_msg = str(e)
+
+        if known_errors and any(err in error_msg for err in known_errors):
+            pytest.xfail(reason=error_msg)
+
+        raise
+
+
+def clamp(
+    min_val: int | float | None, max_val: int | float | None
+) -> Callable[[list[Any]], list[Any]]:
+    """Creates a grid transformer that bounds numeric values within `[min_val, max_val]`.
+
+    Duplicate values are removed.
+
+    Args:
+        min_val: Inclusive lower bound for numeric values.
+        max_val: Inclusive upper bound for numeric values.
+
+    Returns:
+        A callable taking a list of parameter values and returning a deduplicated list with numeric entries clamped to the specified bounds.
+    """
+
+    def _clamp(vals: list[Any]) -> list[Any]:
+        new_vals = []
+        for v in vals:
+            val = v
+
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                if min_val is not None:
+                    val = max(val, min_val)
+                if max_val is not None:
+                    val = min(val, max_val)
+
+            new_vals.append(val)
+
+        # return unique
+        return list(dict.fromkeys(new_vals))
+
+    return _clamp

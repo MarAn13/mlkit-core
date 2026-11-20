@@ -10,6 +10,7 @@ from mlkit.base import (
     _fit_context,
 )
 from mlkit.dummy import DummyClassifier
+from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._ops import EPS, encode_target
 from mlkit.utils._typing import (
@@ -124,18 +125,42 @@ class HistGradientBoostingClassifier(
     ) -> Self:
         is_warm_start = self._is_fitted and self.warm_start
 
+        if is_warm_start and self.n_iter_ >= self.max_iter:
+            with scope_logger_level(
+                self.__class__.__name__, self._verbose
+            ) as scope_logger:
+                scope_logger.warning(
+                    f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified max_iter ({self.max_iter}). Skip training..."
+                )
+            return self
+
         x_arr, y_arr, sw_arr = self._validate_data(
             x, y, sample_weight, reset=not is_warm_start
         )
         if sw_arr is None:
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
-        self.classes_, self.n_classes_, y_enc = encode_target(y_arr)
+        target_data = encode_target(y_arr)
+
+        if not is_warm_start:
+            self.classes_, self.n_classes_, y_enc = target_data
+        else:
+            warm_classes, warm_n_classes, y_enc = target_data
+
+            if warm_n_classes != self.n_classes_:
+                raise ValueError(
+                    f"Expected target with the same number of classes ({self.n_classes_}) after warm start run, got {warm_n_classes}"
+                )
+
+            if (warm_classes != self.classes_).any():
+                raise ValueError(
+                    f"Expected target with the same classes ({self.classes_!r}) after warm start run, got {warm_classes!r}"
+                )
 
         if x_val is not None or y_val is not None or sample_weight is not None:
             if x_val is None or y_val is None:
                 raise ValueError(
-                    "Both 'x_val' and 'y_val' are expected to be passed for early stopping validation"
+                    "Both x_val and y_val are expected to be passed for early stopping validation"
                 )
 
             x_val_arr, y_val_arr, sw_val_arr = self._validate_data(
@@ -169,8 +194,6 @@ class HistGradientBoostingClassifier(
         y_val: Int1D | None = None,
         sample_weight_val: Float1D | None = None,
     ) -> None:
-        self._init_parameters(x, x_val)
-
         do_validation = x_val is not None
 
         n_samples = x.shape[0]
@@ -217,14 +240,21 @@ class HistGradientBoostingClassifier(
         if do_validation:
             sample_weight_val *= weight_per_sample_val
 
-        if self.n_classes_ > 2:
-            self.loss_ = _LOSSES["categorical_crossentropy"](n_classes=self.n_classes_)
-            self.n_trees_per_iteration_ = self.n_classes_
-        else:
-            self.loss_ = _LOSSES["bce"]()
-            self.n_trees_per_iteration_ = 1
+        is_warm_start = self._is_fitted and self.warm_start
 
-        self.init_ = DummyClassifier(strategy="prior", random_state=self._rng)
+        if not is_warm_start:
+            self._init_parameters(x, x_val)
+
+            if self.n_classes_ > 2:
+                self.loss_ = _LOSSES["categorical_crossentropy"](
+                    n_classes=self.n_classes_
+                )
+                self.n_trees_per_iteration_ = self.n_classes_
+            else:
+                self.loss_ = _LOSSES["bce"]()
+                self.n_trees_per_iteration_ = 1
+
+            self.init_ = DummyClassifier(strategy="prior", random_state=self._rng)
 
         self._fit_ensemble(
             x,
@@ -253,6 +283,9 @@ class HistGradientBoostingClassifier(
         proba[:, class_idx] = init_proba
 
         return proba
+
+    def _get_warm_start_prediction(self, x: Float2D) -> Float1D | Float2D:
+        return self._decision_function(x)
 
     def _decision_function(self, x: Float2D) -> Float1D | Float2D:
         proba = self._get_init_prediction(x, fit=False)

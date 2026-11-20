@@ -34,8 +34,7 @@ ruff = "*"
 [feature.test.tasks]
 test = { depends-on = ["test-ruff", "test-pytest"] }
 test-ruff = "ruff check mlkit/"
-test-pytest = { cmd = "pytest tests -v -n auto --color=yes", env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" } }
-test-modules = { cmd = "pytest tests/linear_model -v -n auto --color=yes", env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" } }
+test-pytest = { cmd = "pytest tests -v -n auto --dist worksteal --color=yes", env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" } }
 
 [environments.test]
 features = ["test"]

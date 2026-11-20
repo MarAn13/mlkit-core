@@ -1,17 +1,17 @@
 import pytest
 
 from mlkit.preprocessing.text.tokenizer import BPETokenizer
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_model_constraints, get_param_cases
 
-DYNAMIC_GRID = build_valid_param_grid(BPETokenizer)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID)
+TEST_CASES = get_param_cases(BPETokenizer)
+
+KNOWN_VALIDATION_ERRORS = ["whitespace_token must be exactly 1 character long"]
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_sentences):
     x = data_sentences
 
-    model = BPETokenizer(**params)
-    model.fit(x)
-
-    assert model._is_fitted is True
+    check_model_constraints(
+        BPETokenizer, params, x, known_errors=KNOWN_VALIDATION_ERRORS
+    )

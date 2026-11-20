@@ -1,19 +1,13 @@
-import numpy as np
 import pytest
 
 from mlkit.linear_model import LWLR
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_model_constraints, get_param_cases
 
-INVALID_COMBINATIONS = []
-
-
-DYNAMIC_GRID = build_valid_param_grid(LWLR)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID, INVALID_COMBINATIONS)
+TEST_CASES = get_param_cases(LWLR)
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_regression):
     x, y = data_regression["linear"]["data"]
 
-    model = LWLR(**params)
-    model.fit(x, y)
+    check_model_constraints(LWLR, params, x, y)

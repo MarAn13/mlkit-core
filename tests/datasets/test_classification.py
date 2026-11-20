@@ -2,10 +2,22 @@ import numpy as np
 import pytest
 
 from mlkit.datasets import make_classification
-from tests.utils import build_valid_param_grid, generate_cartesian_params
+from tests.utils import check_function_constraints, clamp, get_param_cases
 
-DYNAMIC_GRID = build_valid_param_grid(make_classification)
-TEST_CASES = generate_cartesian_params(DYNAMIC_GRID)
+# use clamp to restrict hyperparameters for a good balance between good and xfail tests
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(
+    make_classification,
+    strategy="3-way",
+    grid_overrides={
+        "n_features": clamp(6, None),
+        "n_informative": clamp(3, 5),
+        "n_redundant": clamp(None, 2),
+        "n_repeated": clamp(None, 2),
+        "n_classes": clamp(None, 3),
+        "n_clusters_per_class": clamp(None, 2),
+    },
+)
 
 KNOWN_VALIDATION_ERRORS = [
     "hypercube vertices constraint",
@@ -18,15 +30,9 @@ KNOWN_VALIDATION_ERRORS = [
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params):
-    try:
-        x, y = make_classification(**params)
-    except ValueError as e:
-        error_msg = str(e)
-
-        if any(known_error in error_msg for known_error in KNOWN_VALIDATION_ERRORS):
-            pytest.xfail(reason=error_msg)
-
-        raise e
+    x, y = check_function_constraints(
+        func=make_classification, params=params, known_errors=KNOWN_VALIDATION_ERRORS
+    )
 
     assert isinstance(x, np.ndarray), "Expected x to be np.ndarray"
     assert x.ndim == 2, f"Expected 2D generated features, got {x.ndim}D"

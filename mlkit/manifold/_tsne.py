@@ -116,7 +116,7 @@ class TSNE(BaseProjection):
 
             if self.perplexity > n_samples:
                 scope_logger.warning(
-                    "Perplexity is set higher than 'n_samples'. Setting the perplexity equal to 'n_samples'..."
+                    "Perplexity is set higher than n_samples. Setting the perplexity equal to n_samples..."
                 )
             self.perplexity_ = float(min(n_samples, self.perplexity))
 
@@ -162,7 +162,7 @@ class TSNE(BaseProjection):
                         self.n_components,
                     ):
                         raise ValueError(
-                            f"Expected 'init' of shape (n_samples, n_components), got {self.init.shape}"
+                            f"Expected init of shape (n_samples, n_components), got {self.init.shape}"
                         )
 
                     y = self.init.copy()
