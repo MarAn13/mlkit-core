@@ -187,6 +187,7 @@ def _base_data_generator(
 
 
 @pytest.fixture(
+    scope="module",
     params=_ESTIMATORS_SPECS["CLASSIFICATION_BINARY"],
     ids=lambda spec: spec.split(":")[1],
 )
@@ -195,6 +196,7 @@ def classifier_binary_cls(request):
 
 
 @pytest.fixture(
+    scope="module",
     params=_ESTIMATORS_SPECS["CLASSIFICATION_MULTICLASS"],
     ids=lambda spec: spec.split(":")[1],
 )
@@ -226,6 +228,7 @@ def data_classification_multiclass():
 
 
 @pytest.fixture(
+    scope="module",
     params=_ESTIMATORS_SPECS["REGRESSION"],
     ids=lambda spec: spec.split(":")[1],
 )
@@ -247,6 +250,7 @@ def data_regression():
 
 
 @pytest.fixture(
+    scope="module",
     params=_ESTIMATORS_SPECS["CLUSTER"],
     ids=lambda spec: spec.split(":")[1],
 )
@@ -268,6 +272,7 @@ def data_clustering():
 
 
 @pytest.fixture(
+    scope="module",
     params=_ESTIMATORS_SPECS["DIMENSIONALITY_REDUCTION"],
     ids=lambda spec: spec.split(":")[1],
 )
