@@ -1,7 +1,7 @@
 import pytest
 
 from mlkit.ensemble import GradientBoostingClassifier
-from tests.utils import check_model_constraints, clamp, get_param_cases
+from tests.utils import call_with_seed, check_model_constraints, clamp, get_param_cases
 
 # bound the arguments to boost the test performance
 # skip tree-related arguments (test them in the tree submodule)
@@ -45,9 +45,7 @@ def test_warm_start(data_classification_multiclass):
     """Check whether the model can safely warm start."""
     x, y = data_classification_multiclass["linear"]["data"]
 
-    model = GradientBoostingClassifier(
-        n_estimators=10, warm_start=True, random_state=42
-    )
+    model = call_with_seed(GradientBoostingClassifier, n_estimators=10, warm_start=True)
     model.fit(x, y)
     initial_run_estimators = model.estimators_.copy()
 

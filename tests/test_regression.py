@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from mlkit.base import BaseRegressor
+from tests.utils import call_with_seed
 
 
 @pytest.fixture(scope="module")
@@ -9,7 +10,7 @@ def context(regression_cls, data_regression):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_regression["linear"]["data"]
 
-    model = regression_cls()
+    model = call_with_seed(regression_cls)
     model.fit(x, y)
 
     return {

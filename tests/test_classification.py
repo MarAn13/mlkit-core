@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from mlkit.base import BaseClassifier
+from tests.utils import call_with_seed
 
 
 @pytest.fixture(scope="module")
@@ -17,7 +18,7 @@ def binary_context(classifier_binary_cls, data_classification_binary):
     if is_naive_bayes:
         x = x - x.min(axis=0)
 
-    model = classifier_binary_cls()
+    model = call_with_seed(classifier_binary_cls)
     model.fit(x, y)
 
     return {
@@ -42,7 +43,7 @@ def multiclass_context(classifier_multiclass_cls, data_classification_multiclass
     if is_naive_bayes:
         x = x - x.min(axis=0)
 
-    model = classifier_multiclass_cls()
+    model = call_with_seed(classifier_multiclass_cls)
     model.fit(x, y)
 
     return {

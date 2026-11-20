@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from mlkit.base import BaseClusterer
+from tests.utils import call_with_seed
 
 
 @pytest.fixture(scope="module")
@@ -9,7 +10,7 @@ def context(clustering_cls, data_clustering):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_clustering["linear"]["data"]
 
-    model = clustering_cls()
+    model = call_with_seed(clustering_cls)
     model.fit(x)
 
     return {

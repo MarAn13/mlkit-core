@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from mlkit.naive_bayes import BernoulliNB
-from tests.utils import check_model_constraints, get_param_cases
+from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
 TEST_CASES = get_param_cases(BernoulliNB)
 
@@ -35,7 +35,7 @@ def test_predict_joint_log_proba(data_classification_multiclass):
     # ensure non-negative for NB
     x = x - x.min(axis=0)
 
-    model = BernoulliNB()
+    model = call_with_seed(BernoulliNB)
     model.fit(x, y)
 
     joint_log_proba = model.predict_joint_log_proba(x)

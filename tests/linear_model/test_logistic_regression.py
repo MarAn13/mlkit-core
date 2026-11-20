@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from mlkit.linear_model import LogisticRegression
-from tests.utils import check_model_constraints, get_param_cases
+from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
 TEST_CASES = get_param_cases(LogisticRegression)
 
@@ -23,8 +23,8 @@ def test_warm_start(data_classification_multiclass):
     """Check whether the model can safely warm start."""
     x, y = data_classification_multiclass["nonlinear"]["data"]
 
-    model = LogisticRegression(
-        max_iter=5, fit_intercept=True, warm_start=True, random_state=42
+    model = call_with_seed(
+        LogisticRegression, max_iter=5, fit_intercept=True, warm_start=True
     )
     model.fit(x, y)
     initial_intercept, initial_theta = model.intercept_.copy(), model.theta_.copy()
@@ -39,8 +39,8 @@ def test_warm_start(data_classification_multiclass):
         "Expected theta to continue updating after warm start run"
     )
 
-    cold_model = LogisticRegression(
-        max_iter=5, fit_intercept=True, warm_start=False, random_state=42
+    cold_model = call_with_seed(
+        LogisticRegression, max_iter=5, fit_intercept=True, warm_start=False
     )
     cold_model.fit(x, y)
     cold_model.fit(x, y)

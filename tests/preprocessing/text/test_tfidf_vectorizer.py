@@ -3,7 +3,7 @@ import pytest
 from scipy.sparse import csr_matrix
 
 from mlkit.preprocessing.text import TFIDFVectorizer
-from tests.utils import check_model_constraints, get_param_cases
+from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
 TEST_CASES = get_param_cases(TFIDFVectorizer)
 
@@ -42,7 +42,7 @@ def test_transform(data_token_ids):
     """Check whether the model can safely transform data."""
     x = data_token_ids
 
-    model = TFIDFVectorizer()
+    model = call_with_seed(TFIDFVectorizer)
     model.fit(x)
 
     x_t = model.transform(x)

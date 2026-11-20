@@ -1,7 +1,7 @@
 import pytest
 
 from mlkit.ensemble import HistGradientBoostingClassifier
-from tests.utils import check_model_constraints, clamp, get_param_cases
+from tests.utils import call_with_seed, check_model_constraints, clamp, get_param_cases
 
 # bound the arguments to boost the test performance
 # use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
@@ -41,9 +41,8 @@ def test_warm_start(data_classification_multiclass):
     """Check whether the model can safely warm start."""
     x, y = data_classification_multiclass["linear"]["data"]
 
-    model = HistGradientBoostingClassifier(
-        max_iter=10, warm_start=True, random_state=42
-    )
+    model = call_with_seed(HistGradientBoostingClassifier, max_iter=10, warm_start=True)
+
     model.fit(x, y)
     initial_run_estimators = model.estimators_.copy()
 

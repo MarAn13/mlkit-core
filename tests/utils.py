@@ -1,7 +1,7 @@
 import inspect
 import itertools
 from collections.abc import Callable
-from functools import partial
+from functools import lru_cache, partial
 from typing import Any, Literal
 
 import pytest
@@ -281,6 +281,22 @@ def get_param_cases(
     )
 
 
+@lru_cache(maxsize=None)
+def _has_random_state(obj: type[BaseModel] | Callable[..., Any]) -> bool:
+    """Check whether a model class or callable accepts a `random_state` parameter."""
+    return "random_state" in inspect.signature(obj).parameters
+
+
+def call_with_seed(
+    obj: type[BaseModel] | Callable[..., Any], **kwargs: Any
+) -> BaseModel | Any:
+    """Instantiate a model or call a function with `random_state=42` if supported."""
+    if "random_state" not in kwargs and _has_random_state(obj):
+        kwargs["random_state"] = 42
+
+    return obj(**kwargs)
+
+
 def check_model_constraints(
     estimator_cls: type[BaseModel],
     params: dict[str, Any],
@@ -299,7 +315,7 @@ def check_model_constraints(
         The fitted model instance.
     """
     try:
-        model = estimator_cls(**params)
+        model = call_with_seed(estimator_cls, **params)
         assert not model._is_fitted, "Expected not fitted estimator"
 
         model.fit(*data)
@@ -331,7 +347,7 @@ def check_function_constraints(
         The return value of `func(**params)`.
     """
     try:
-        return func(**params)
+        return call_with_seed(func, **params)
     except ValueError as e:
         error_msg = str(e)
 

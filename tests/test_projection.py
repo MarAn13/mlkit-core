@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from mlkit.base import BaseProjection
+from tests.utils import call_with_seed
 
 
 @pytest.fixture(scope="module")
@@ -9,7 +10,7 @@ def context(projection_cls, data_projection):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_projection["nonlinear"]["data"]
 
-    model = projection_cls()
+    model = call_with_seed(projection_cls)
     model.fit(x)
 
     return {

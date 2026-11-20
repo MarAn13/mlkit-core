@@ -1,6 +1,7 @@
 import pytest
 
 from mlkit.preprocessing.text.tokenizer import BPETokenizer, WhitespaceTokenizer
+from tests.utils import call_with_seed
 
 _TOKENIZERS = [WhitespaceTokenizer, BPETokenizer]
 
@@ -15,7 +16,7 @@ def context(tokenizer_cls, data_sentences):
     """Dynamically fit tokenizer and get metadata for the task."""
     x = data_sentences
 
-    model = tokenizer_cls()
+    model = call_with_seed(tokenizer_cls)
     model.fit(x)
 
     return {

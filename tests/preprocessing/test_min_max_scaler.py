@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from mlkit.preprocessing import MinMaxScaler
-from tests.utils import check_model_constraints, get_param_cases
+from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
 TEST_CASES = get_param_cases(MinMaxScaler)
 
@@ -24,7 +24,7 @@ def test_transform(data_regression):
     """Check whether the model can safely transform data."""
     x, _ = data_regression["linear"]["data"]
 
-    model = MinMaxScaler()
+    model = call_with_seed(MinMaxScaler)
     model.fit(x)
 
     x_t = model.transform(x)

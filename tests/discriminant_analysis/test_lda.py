@@ -1,7 +1,7 @@
 import pytest
 
 from mlkit.discriminant_analysis import LDA
-from tests.utils import check_model_constraints, clamp, get_param_cases
+from tests.utils import call_with_seed, check_model_constraints, clamp, get_param_cases
 
 # bound the arguments to achieve balance between good and xfailed
 TEST_CASES = get_param_cases(
@@ -29,7 +29,7 @@ def context(data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_classification_multiclass["nonlinear"]["data"]
 
-    model = LDA()
+    model = call_with_seed(LDA)
     model.fit(x, y)
 
     return {

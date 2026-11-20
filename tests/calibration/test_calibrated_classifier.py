@@ -6,7 +6,7 @@ import pytest
 from mlkit.calibration import CalibratedClassifier
 from mlkit.linear_model import LogisticRegression
 from mlkit.svm import SVC
-from tests.utils import check_model_constraints, get_param_cases
+from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
 BASE_ESTIMATORS = [LogisticRegression, SVC]
 METHODS = ["sigmoid", "temperature"]
@@ -37,7 +37,10 @@ def ctx(request, data_classification_multiclass):
     est_cls, method = request.param
     x, y = data_classification_multiclass["linear"]["data"]
 
-    calibrated_model = CalibratedClassifier(estimator=est_cls(), method=method)
+    calibrated_model = call_with_seed(
+        CalibratedClassifier, estimator=call_with_seed(est_cls), method=method
+    )
+
     calibrated_model.fit(x, y)
 
     return {
