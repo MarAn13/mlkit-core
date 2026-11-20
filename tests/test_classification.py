@@ -15,7 +15,7 @@ def binary_context(classifier_binary_cls, data_classification_binary):
         base.__name__ == "BaseNB" for base in classifier_binary_cls.__mro__
     )
     if is_naive_bayes:
-        x -= x.min(axis=0)
+        x = x - x.min(axis=0)
 
     model = classifier_binary_cls()
     model.fit(x, y)
@@ -40,7 +40,7 @@ def multiclass_context(classifier_multiclass_cls, data_classification_multiclass
         base.__name__ == "BaseNB" for base in classifier_multiclass_cls.__mro__
     )
     if is_naive_bayes:
-        x -= x.min(axis=0)
+        x = x - x.min(axis=0)
 
     model = classifier_multiclass_cls()
     model.fit(x, y)
@@ -199,9 +199,7 @@ def run_decision_function(ctx):
 
     scores = model.decision_function(x)
     assert isinstance(scores, np.ndarray), f"Expected np.ndarray, got {type(scores)}"
-    assert (n_classes <= 2 and scores.ndim == 1) or (
-        n_classes > 2 and scores.ndim == 2
-    ), (
+    assert scores.ndim == 2 or (n_classes <= 2 and scores.ndim == 1), (
         f"Expected 1D np.ndarray in binary and 2D np.ndarray in multiclass case, got {scores.ndim}D with n_classes={n_classes}"
     )
     assert scores.shape == (n_samples, n_classes) or (

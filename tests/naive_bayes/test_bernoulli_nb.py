@@ -20,7 +20,7 @@ def test_constraints(params, data_classification_multiclass):
     x, y = data_classification_multiclass["linear"]["data"]
 
     # ensure non-negative for NB
-    x -= x.min(axis=0)
+    x = x - x.min(axis=0)
 
     check_model_constraints(
         BernoulliNB, params, x, y, known_errors=KNOWN_VALIDATION_ERRORS
@@ -33,7 +33,7 @@ def test_predict_joint_log_proba(data_classification_multiclass):
     n_samples = len(x)
 
     # ensure non-negative for NB
-    x -= x.min(axis=0)
+    x = x - x.min(axis=0)
 
     model = BernoulliNB()
     model.fit(x, y)
