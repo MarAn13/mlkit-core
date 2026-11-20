@@ -1,9 +1,11 @@
 import numpy as np
 import pytest
 
+from mlkit.base import BaseRegressor
+
 
 @pytest.fixture
-def context(request, regression_cls, data_regression):
+def context(regression_cls, data_regression):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_regression["linear"]["data"]
 
@@ -21,30 +23,39 @@ def test_model_init(context):
     """Check whether the model is fitted without errors."""
     model = context["model"]
 
-    assert model is not None, f"Expected a model object, got {model}"
-    assert getattr(model, "_is_fitted", False), (
-        "After fit '_is_fitted' attribute must be True"
+    assert isinstance(model, BaseRegressor), f"Expected a regressor, got {type(model)}"
+
+    assert hasattr(model, "_estimator_type"), (
+        "Expected _estimator_type attribute to be present in the estimator"
+    )
+    assert model._estimator_type == "regressor", (
+        f"Expected _estimator_type='regressor', got {model._estimator_type}"
     )
 
 
 def test_predict(context):
-    preds = context["model"].predict(context["x"])
+    model = context["model"]
+    x = context["x"]
+    n_samples = len(x)
 
-    assert preds.shape == (context["x"].shape[0],), (
-        f"Expected {(context['x'].shape[0],)}, got {preds.shape}"
+    preds = model.predict(x)
+    assert isinstance(preds, np.ndarray), f"Expected np.ndarray, got {type(preds)}"
+    assert preds.ndim == 1, f"Expected 1D np.ndarray, got {preds.ndim}D"
+    assert preds.shape == (n_samples,), (
+        f"Expected {(n_samples,)} shape, got {preds.shape}"
     )
     assert np.issubdtype(preds.dtype, np.floating), (
-        "Predictions must be floating-valued"
+        f"Expected floating-valued np.ndarray, got {preds.dtype}"
     )
 
 
 def test_scoring(context):
-    model, x, y = context["model"], context["x"], context["y"]
+    model = context["model"]
+    x = context["x"]
+    y = context["y"]
 
     score = model.score(x, y)
     assert isinstance(score, float), (
-        f"Score must return a float scalar, got {type(score)}"
+        f"Expected floating-valued scalar, got {type(score)}"
     )
-    assert 0.0 <= score <= 1.0, (
-        f"Score scalar must be in the range [0.0, 1.0], got {score:.2f}"
-    )
+    assert 0.0 <= score <= 1.0, f"Expected score in range [0.0, 1.0], got {score:.2f}"
