@@ -4,7 +4,7 @@ import pytest
 from mlkit.base import BaseClassifier
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def binary_context(classifier_binary_cls, data_classification_binary):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_classification_binary["linear"]["data"]
@@ -29,7 +29,7 @@ def binary_context(classifier_binary_cls, data_classification_binary):
     }
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def multiclass_context(classifier_multiclass_cls, data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_classification_multiclass["linear"]["data"]
