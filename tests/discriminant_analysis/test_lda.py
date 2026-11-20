@@ -24,7 +24,7 @@ def test_constraints(params, data_classification_multiclass):
     check_model_constraints(LDA, params, x, y, known_errors=KNOWN_VALIDATION_ERRORS)
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def context(data_classification_multiclass):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_classification_multiclass["nonlinear"]["data"]
