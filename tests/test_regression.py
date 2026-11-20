@@ -4,7 +4,7 @@ import pytest
 from mlkit.base import BaseRegressor
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def context(regression_cls, data_regression):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_regression["linear"]["data"]

@@ -4,7 +4,7 @@ import pytest
 from mlkit.base import BaseClusterer
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def context(clustering_cls, data_clustering):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_clustering["linear"]["data"]

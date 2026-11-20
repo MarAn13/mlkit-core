@@ -4,7 +4,7 @@ import pytest
 from mlkit.base import BaseProjection
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def context(projection_cls, data_projection):
     """Dynamically fit model and get metadata for the task."""
     x, y = data_projection["nonlinear"]["data"]
