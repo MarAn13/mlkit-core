@@ -6,7 +6,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._typing import Float1D, FloatND, Int1D
+from ._typing import ClassLabels1D, Float1D, FloatND, Int1D
 
 
 @dataclass(slots=True, frozen=True)
@@ -174,18 +174,26 @@ def dijkstra(
     return min_distance
 
 
-def encode_target(
-    y: Int1D, expected_classes: Int1D | None = None
-) -> tuple[Int1D, int, Int1D]:
-    """Encode arbitrary targets into 0-indexed contiguous integers.
+def encode_class_labels(
+    y: ClassLabels1D, expected_classes: ClassLabels1D | None = None
+) -> tuple[ClassLabels1D, int, Int1D]:
+    """Encode arbitrary class labels into 0-indexed contiguous integers.
 
     Args:
-        y: The target labels to encode of shape (n_samples,)
-        expected_classes: Pre-defined classes from the previous training iteration. If provided, `y` will be encoded using these classes.
+        y: Class labels to encode of shape `(n_samples,)`.
+        expected_classes: Unique sorted class labels. If provided, `y` is validated and encoded against these labels.
+
+    Returns:
+        Unique sorted class labels of shape `(n_classes)`.
+        The number of classes.
+        Encoded class labels of shape `(n_samples,)`.
     """
     if expected_classes is not None:
-        if not np.all(np.isin(y, expected_classes)):
-            raise ValueError("Expected no new labels in the target")
+        mask_unknown = ~np.isin(y, expected_classes)
+        if np.any(mask_unknown):
+            raise ValueError(
+                f"Found unknown class labels {y[mask_unknown]!r}, expected {expected_classes!r}"
+            )
 
         y_enc = np.searchsorted(expected_classes, y)
         return expected_classes, len(expected_classes), y_enc
