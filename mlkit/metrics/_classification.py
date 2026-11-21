@@ -3,89 +3,223 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 
-from mlkit.utils._ops import safe_divide
+from mlkit.utils._ops import encode_class_labels, safe_divide
 from mlkit.utils._typing import (
+    ClassLabels1D,
+    ClassLabelsLike,
     Float1D,
     Float2D,
     Int1D,
+)
+from mlkit.utils._validation import (
+    _check_class_labels,
+    _check_sample_weight,
+    validate_params,
 )
 
 logger = logging.getLogger(__name__)
 
 
+def _check_targets(
+    y_true: ClassLabelsLike, y_pred: ClassLabelsLike
+) -> tuple[ClassLabels1D, ClassLabels1D]:
+    """Validates and aligns ground-truth and predicted classification targets."""
+    y_true_arr = _check_class_labels(y_true)
+    y_pred_arr = _check_class_labels(y_pred)
+
+    if len(y_true_arr) != len(y_pred_arr):
+        raise ValueError(
+            f"Expected same length for y_true and y_pred, got {len(y_true_arr)} and {len(y_pred_arr)} respectively"
+        )
+
+    if y_true_arr.dtype.kind != y_pred_arr.dtype.kind:
+        raise TypeError(
+            f"y_true and y_pred must have compatible label types, got {y_true_arr.dtype} and {y_pred_arr.dtype} respectively"
+        )
+
+    return y_true_arr, y_pred_arr
+
+
 def confusion_matrix(
-    y_true: Int1D, y_pred: Int1D, sample_weight: Float1D | None = None
+    y_true: ClassLabelsLike,
+    y_pred: ClassLabelsLike,
+    sample_weight: ArrayLike | None = None,
 ) -> Float2D:
+    """Compute confusion matrix.
+
+    Entry `C[i, j]`  is equal to the number of observations known to be in group `i` and predicted to be in group `j`.
+
+    Args:
+        y_true: Ground truth class labels of shape `(n_samples,)`.
+        y_pred: Estimated class labels of shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+
+    Returns:
+        Confusion matrix `C` of shape `(n_classes, n_classes)` ordered by sorted unique encoded class labels. Binary layout: `[[TN, FP], [FN, TP]]`. Multiclass layout: `[[C[0, 0], ..., C[0, n_classes-1]], ..., [C[n_classes-1, 0], ..., C[n_classes-1, n_classes-1]]]`.
     """
-    Has the same as sklearn consusion matrix structure.
-    Returns confusion matrix C such that Ci,j is equal to
-        the number of observations known to be in group i and
-        predicted to be in group j.
-    """
-    n_samples = len(y_true)
-    classes = np.unique(np.concatenate([y_true, y_pred]))
-    n_classes = len(classes)
+    y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
+    n_samples = len(y_true_arr)
 
     if sample_weight is None:
-        sample_weight = np.ones(n_samples)
+        sample_weight = np.ones(n_samples, dtype=np.float64)
 
-    confusion_matrix = np.zeros((n_classes, n_classes), dtype=np.float64)
-    for i, c in enumerate(classes):
-        mask_c = y_true == c
-        confusion_matrix[i] = np.bincount(
-            y_pred[mask_c], weights=sample_weight[mask_c], minlength=n_classes
+    sw_arr = _check_sample_weight(sample_weight, n_samples)
+
+    classes = np.unique(np.concatenate([y_true_arr, y_pred_arr]))
+    n_classes = len(classes)
+
+    _, _, y_true_enc = encode_class_labels(y_true_arr, classes)
+    _, _, y_pred_enc = encode_class_labels(y_pred_arr, classes)
+
+    cm = np.zeros((n_classes, n_classes), dtype=np.float64)
+    for i in range(n_classes):
+        mask_i = y_true_enc == i
+        cm[i] = np.bincount(
+            y_pred_enc[mask_i], weights=sw_arr[mask_i], minlength=n_classes
         )
-    return confusion_matrix
+
+    return cm
 
 
 def accuracy(
-    y_true: Int1D, y_pred: Int1D, sample_weight: Float1D | None = None
+    y_true: ClassLabelsLike,
+    y_pred: ClassLabelsLike,
+    sample_weight: ArrayLike | None = None,
 ) -> float:
-    n_samples = len(y_true)
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples)
+    """Compute accuracy score.
 
-    numerator = (sample_weight * (y_true == y_pred)).sum()
-    denominator = sample_weight.sum()
+    Provides direct one-to-one comparison of class labels.
+    Best suited for balanced datasets.
+
+    Args:
+        y_true: Ground truth class labels of shape `(n_samples,)`.
+        y_pred: Estimated class labels of shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+
+    Returns:
+        Accuracy score in range `[0.0, 1.0]`, with `0.0` being the worst and `1.0` being the best.
+    """
+    y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
+    n_samples = len(y_true_arr)
+
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples, dtype=np.float64)
+
+    sw_arr = _check_sample_weight(sample_weight, n_samples)
+
+    numerator = (sw_arr * (y_true_arr == y_pred_arr)).sum()
+    denominator = sw_arr.sum()
 
     return safe_divide(numerator, denominator).item()
 
 
+@validate_params({"adjusted": (bool,)})
 def balanced_accuracy(
-    y_true: Int1D,
-    y_pred: Int1D,
+    y_true: ClassLabelsLike,
+    y_pred: ClassLabelsLike,
+    sample_weight: ArrayLike | None = None,
     *,
-    sample_weight: Float1D | None = None,
     adjusted: bool = False,
 ) -> float:
-    """Compute the balanced accuracy to deal with imbalanced datasets in binary/multiclass classification.
-    Defined as the macro-average of recall scores per class.
+    """Compute balanced accuracy score.
 
-    Scale is dependent on the 'adjusted' parameter:
-        adjusted=False: [0.0, 1.0] where  1.0 / n_classes represent random guessing
-        adjusted=True: [-1.0 / (n_classes - 1), 1.0] where 0.0 represents random guessing
+    Equivalent to macro-average of recall scores per class.
+    Best suited to deal with imbalanced datasets.
 
-    Source: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.balanced_accuracy_score.html
+    Args:
+        y_true: Ground truth class labels of shape `(n_samples,)`.
+        y_pred: Estimated class labels of shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+        adjusted: Whether to adjust the resulting score or not.
+
+    Returns:
+        Balanced accuracy score dependent on the `adjusted` parameter:
+            - `False`: score range `[0.0, 1.0]`, with `0.0` being the worst and `1.0` being the best. `1.0 / n_classes` score is equivalent to random guess
+            - `True`: score range `[-1.0 / (n_classes - 1), 1.0]`, with `-1.0 / (n_classes - 1)` being the worst and `1.0` being the best. `0.0` score is equivalent to random guess
+
+    References:
+        Balanced_accuracy_score. (2026). Scikit-Learn. https://scikit-learn.org/stable/modules/generated/sklearn.metrics.balanced_accuracy_score.html
     """
-    classes, y_true_encoded = np.unique(y_true, return_inverse=True)
-    n_classes = len(classes)
+    y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
+    n_samples = len(y_true_arr)
 
     if sample_weight is None:
-        sample_weight = np.ones(len(y_true), dtype=np.float64)
+        sample_weight = np.ones(n_samples, dtype=np.float64)
 
-    class_weights = np.bincount(
-        y_true_encoded, weights=sample_weight, minlength=n_classes
-    )
+    sw_arr = _check_sample_weight(sample_weight, n_samples)
 
-    adjusted_weights = safe_divide(sample_weight, class_weights[y_true_encoded])
-    score = np.sum((y_pred == y_true) * adjusted_weights) / n_classes
+    _, n_classes, y_true_enc = encode_class_labels(y_true_arr)
+
+    class_weights = np.bincount(y_true_enc, weights=sw_arr, minlength=n_classes)
+    adjusted_weights = safe_divide(sw_arr, class_weights[y_true_enc])
+
+    score = np.sum((y_pred_arr == y_true_arr) * adjusted_weights) / n_classes
 
     if adjusted:
         chance = 1.0 / n_classes
-        score = (score - chance) / (1.0 - chance)
+        score = safe_divide(score - chance, 1.0 - chance).item()
 
-    return score
+    return float(score)
+
+
+@validate_params(
+    {
+        "pos_label": (int, bool, str),
+        "average": ("binary", "micro", "macro", "weighted", None),
+    }
+)
+def recall(
+    y_true: ClassLabelsLike,
+    y_pred: ClassLabelsLike,
+    sample_weight: ArrayLike | None = None,
+    labels: ClassLabelsLike | None = None,
+    pos_label: int | bool | str = 1,
+    average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
+) -> float | Float1D:
+    """Compute accuracy score.
+
+    Provides direct one-to-one comparison of class labels.
+    Best suited for balanced datasets.
+
+    Args:
+        y_true: Ground truth class labels of shape `(n_samples,)`.
+        y_pred: Estimated class labels of shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+
+    Returns:
+        Accuracy score in range `[0.0, 1.0]`, with `0.0` being the worst and `1.0` being the best.
+    """
+    y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
+    n_samples = len(y_true_arr)
+
+    if sample_weight is None:
+        sample_weight = np.ones(n_samples, dtype=np.float64)
+
+    sw_arr = _check_sample_weight(sample_weight, n_samples)
+
+    if labels is None:
+        labels_arr = np.unique(np.concatenate([y_true_arr, y_pred_arr]))
+    else:
+        labels_arr = _check_class_labels(labels)
+
+    match average:
+        case None:
+            mask_known = np.isin(labels_arr, y_true)
+            classes_known = labels_arr[mask_known]
+            labels_mapping = {label: i for i, label in enumerate(labels_arr)}
+            recall_arr = np.zeros(len(labels_arr), dtype=np.float64)
+
+            for c in classes_known:
+                mask_c = y_true_arr == c
+                TP_c = (
+                    sw_arr[mask_c] * (y_true_arr[mask_c] == y_pred_arr[mask_c])
+                ).sum()
+                FP_c = (sw_arr[~mask_c] * (y_pred_arr[~mask_c] == c)).sum()
+                recall_arr[labels_mapping[c]] = safe_divide(TP_c, FP_c)
+
+            return recall_arr
 
 
 def _get_classification_metrics(
