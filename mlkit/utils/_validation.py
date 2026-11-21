@@ -9,12 +9,7 @@ from typing import Any, Literal, get_args, get_origin
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._typing import (
-    Float1D,
-    Float2D,
-    Int1D,
-    Int2D,
-)
+from ._typing import ClassLabels1D, ClassLabelsLike, Float1D, Float2D, Int1D, Int2D
 
 
 class Interval:
@@ -266,6 +261,38 @@ def _check_array(x: ArrayLike, ensure_2d: bool = True) -> Float1D | Float2D:
         raise ValueError(msg)
 
     return x_arr
+
+
+def _check_class_labels(y: ClassLabelsLike) -> ClassLabels1D:
+    """Validates whether the input class labels array is 1D `np.ndarray`, `list`, or `tuple` of `int`, `bool`, or `str` type."""
+    if not isinstance(y, (np.ndarray, list, tuple)):
+        raise TypeError(f"Expected np.ndarray, list, or tuple, got {type(y).__name__}")
+
+    if isinstance(y, (list, tuple)):
+        if len(y) == 0:
+            raise ValueError("Expected non-empty class label sequence")
+
+        # guard against mixed types that coerce into a general type
+        kinds = {"bool" if isinstance(v, bool) else type(v).__name__ for v in y}
+        if len(kinds) > 1:
+            raise TypeError(f"Mixed class label types are not allowed: {kinds}")
+
+    try:
+        y_arr = np.asarray(y)
+    except ValueError as e:
+        raise ValueError("Expected 1D sequence for class labels") from e
+
+    if y_arr.ndim != 1:
+        raise ValueError(f"Expected 1D class labels, got {y_arr.ndim}D")
+
+    if len(y_arr) == 0:
+        raise ValueError("Expected non-empty class label array")
+
+    # 'i': signed int, 'u': unsigned int, 'b': bool, 'U': np.str_, 'T': StringDType
+    if y_arr.dtype.kind not in ("i", "u", "b", "U", "T"):
+        raise TypeError(f"Expected int, bool or str, got {y_arr.dtype}")
+
+    return y_arr
 
 
 def _check_x_y(x: ArrayLike, y: ArrayLike) -> tuple[Float2D, Int1D | Float1D]:

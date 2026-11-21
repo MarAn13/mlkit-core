@@ -12,6 +12,21 @@ type Float2D = np.ndarray[tuple[int, int], np.dtype[np.floating[Any]]]
 type Float3D = np.ndarray[tuple[int, int, int], np.dtype[np.floating[Any]]]
 type FloatND = np.ndarray[tuple[int, ...], np.dtype[np.floating[Any]]]
 type Bool1D = np.ndarray[tuple[int], np.dtype[np.bool_]]
+type Str1D = (
+    np.ndarray[tuple[int], np.dtype[np.str_ | np.object_]]
+    | np.ndarray[tuple[int], np.dtypes.StringDType]
+)
+
+type ClassLabels1D = Int1D | Bool1D | Str1D
+type ClassLabelsLike = (
+    ClassLabels1D
+    | list[int]
+    | list[bool]
+    | list[str]
+    | tuple[int, ...]
+    | tuple[bool, ...]
+    | tuple[str, ...]
+)
 
 
 class VerboseLevel(IntEnum):
