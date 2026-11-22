@@ -3,6 +3,7 @@ from ._classification import (
     balanced_accuracy,
     classification_report,
     confusion_matrix,
+    recall,
 )
 from ._cluster import (
     adjusted_mutual_information,
@@ -58,4 +59,5 @@ __all__ = [
     "silhouette_score",
     "stress",
     "trustworthiness",
+    "recall",
 ]

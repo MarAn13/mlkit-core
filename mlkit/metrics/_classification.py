@@ -42,10 +42,117 @@ def _check_targets(
     return y_true_arr, y_pred_arr
 
 
+def _classification_counts(
+    y_true: ClassLabelsLike,
+    y_pred: ClassLabelsLike,
+    sample_weight: ArrayLike | None = None,
+    *,
+    labels: ClassLabelsLike | None = None,
+    pos_label: int | bool | str = 1,
+    average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
+) -> tuple[Float1D, Float1D, Float1D, Float1D, Float1D]:
+    """Compute per-class TP, FP, FN, TN, and support.
+
+    Args:
+        y_true: Ground truth class labels of shape `(n_samples,)`.
+        y_pred: Estimated class labels of shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+        labels: The set of labels to include when `average != "binary"`, and their order if `average is None`. By default, all labels in `y_true` and `y_pred` are used in sorted order.
+        pos_label: The positive class label to extract when `average == "binary"`. Ignored for other averaging modes.
+        average: Averaging mode used to determine target label selection and validation.
+
+    Returns:
+        A tuple of 5 elements `(TP, FP, FN, TN, support)` of 1D float arrays, each of shape `(n_target_classes,)`, where `n_target_classes` is `1` when `average == "binary"` and `len(labels)` otherwise.
+    """
+    y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
+    labels_present = np.unique(np.concatenate([y_true_arr, y_pred_arr]))
+
+    if average == "binary":
+        if len(labels_present) > 2:
+            raise ValueError(f"Expected binary class labels, got {labels_present!r}")
+
+        if pos_label not in labels_present and (
+            labels is None or pos_label not in _check_class_labels(labels)
+        ):
+            raise ValueError(
+                f"Expected pos_label to be in the provided class labels. Class labels: {labels_present!r}"
+            )
+
+        target_labels = np.array([pos_label])
+
+    elif labels is None:
+        target_labels = labels_present
+    else:
+        target_labels = _check_class_labels(labels)
+
+    # include any extra labels that are present to capture counts accurately
+    # bypass agressive filtering in confusion_matrix
+    extra_labels = np.setdiff1d(labels_present, target_labels)
+    all_labels = np.concatenate([target_labels, extra_labels])
+
+    cm = confusion_matrix(y_true_arr, y_pred_arr, sample_weight, labels=all_labels)
+
+    k = len(target_labels)
+    TP = np.diag(cm)[:k]
+    FP = cm.sum(axis=0)[:k] - TP
+    FN = cm.sum(axis=1)[:k] - TP
+    TN = cm.sum() - (TP + FP + FN)
+    support = cm.sum(axis=1)[:k]
+
+    return TP, FP, FN, TN, support
+
+
+def _average_scores(
+    numerator: Float1D,
+    denominator: Float1D,
+    support: Float1D,
+    average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
+) -> float | Float1D:
+    """Aggregate per-class numerator and denominator counts according to `average`.
+
+    Args:
+        numerator: Per-class numerator counts of shape `(n_target_classes,)`.
+        denominator: Per-class denominator counts of shape `(n_target_classes,)`.
+        support: Per-class ground truth support counts of shape `(n_target_classes,)`.
+        average: Averaging strategy. If `None`, returns unaggregated per-class scores.
+
+    Returns:
+        Aggregated scalar score in range `[0.0, 1.0]`, or a 1D array of per-class scores of shape `(n_target_classes,)` if `average=None`.
+    """
+    match average:
+        case None:
+            return np.array(
+                [safe_divide(n, d) for n, d in zip(numerator, denominator)],
+                dtype=np.float64,
+            )
+
+        case "binary":
+            return safe_divide(numerator, denominator).item()
+
+        case "micro":
+            return float(safe_divide(numerator.sum(), denominator.sum()))
+
+        case "macro":
+            per_class = np.array(
+                [safe_divide(n, d) for n, d in zip(numerator, denominator)],
+                dtype=np.float64,
+            )
+            return float(per_class.mean())
+
+        case "weighted":
+            per_class = np.array(
+                [safe_divide(n, d) for n, d in zip(numerator, denominator)],
+                dtype=np.float64,
+            )
+            return float(safe_divide((per_class * support).sum(), support.sum()))
+
+
 def confusion_matrix(
     y_true: ClassLabelsLike,
     y_pred: ClassLabelsLike,
     sample_weight: ArrayLike | None = None,
+    *,
+    labels: ClassLabelsLike | None = None,
 ) -> Float2D:
     """Compute confusion matrix.
 
@@ -55,6 +162,7 @@ def confusion_matrix(
         y_true: Ground truth class labels of shape `(n_samples,)`.
         y_pred: Estimated class labels of shape `(n_samples,)`.
         sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+        labels: List of labels to index the matrix. This may be used to reorder or select a subset of labels. If `None` is given, those that appear at least once in `y_true` or `y_pred` are used in sorted order.
 
     Returns:
         Confusion matrix `C` of shape `(n_classes, n_classes)` ordered by sorted unique encoded class labels. Binary layout: `[[TN, FP], [FN, TP]]`. Multiclass layout: `[[C[0, 0], ..., C[0, n_classes-1]], ..., [C[n_classes-1, 0], ..., C[n_classes-1, n_classes-1]]]`.
@@ -67,7 +175,16 @@ def confusion_matrix(
 
     sw_arr = _check_sample_weight(sample_weight, n_samples)
 
-    classes = np.unique(np.concatenate([y_true_arr, y_pred_arr]))
+    if labels is None:
+        classes = np.unique(np.concatenate([y_true_arr, y_pred_arr]))
+    else:
+        classes = _check_class_labels(labels)
+        # filter out samples that don't appear in the provided labels
+        mask_valid = np.isin(y_true_arr, classes) & np.isin(y_pred_arr, classes)
+        y_true_arr = y_true_arr[mask_valid]
+        y_pred_arr = y_pred_arr[mask_valid]
+        sw_arr = sw_arr[mask_valid]
+
     n_classes = len(classes)
 
     _, _, y_true_enc = encode_class_labels(y_true_arr, classes)
@@ -174,52 +291,202 @@ def recall(
     y_true: ClassLabelsLike,
     y_pred: ClassLabelsLike,
     sample_weight: ArrayLike | None = None,
+    *,
     labels: ClassLabelsLike | None = None,
     pos_label: int | bool | str = 1,
     average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
 ) -> float | Float1D:
-    """Compute accuracy score.
+    r"""Compute recall score.
 
-    Provides direct one-to-one comparison of class labels.
-    Best suited for balanced datasets.
+    Also known as sensitivity or true positive rate (TPR).
+
+    Measures the proportion of actual positive cases that are predicted as positives:
+    $$
+    \text{Recall} = \frac{\text{TP}}{\text{TP}+\text{FN}}
+    $$
 
     Args:
         y_true: Ground truth class labels of shape `(n_samples,)`.
         y_pred: Estimated class labels of shape `(n_samples,)`.
         sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+        labels: The set of labels to include when `average != 'binary'`, and their order if `average is None`. Labels present in the data can be excluded, for example in multiclass classification to exclude a "negative class". Labels not present in the data can be included and will be "assigned" 0 samples. By default, all labels in `y_true` and `y_pred` are used in sorted order.
+        pos_label: The class to report if `average='binary'` and the data is binary, otherwise this parameter is ignored. For multiclass targets, set `labels=[pos_label]` and `average != 'binary'` to report metrics for one label only.
+        average: This parameter is required for multiclass targets. If `None`, the metrics for each class are returned. Otherwise, this determines the type of averaging performed on the data:
+            - `"binary"`: Only report results for the class specified by `pos_label`. This is applicable only if targets (`y_{true,pred}`) are binary
+            - `"micro"`: Calculate metrics globally by counting the total TP, FN and FP
+            - `"macro"`: Calculate metrics for each label, and find their unweighted mean. This does not take label imbalance into account
+            - `"weighted"`: Calculate metrics for each label, and find their average weighted by support (the number of true instances for each label). This alters `"macro"` to account for label imbalance; it can result in an F-score that is not between precision and recall. Weighted recall is equal to accuracy
 
     Returns:
-        Accuracy score in range `[0.0, 1.0]`, with `0.0` being the worst and `1.0` being the best.
+        Recall score in range `[0.0, 1.0]`, or a 1D array if `average=None`.
     """
-    y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
-    n_samples = len(y_true_arr)
+    TP, _, FN, _, support = _classification_counts(
+        y_true,
+        y_pred,
+        sample_weight,
+        labels=labels,
+        pos_label=pos_label,
+        average=average,
+    )
+    return _average_scores(TP, TP + FN, support, average=average)
 
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples, dtype=np.float64)
 
-    sw_arr = _check_sample_weight(sample_weight, n_samples)
+@validate_params(
+    {
+        "pos_label": (int, bool, str),
+        "average": ("binary", "micro", "macro", "weighted", None),
+    }
+)
+def precision(
+    y_true: ClassLabelsLike,
+    y_pred: ClassLabelsLike,
+    sample_weight: ArrayLike | None = None,
+    *,
+    labels: ClassLabelsLike | None = None,
+    pos_label: int | bool | str = 1,
+    average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
+) -> float | Float1D:
+    r"""Compute precision score.
 
-    if labels is None:
-        labels_arr = np.unique(np.concatenate([y_true_arr, y_pred_arr]))
-    else:
-        labels_arr = _check_class_labels(labels)
+    Measures the proportion of predicted positives that are actual positive cases:
+    $$
+    \text{Precision} = \frac{\text{TP}}{\text{TP}+\text{FP}}
+    $$
 
-    match average:
-        case None:
-            mask_known = np.isin(labels_arr, y_true)
-            classes_known = labels_arr[mask_known]
-            labels_mapping = {label: i for i, label in enumerate(labels_arr)}
-            recall_arr = np.zeros(len(labels_arr), dtype=np.float64)
+    Args:
+        y_true: Ground truth class labels of shape `(n_samples,)`.
+        y_pred: Estimated class labels of shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+        labels: The set of labels to include when `average != 'binary'`, and their order if `average is None`. Labels present in the data can be excluded, for example in multiclass classification to exclude a "negative class". Labels not present in the data can be included and will be "assigned" 0 samples. By default, all labels in `y_true` and `y_pred` are used in sorted order.
+        pos_label: The class to report if `average='binary'` and the data is binary, otherwise this parameter is ignored. For multiclass targets, set `labels=[pos_label]` and `average != 'binary'` to report metrics for one label only.
+        average: This parameter is required for multiclass targets. If `None`, the metrics for each class are returned. Otherwise, this determines the type of averaging performed on the data:
+            - `"binary"`: Only report results for the class specified by `pos_label`. This is applicable only if targets (`y_{true,pred}`) are binary
+            - `"micro"`: Calculate metrics globally by counting the total TP, FN and FP
+            - `"macro"`: Calculate metrics for each label, and find their unweighted mean. This does not take label imbalance into account
+            - `"weighted"`: Calculate metrics for each label, and find their average weighted by support (the number of true instances for each label). This alters `"macro"` to account for label imbalance; it can result in an F-score that is not between precision and recall
 
-            for c in classes_known:
-                mask_c = y_true_arr == c
-                TP_c = (
-                    sw_arr[mask_c] * (y_true_arr[mask_c] == y_pred_arr[mask_c])
-                ).sum()
-                FP_c = (sw_arr[~mask_c] * (y_pred_arr[~mask_c] == c)).sum()
-                recall_arr[labels_mapping[c]] = safe_divide(TP_c, FP_c)
+    Returns:
+        Precision score in range `[0.0, 1.0]`, or a 1D array if `average=None`.
+    """
+    TP, FP, _, _, support = _classification_counts(
+        y_true,
+        y_pred,
+        sample_weight,
+        labels=labels,
+        pos_label=pos_label,
+        average=average,
+    )
+    return _average_scores(TP, TP + FP, support, average=average)
 
-            return recall_arr
+
+@validate_params(
+    {
+        "pos_label": (int, bool, str),
+        "average": ("binary", "micro", "macro", "weighted", None),
+        "beta": (int, float),
+    }
+)
+def fbeta_score(
+    y_true: ClassLabelsLike,
+    y_pred: ClassLabelsLike,
+    sample_weight: ArrayLike | None = None,
+    *,
+    beta: int | float = 1,
+    labels: ClassLabelsLike | None = None,
+    pos_label: int | bool | str = 1,
+    average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
+) -> float | Float1D:
+    r"""Compute F-beta score.
+
+    Measures the balance between precision and recall, weighted by how much one is prioritized over the other:
+    $$
+    F_\beta = \frac{(1 + \beta^2) \cdot \text{TP}}{(1 + \beta^2) \cdot \text{TP} + \beta^2 \cdot \text{FN} + \text{FP}} = \frac{(1 + \beta^2) \cdot \text{Precision} \cdot \text{Recall}}{(\beta^2 \cdot \text{Precision}) + \text{Recall}}
+    $$
+
+    Args:
+        y_true: Ground truth class labels of shape `(n_samples,)`.
+        y_pred: Estimated class labels of shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+        beta: Determines the non-negative weight of recall relative to precision in the combined score. `beta < 1.0` favors precision, `beta > 1.0` favors recall, `beta = 0.0` gives precision
+        labels: The set of labels to include when `average != 'binary'`, and their order if `average is None`. Labels present in the data can be excluded, for example in multiclass classification to exclude a "negative class". Labels not present in the data can be included and will be "assigned" 0 samples. By default, all labels in `y_true` and `y_pred` are used in sorted order.
+        pos_label: The class to report if `average='binary'` and the data is binary, otherwise this parameter is ignored. For multiclass targets, set `labels=[pos_label]` and `average != 'binary'` to report metrics for one label only.
+        average: This parameter is required for multiclass targets. If `None`, the metrics for each class are returned. Otherwise, this determines the type of averaging performed on the data:
+            - `"binary"`: Only report results for the class specified by `pos_label`. This is applicable only if targets (`y_{true,pred}`) are binary
+            - `"micro"`: Calculate metrics globally by counting the total TP, FN and FP
+            - `"macro"`: Calculate metrics for each label, and find their unweighted mean. This does not take label imbalance into account
+            - `"weighted"`: Calculate metrics for each label, and find their average weighted by support (the number of true instances for each label). This alters `"macro"` to account for label imbalance; it can result in an F-score that is not between precision and recall
+
+    Returns:
+        F-beta score in range `[0.0, 1.0]`, or a 1D array if `average=None`.
+    """
+    if beta < 0:
+        raise ValueError(
+            f"Expected beta to be non-negative integer- or floating-valued scalar, got {beta!r}"
+        )
+
+    TP, FP, FN, _, support = _classification_counts(
+        y_true,
+        y_pred,
+        sample_weight,
+        labels=labels,
+        pos_label=pos_label,
+        average=average,
+    )
+    beta2 = beta**2
+    numerator = (1.0 + beta2) * TP
+    denominator = numerator + beta2 * FN + FP
+
+    return _average_scores(numerator, denominator, support, average=average)
+
+
+@validate_params(
+    {
+        "pos_label": (int, bool, str),
+        "average": ("binary", "micro", "macro", "weighted", None),
+    }
+)
+def specificity(
+    y_true: ClassLabelsLike,
+    y_pred: ClassLabelsLike,
+    sample_weight: ArrayLike | None = None,
+    *,
+    labels: ClassLabelsLike | None = None,
+    pos_label: int | bool | str = 1,
+    average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
+) -> float | Float1D:
+    r"""Compute specificity score.
+
+    Also known as true negative rate (TNR).
+
+    Measures the proportion of actual negative cases that are predicted as negatives:
+    $$
+    \text{TNR} = \frac{\text{TN}}{\text{TN}+\text{FP}}
+    $$
+
+    Args:
+        y_true: Ground truth class labels of shape `(n_samples,)`.
+        y_pred: Estimated class labels of shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+        labels: The set of labels to include when `average != 'binary'`, and their order if `average is None`. Labels present in the data can be excluded, for example in multiclass classification to exclude a "negative class". Labels not present in the data can be included and will be "assigned" 0 samples. By default, all labels in `y_true` and `y_pred` are used in sorted order.
+        pos_label: The class to report if `average='binary'` and the data is binary, otherwise this parameter is ignored. For multiclass targets, set `labels=[pos_label]` and `average != 'binary'` to report metrics for one label only.
+        average: This parameter is required for multiclass targets. If `None`, the metrics for each class are returned. Otherwise, this determines the type of averaging performed on the data:
+            - `"binary"`: Only report results for the class specified by `pos_label`. This is applicable only if targets (`y_{true,pred}`) are binary
+            - `"micro"`: Calculate metrics globally by counting the total TP, FN and FP
+            - `"macro"`: Calculate metrics for each label, and find their unweighted mean. This does not take label imbalance into account
+            - `"weighted"`: Calculate metrics for each label, and find their average weighted by support (the number of true instances for each label)
+
+    Returns:
+        Specificity score in range `[0.0, 1.0]`, or a 1D array if `average=None`.
+    """
+    _, FP, _, TN, support = _classification_counts(
+        y_true,
+        y_pred,
+        sample_weight,
+        labels=labels,
+        pos_label=pos_label,
+        average=average,
+    )
+    return _average_scores(TN, TN + FP, support, average=average)
 
 
 def _get_classification_metrics(
