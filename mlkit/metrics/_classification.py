@@ -407,7 +407,7 @@ def fbeta_score(
         y_true: Ground truth class labels of shape `(n_samples,)`.
         y_pred: Estimated class labels of shape `(n_samples,)`.
         sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
-        beta: Determines the non-negative weight of recall relative to precision in the combined score. `beta < 1.0` favors precision, `beta > 1.0` favors recall, `beta = 0.0` gives precision
+        beta: Determines the non-negative weight of recall relative to precision in the combined score. `beta < 1.0` favors precision, `beta > 1.0` favors recall, `beta = 0.0` gives precision.
         labels: The set of labels to include when `average != 'binary'`, and their order if `average is None`. Labels present in the data can be excluded, for example in multiclass classification to exclude a "negative class". Labels not present in the data can be included and will be "assigned" 0 samples. By default, all labels in `y_true` and `y_pred` are used in sorted order.
         pos_label: The class to report if `average='binary'` and the data is binary, otherwise this parameter is ignored. For multiclass targets, set `labels=[pos_label]` and `average != 'binary'` to report metrics for one label only.
         average: This parameter is required for multiclass targets. If `None`, the metrics for each class are returned. Otherwise, this determines the type of averaging performed on the data:
@@ -489,166 +489,115 @@ def specificity(
     return _average_scores(TN, TN + FP, support, average=average)
 
 
-def _get_classification_metrics(
-    y_true: Int1D,
-    y_pred: Int1D,
-    beta: float = 1.0,
-    average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
-    pos_label: int = 1,
-    sample_weight: Float1D | None = None,
-) -> tuple[
-    float,
-    float | Float1D,
-    float | Float1D,
-    float | Float1D,
-    float | Float1D,
-    float | Float1D,
-]:
-    """
-    For binary classification
-        average='binary' should be chosen
-        pos_label - the class to report if average='binary' and data is binary
-    For multiclass classification
-        average=None - compute metric for each class separately
-        average='micro' - micro-averaging
-        average='macro' - macro-averaging
-        average='weighted' - weighted averaging
-    """
-    classes = np.unique(np.concatenate([y_true, y_pred]))
-    cm = confusion_matrix(y_true, y_pred, sample_weight=sample_weight)
-    # per class metrics
-    TP = np.diag(cm)
-    FP = cm.sum(axis=0) - TP
-    FN = cm.sum(axis=1) - TP
-    TN = cm.sum() - (TP + FP + FN)
-    support = cm.sum(axis=1)
-    total_support = len(y_true) if sample_weight is None else sample_weight.sum()
-
-    precision = safe_divide(TP, TP + FP)
-    recall = safe_divide(TP, TP + FN)
-    f_score = safe_divide(
-        (1 + beta**2) * precision * recall, beta**2 * precision + recall
-    )
-    fpr = safe_divide(FP, FP + TN)
-    # global accuracy
-    acc = accuracy(y_true, y_pred)
-    match average:
-        case None:
-            return acc, precision, recall, f_score, fpr, support
-        case "binary":
-            if pos_label not in classes:
-                msg = f"pos_label {pos_label} not found in y_true classes {classes}"
-                logger.error(msg)
-                raise ValueError(msg)
-            idx = np.where(classes == pos_label)[0][0]
-            return (
-                acc,
-                precision[idx],
-                recall[idx],
-                f_score[idx],
-                fpr[idx],
-                support[idx],
-            )
-        case "micro":
-            TP_sum, FP_sum, FN_sum, TN_sum = TP.sum(), FP.sum(), FN.sum(), TN.sum()
-            p_micro = safe_divide(TP_sum, TP_sum + FP_sum)
-            r_micro = safe_divide(TP_sum, TP_sum + FN_sum)
-            f_micro = safe_divide(
-                (1 + beta**2) * p_micro * r_micro, beta**2 * p_micro + r_micro
-            )
-            fpr_micro = safe_divide(FP_sum, FP_sum + TN_sum)
-            return acc, p_micro, r_micro, f_micro, fpr_micro, total_support
-        case "macro":
-            return (
-                acc,
-                precision.mean(),
-                recall.mean(),
-                f_score.mean(),
-                fpr.mean(),
-                total_support,
-            )
-        case "weighted":
-            weights = support / total_support
-            p_weighted = np.sum(precision * weights)
-            r_weighted = np.sum(recall * weights)
-            f_weighted = np.sum(f_score * weights)
-            fpr_weighted = np.sum(fpr * weights)
-            return (
-                acc,
-                p_weighted,
-                r_weighted,
-                f_weighted,
-                fpr_weighted,
-                total_support,
-            )
-        case _:
-            msg = f"Invalid averaging option: {average}"
-            logger.error(msg)
-            raise ValueError(msg)
-
-
+@validate_params(
+    {"target_names": (list[str], None), "beta": (int, float), "digits": (int,)}
+)
 def classification_report(
-    y_true: Int1D,
-    y_pred: Int1D,
-    beta: float = 1.0,
-    return_dataframe: bool = False,
-) -> pd.DataFrame | str:
+    y_true: ClassLabelsLike,
+    y_pred: ClassLabelsLike,
+    sample_weight: ArrayLike | None = None,
+    *,
+    labels: ClassLabelsLike | None = None,
+    target_names: list[str] | None = None,
+    beta: int | float = 1.0,
+    digits: int = 2,
+) -> str:
+    """Build a text report showing the main classification metrics.
+
+    Args:
+        y_true: Ground truth class labels of shape `(n_samples,)`.
+        y_pred: Estimated class labels of shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`. If `None`, all samples are given equal weight.
+        labels: List of label indices to include in the report.
+        target_names: Display names matching the labels (same order).
+        beta: Determines the non-negative weight of recall relative to precision in the F-beta score.
+        digits: Number of digits for formatting output floating point values.
+
+    Returns:
+        Text summary of precision, recall, F-beta score, specificity, and support for each class, plus overall accuracy and macro/weighted averages.
     """
-    Returns sklearn-like classification report as a text string or pandas DataFrame.
-    """
-    classes = np.unique(y_true)
-    f_beta_str = f"f{beta}-score"
-    # metrics
-    acc, precision, recall, f_score, fpr, support = _get_classification_metrics(
-        y_true, y_pred, beta, average=None
-    )
-    _, p_micro, r_micro, f_micro, fpr_micro, support_all = _get_classification_metrics(
-        y_true, y_pred, beta, average="micro"
-    )
-    _, p_macro, r_macro, f_macro, fpr_macro, support_all = _get_classification_metrics(
-        y_true, y_pred, beta, average="macro"
-    )
-    _, p_weighted, r_weighted, f_weighted, fpr_weighted, support_all = (
-        _get_classification_metrics(y_true, y_pred, beta, average="weighted")
-    )
-    if return_dataframe:
-        class_indices = [str(c) for c in classes]
-        df = pd.DataFrame(
-            {
-                "accuracy": acc,
-                "precision": precision,
-                "p_micro": p_micro,
-                "p_macro": p_macro,
-                "p_weighted": p_weighted,
-                "recall": recall,
-                "r_micro": r_micro,
-                "r_macro": r_macro,
-                "r_weighted": r_weighted,
-                f_beta_str: f_score,
-                "f_micro": f_micro,
-                "f_macro": f_macro,
-                "f_weighted": f_weighted,
-                "fpr": fpr,
-                "fpr_micro": fpr_micro,
-                "fpr_macro": fpr_macro,
-                "fpr_weighted": fpr_weighted,
-                "support": support,
-                "support_all": support_all,
-            },
-            index=class_indices,
+    if beta < 0:
+        raise ValueError(
+            f"Expected beta to be non-negative integer- or floating-valued scalar, got {beta!r}"
         )
-        return df
-    # format constants
-    fmt_main, fmt_prec = 10, 2
-    fmt_extra = max(0, len(f_beta_str) - fmt_main + 2)
-    # header
-    report = f"{'':>{fmt_main + 2}}{'precision':>{fmt_main + 1}}{'recall':>{fmt_main}}{f_beta_str:>{fmt_main + fmt_extra}}{'fpr':>{fmt_main}}{'support':>{fmt_main}}\n\n"
-    # metrics
-    for i, c in enumerate(classes):
-        report += f"{c:>{fmt_main + 2}}{precision[i]:>{fmt_main + 1}.{fmt_prec}f}{recall[i]:>{fmt_main}.{fmt_prec}f}{f_score[i]:>{fmt_main + fmt_extra}.{fmt_prec}f}{fpr[i]:>{fmt_main}.{fmt_prec}f}{support[i]:>{fmt_main}}\n"
-    report += "\n"
-    report += f"{'accuracy':>{fmt_main + 2}}{'':>{fmt_main + 1}}{'':>{fmt_main}}{'':>{fmt_main}}{acc:>{fmt_main + fmt_extra}.{fmt_prec}f}{support_all:>{fmt_main}}\n"
-    report += f"{'micro avg':>{fmt_main + 2}}{p_micro:>{fmt_main + 1}.{fmt_prec}f}{r_micro:>{fmt_main}.{fmt_prec}f}{f_micro:>{fmt_main + fmt_extra}.{fmt_prec}f}{fpr_micro:>{fmt_main}.{fmt_prec}f}{support_all:>{fmt_main}}\n"
-    report += f"{'macro avg':>{fmt_main + 2}}{p_macro:>{fmt_main + 1}.{fmt_prec}f}{r_macro:>{fmt_main}.{fmt_prec}f}{f_macro:>{fmt_main + fmt_extra}.{fmt_prec}f}{fpr_macro:>{fmt_main}.{fmt_prec}f}{support_all:>{fmt_main}}\n"
-    report += f"{'weighted avg':>{fmt_main + 2}}{p_weighted:>{fmt_main + 1}.{fmt_prec}f}{r_weighted:>{fmt_main}.{fmt_prec}f}{f_weighted:>{fmt_main + fmt_extra}.{fmt_prec}f}{fpr_weighted:>{fmt_main}.{fmt_prec}f}{support_all:>{fmt_main}}\n"
-    return report
+
+    y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
+
+    if labels is None:
+        labels_arr = np.unique(np.concatenate([y_true_arr, y_pred_arr]))
+    else:
+        labels_arr = _check_class_labels(labels)
+
+    if target_names is None:
+        target_names = [str(label) for label in labels_arr]
+    elif len(target_names) != len(labels_arr):
+        raise ValueError(
+            f"Expected same length for labels and target_names, got {len(labels_arr)} and {len(target_names)} respectively"
+        )
+
+    TP, FP, FN, TN, support = _classification_counts(
+        y_true_arr,
+        y_pred_arr,
+        sample_weight,
+        labels=labels_arr,
+        average=None,
+    )
+
+    beta2 = beta**2
+    f_num = (1.0 + beta2) * TP
+    f_den = f_num + beta2 * FN + FP
+
+    p_cls = _average_scores(TP, TP + FP, support, average=None)
+    r_cls = _average_scores(TP, TP + FN, support, average=None)
+    f_cls = _average_scores(f_num, f_den, support, average=None)
+    s_cls = _average_scores(TN, TN + FP, support, average=None)
+
+    support_total = support.sum()
+    accuracy_score = float(safe_divide(TP.sum(), support_total))
+
+    f_label = "f1-score" if beta == 1.0 else f"f{beta:g}-score"
+    headers = ["precision", "recall", f_label, "specificity", "support"]
+
+    name_width = max(len(name) for name in [*target_names, "weighted avg"])
+    col_width = max(max(len(h) for h in headers), digits + 2) + 2
+
+    def _fmt_support(val: float) -> str:
+        return (
+            f"{int(val):>{col_width}}"
+            if sample_weight is None
+            else f"{val:>{col_width}.{digits}f}"
+        )
+
+    def _fmt_row(name: str, p: float, r: float, f: float, s: float, sup: float) -> str:
+        return (
+            f"{name:>{name_width}}"
+            f"{p:>{col_width}.{digits}f}"
+            f"{r:>{col_width}.{digits}f}"
+            f"{f:>{col_width}.{digits}f}"
+            f"{s:>{col_width}.{digits}f}"
+            f"{_fmt_support(sup)}"
+        )
+
+    lines = [
+        f"{'':>{name_width}}" + "".join(f"{h:>{col_width}}" for h in headers),
+        "",
+        *[
+            _fmt_row(name, p_cls[i], r_cls[i], f_cls[i], s_cls[i], support[i])
+            for i, name in enumerate(target_names)
+        ],
+        "",
+        f"{'accuracy':>{name_width}}{'':>{col_width * 3}}{accuracy_score:>{col_width}.{digits}f}{_fmt_support(support_total)}",
+        *[
+            _fmt_row(
+                f"{avg} avg",
+                _average_scores(TP, TP + FP, support, average=avg),
+                _average_scores(TP, TP + FN, support, average=avg),
+                _average_scores(f_num, f_den, support, average=avg),
+                _average_scores(TN, TN + FP, support, average=avg),
+                support_total,
+            )
+            for avg in ("micro", "macro", "weighted")
+        ],
+    ]
+
+    return "\n".join(lines) + "\n"
