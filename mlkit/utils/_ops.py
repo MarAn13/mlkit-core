@@ -181,7 +181,7 @@ def encode_class_labels(
 
     Args:
         y: Class labels to encode of shape `(n_samples,)`.
-        expected_classes: Unique sorted class labels. If provided, `y` is validated and encoded against these labels.
+        expected_classes: Unique class labels. If provided, `y` is validated and encoded against these labels.
 
     Returns:
         Unique sorted class labels of shape `(n_classes)`.
@@ -195,7 +195,8 @@ def encode_class_labels(
                 f"Found unknown class labels {y[mask_unknown]!r}, expected {expected_classes!r}"
             )
 
-        y_enc = np.searchsorted(expected_classes, y)
+        sorter = np.argsort(expected_classes)
+        y_enc = sorter[np.searchsorted(expected_classes, y, sorter=sorter)]
         return expected_classes, len(expected_classes), y_enc
 
     classes, y_enc = np.unique(y, return_inverse=True)
