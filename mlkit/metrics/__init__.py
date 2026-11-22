@@ -3,7 +3,10 @@ from ._classification import (
     balanced_accuracy,
     classification_report,
     confusion_matrix,
+    fbeta_score,
+    precision,
     recall,
+    specificity,
 )
 from ._cluster import (
     adjusted_mutual_information,
@@ -60,4 +63,7 @@ __all__ = [
     "stress",
     "trustworthiness",
     "recall",
+    "precision",
+    "specificity",
+    "fbeta_score",
 ]

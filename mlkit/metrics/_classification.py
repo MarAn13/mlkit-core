@@ -2,17 +2,10 @@ import logging
 from typing import Literal
 
 import numpy as np
-import pandas as pd
 from numpy.typing import ArrayLike
 
 from mlkit.utils._ops import encode_class_labels, safe_divide
-from mlkit.utils._typing import (
-    ClassLabels1D,
-    ClassLabelsLike,
-    Float1D,
-    Float2D,
-    Int1D,
-)
+from mlkit.utils._typing import ClassLabels1D, ClassLabelsLike, Float1D, Float2D
 from mlkit.utils._validation import (
     _check_class_labels,
     _check_sample_weight,
