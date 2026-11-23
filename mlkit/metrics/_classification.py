@@ -6,6 +6,7 @@ from numpy.typing import ArrayLike
 from mlkit.utils._ops import encode_class_labels, safe_divide
 from mlkit.utils._typing import ClassLabels1D, ClassLabelsLike, Float1D, Float2D
 from mlkit.utils._validation import (
+    Interval,
     _check_class_labels,
     _check_sample_weight,
     validate_params,
@@ -373,7 +374,7 @@ def precision(
     {
         "pos_label": (int, bool, str),
         "average": ("binary", "micro", "macro", "weighted", None),
-        "beta": (int, float),
+        "beta": (Interval(int, 0, None, "left"), Interval(float, 0.0, None, "left")),
     }
 )
 def fbeta_score(
@@ -409,11 +410,6 @@ def fbeta_score(
     Returns:
         F-beta score in range `[0.0, 1.0]`, or a 1D array if `average=None`.
     """
-    if beta < 0:
-        raise ValueError(
-            f"Expected beta to be non-negative integer- or floating-valued scalar, got {beta!r}"
-        )
-
     TP, FP, FN, _, support = _classification_counts(
         y_true,
         y_pred,
@@ -480,7 +476,11 @@ def specificity(
 
 
 @validate_params(
-    {"target_names": (list[str], None), "beta": (int, float), "digits": (int,)}
+    {
+        "target_names": (list[str], None),
+        "beta": (Interval(int, 0, None, "left"), Interval(float, 0.0, None, "left")),
+        "digits": (Interval(int, 0, None, "left"),),
+    }
 )
 def classification_report(
     y_true: ClassLabelsLike,
