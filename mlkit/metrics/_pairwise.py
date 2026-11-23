@@ -1,39 +1,46 @@
-import logging
-
 import numpy as np
 from numba import njit, prange
+from numpy.typing import ArrayLike
 
-from mlkit.utils._typing import (
-    Float2D,
-    MetricType,
-)
-
-logger = logging.getLogger(__name__)
+from mlkit.utils._typing import Float1D, Float2D, MetricType
+from mlkit.utils._validation import _check_array, validate_params
 
 
+@validate_params({"metric": (MetricType,)})
 def pairwise_distances(
-    x: Float2D,
-    y: Float2D | None = None,
+    x: ArrayLike,
+    y: ArrayLike | None = None,
     metric: MetricType = "euclidean",
     **kwargs,
 ) -> Float2D:
-    """
-    Compute the distance matrix from a feature array x and optional y.
-    This function takes one or two feature arrays or a distance matrix, and returns a distance matrix.
-
-    For more info: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.pairwise_distances.html
+    """Compute the distance matrix from a feature array `x` and optional `y`.
 
     Args:
-        x: features; shape (n_samples_x, n_features)
-        y: features; shape (n_samples_y, n_features)
-        metric: distance metric
-        kwargs: other parameters (e.g. power parameter for Minkowski metric)
+        x: Feature matrix of shape `(n_samples_x, n_features)`, or a precomputed pairwise distance matrix of shape `(n_samples_x, n_samples_x)` when `metric="precomputed"`.
+        y: Feature matrix of shape `(n_samples_y, n_features)`. Ignored when `metric="precomputed"`.
+        metric: Distance metric to use.
+        **kwargs: Additional metric parameters (e.g. `p` for `"minkowski"`).
 
     Returns:
-        Distance matrix; shape (n_samples_x, n_samples_x) or (n_samples_x, n_samples_y)
+        Distance matrix of shape `(n_samples_x, n_samples_x)` if `y is None` or `(n_samples_x, n_samples_y)` otherwise.
     """
+    x_arr = _check_array(x, ensure_2d=True)
+    y_arr = _check_array(y, ensure_2d=True) if y is not None else None
+
+    if metric == "precomputed":
+        if x_arr.shape[0] != x_arr.shape[1]:
+            raise ValueError(
+                f"Expected square distance matrix for metric='precomputed', got {x_arr.shape} shape"
+            )
+        return np.array(x_arr, dtype=np.float64, copy=True)
+
+    if y_arr is not None and x_arr.shape[1] != y_arr.shape[1]:
+        raise ValueError(
+            f"Expected x and y to have the same number of features, got {x_arr.shape[1]} and {y_arr.shape[1]} respectively"
+        )
+
     if callable(metric):
-        return metric(x, x if y is None else y)
+        return metric(x_arr, x_arr if y_arr is None else y_arr)
 
     match metric:
         case "manhattan":
@@ -41,47 +48,45 @@ def pairwise_distances(
         case "euclidean":
             _p = 2.0
         case "minkowski":
-            p = kwargs.get("p", 2.0)
-            _p = float(p)
-        case "precomputed":
-            return x.copy()
+            _p = float(kwargs.get("p", 2.0))
+            if _p <= 0:
+                raise ValueError(f"Expected p > 0 for Minkowski metric, got {_p}")
 
-    if y is None:
-        return _pairwise_distances_symmetric(x, _p)
+    if y_arr is None:
+        return _pairwise_distances_symmetric(x_arr, _p)
     else:
-        return _pairwise_distances_general(x, y, _p)
+        return _pairwise_distances_general(x_arr, y_arr, _p)
 
 
 @njit(parallel=True, fastmath=True)
-def _pairwise_distances_symmetric(x, p):
+def _pairwise_distances_symmetric(x: Float2D, p: float) -> Float2D:
     n_samples = len(x)
-    distance = np.zeros((n_samples, n_samples))
+    distance = np.zeros((n_samples, n_samples), dtype=np.float64)
 
     for i in prange(n_samples):
         for j in range(i + 1, n_samples):
             dist = _minkowski_dist(x[i], x[j], p)
-            distance[i][j] = dist
+            distance[i, j] = dist
             # symmetric matrix
-            distance[j][i] = dist
+            distance[j, i] = dist
 
     return distance
 
 
 @njit(parallel=True, fastmath=True)
-def _pairwise_distances_general(x, y, p):
+def _pairwise_distances_general(x: Float2D, y: Float2D, p: float) -> Float2D:
     n_samples_x, n_samples_y = len(x), len(y)
-    distance = np.zeros((n_samples_x, n_samples_y))
+    distance = np.zeros((n_samples_x, n_samples_y), dtype=np.float64)
 
     for i in prange(n_samples_x):
         for j in range(n_samples_y):
-            dist = _minkowski_dist(x[i], y[j], p)
-            distance[i][j] = dist
+            distance[i, j] = _minkowski_dist(x[i], y[j], p)
 
     return distance
 
 
 @njit(fastmath=True)
-def _minkowski_dist(v1, v2, p):
+def _minkowski_dist(v1: Float1D, v2: Float1D, p: float) -> float:
     n_features = len(v1)
     dist = 0.0
     for k in range(n_features):
