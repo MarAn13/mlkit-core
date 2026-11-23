@@ -1,15 +1,12 @@
 import math
 
 import numpy as np
-import pandas as pd
 from numpy.typing import ArrayLike
 
 from mlkit.utils._ops import dijkstra, safe_divide
 from mlkit.utils._typing import (
     ClusterLabels1D,
     ClusterLabelsLike,
-    Float2D,
-    Int1D,
     Int2D,
     MetricType,
 )
