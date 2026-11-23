@@ -1,4 +1,3 @@
-import logging
 import math
 
 import numpy as np
@@ -6,94 +5,129 @@ import pandas as pd
 
 from mlkit.utils._ops import dijkstra, safe_divide
 from mlkit.utils._typing import (
+    ClusterLabels1D,
+    ClusterLabelsLike,
     Float2D,
     Int1D,
     Int2D,
     MetricType,
 )
+from mlkit.utils._validation import _check_cluster_labels
 
 from ._pairwise import pairwise_distances
 
-logger = logging.getLogger(__name__)
+
+def _check_cluster_targets(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+) -> tuple[ClusterLabels1D, ClusterLabels1D]:
+    """Validates and aligns ground-truth and predicted classification targets."""
+    labels_true_arr = _check_cluster_labels(labels_true)
+    labels_pred_arr = _check_cluster_labels(labels_pred)
+
+    if len(labels_true_arr) != len(labels_pred_arr):
+        raise ValueError(
+            f"Expected same length for labels_true and labels_pred, got {len(labels_true_arr)} and {len(labels_pred_arr)} respectively"
+        )
+
+    return labels_true_arr, labels_pred_arr
 
 
-def contingency(labels_true: Int1D, labels_pred: Int1D) -> Int2D:
+def contingency(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+) -> Int2D:
+    """Build a contingency matrix describing the relationship between two clusterings.
+
+    Args:
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
+
+    Returns:
+        Contingency table of shape `(n_clusters_true, n_clusters_pred)` where `table[i, j]` is the number of samples belonging to both the `i`-th encoded label in `labels_true` and the `j`-th encoded label in `labels_pred`.
     """
-    Make the contingency table.
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
+    clusters_true, labels_true_enc = np.unique(labels_true_arr, return_inverse=True)
+    clusters_pred, labels_pred_enc = np.unique(labels_pred_arr, return_inverse=True)
+
+    table = np.zeros((len(clusters_true), len(clusters_pred)), dtype=np.int64)
+    np.add.at(table, (labels_true_enc, labels_pred_enc), 1)
+
+    return table
+
+
+def rand_index(labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike) -> float:
+    """Compute the Rand Index (RI) between two clusterings.
+
+    Args:
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
+
+    Returns:
+        Rand Index score in range `[0.0, 1.0]`, where `1.0` indicates perfect agreement between the two clusterings.
+
+    References:
+        Rand Index. (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Rand_index&oldid=1378385540#Definition
     """
-    clusters_true, cluster_idx_true = np.unique(labels_true, return_inverse=True)
-    clusters_pred, cluster_idx_pred = np.unique(labels_pred, return_inverse=True)
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
 
-    contingency = np.zeros((len(clusters_true), len(clusters_pred)), dtype=np.int64)
-    for t_idx, p_idx in zip(cluster_idx_true, cluster_idx_pred):
-        contingency[t_idx, p_idx] += 1
-
-    return contingency
-
-
-def rand_index(labels_true: Int1D, labels_pred: Int1D) -> float:
-    """
-    Computes Rand Index (RI) with value range [0.0, 1.0].
-    RI = agreeing_pairs / total_pairs
-    """
-    n = len(labels_true)
-    if n <= 1:
+    n_samples = len(labels_true_arr)
+    if n_samples <= 1:
         return 1.0
 
-    comb2 = lambda x: x * (x - 1) // 2
-
-    cm = contingency(labels_true, labels_pred)
-    sums_true, sums_pred = cm.sum(axis=1), cm.sum(axis=0)
-    comb_true = comb2(sums_true).sum()
-    comb_pred = comb2(sums_pred).sum()
-    total_pairs = comb2(n)
-
-    # number of pairs in the same cluster in both clusterings
-    a = comb2(cm).sum()
-    # number of pairs in different clusters in both clusterings
-    b = total_pairs - (comb_true + comb_pred - a)
-    ri = float((a + b) / total_pairs)
-    return ri
-
-
-def adjusted_rand_index(labels_true: Int1D, labels_pred: Int1D) -> float:
-    """
-    Computes Adjusted Rand Index (ARI) using the Hubert and Arabie formula.
-    Using the https://en.wikipedia.org/wiki/Rand_index#Definition_2
-
-    Value range is [-0.5, 1.0]:
-        0.0: random labeling
-        1.0: clusterings are identical
-        -0.5: especially discordant clusterings
-    """
-    n = len(labels_true)
-    if n <= 1:
-        return 0.0
-
-    comb2 = lambda x: x * (x - 1) // 2
-
-    ri = rand_index(labels_true, labels_pred)
-
-    cm = contingency(labels_true, labels_pred)
+    cm = contingency(labels_true_arr, labels_pred_arr)
     sums_true = cm.sum(axis=1)
     sums_pred = cm.sum(axis=0)
 
-    comb_true = comb2(sums_true).sum()
-    comb_pred = comb2(sums_pred).sum()
-    total_pairs = comb2(n)
+    _comb2 = lambda x: x * (x - 1) // 2
 
-    props_true = comb_true / total_pairs
-    props_pred = comb_pred / total_pairs
+    comb_true = _comb2(sums_true).sum()
+    comb_pred = _comb2(sums_pred).sum()
+    total_pairs = _comb2(n_samples)
 
-    expected_ri = 1.0 + 2.0 * props_true * props_pred - (props_true + props_pred)
-    max_ri = 1.0
+    # number of pairs in the same cluster in both clusterings
+    a = _comb2(cm).sum()
+    # number of pairs in different clusters in both clusterings
+    b = total_pairs - (comb_true + comb_pred - a)
 
-    # all points inside one giant cluster
-    if abs(max_ri - expected_ri) < 1e-12:
-        return 0.0
+    return float((a + b) / total_pairs)
 
-    ari = (ri - expected_ri) / (max_ri - expected_ri)
-    return float(ari)
+
+def adjusted_rand_index(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+) -> float:
+    """Compute the Adjusted Rand Index (ARI) between two clusterings.
+
+    Args:
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
+
+    Returns:
+        Adjusted Rand Index score in range `[-0.5, 1.0]`, where `1.0` indicates identical clusterings, `0.0` indicates random labeling, and negative values indicate especially discordant clusterings.
+
+    References:
+        Adjusted Rand Index using the Hubert and Arabie permutation model formula. (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Rand_index&oldid=1378385540#Definition_2
+    """
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
+
+    n_samples = len(labels_true_arr)
+    if n_samples <= 1:
+        return 1.0
+
+    cm = contingency(labels_true_arr, labels_pred_arr)
+    a = cm.sum(axis=1)
+    b = cm.sum(axis=0)
+
+    _comb2 = lambda x: x * (x - 1) // 2
+
+    sum_comb_n = _comb2(cm).sum()
+    sum_comb_a = _comb2(a).sum()
+    sum_comb_b = _comb2(b).sum()
+    total_pairs = _comb2(n_samples)
+
+    expected = sum_comb_a * sum_comb_b / total_pairs
+    numerator = sum_comb_n - expected
+    denominator = 0.5 * (sum_comb_a + sum_comb_b) - expected
+
+    return float(safe_divide(numerator, denominator, fill_val=1.0, atol=1e-12))
 
 
 def mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float:
