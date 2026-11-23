@@ -2,6 +2,7 @@ import math
 
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 
 from mlkit.utils._ops import dijkstra, safe_divide
 from mlkit.utils._typing import (
@@ -12,7 +13,12 @@ from mlkit.utils._typing import (
     Int2D,
     MetricType,
 )
-from mlkit.utils._validation import _check_cluster_labels
+from mlkit.utils._validation import (
+    Interval,
+    _check_array,
+    _check_cluster_labels,
+    validate_params,
+)
 
 from ._pairwise import pairwise_distances
 
@@ -204,7 +210,6 @@ def adjusted_mutual_information(
     # fast log-factorial computation
     # ln(n!) = math.lgamma(n+1)
     ln_fact = lambda x: math.lgamma(x + 1)
-    ln_n = math.log(n_samples)
 
     emi = 0.0
     for i in range(R):
@@ -248,48 +253,54 @@ def adjusted_mutual_information(
     return float(ami)
 
 
+@validate_params({"metric": (MetricType,)})
 def silhouette_score(
-    x: Float2D,
-    labels: Int1D,
+    x: ArrayLike,
+    labels: ClusterLabelsLike,
     metric: MetricType = "euclidean",
 ) -> float:
-    """
-    Compute the silhouette score over all points (mean).
-    Using the https://en.wikipedia.org/wiki/Silhouette_(clustering)#Definition
-
-    Value range is [-1.0, 1.0]:
-        >>0: clusters are logically separated (the closer to 1.0, the better)
-         ~0: data is a continuous cloud; no clear underlying cluster structure
-        <<0: the algorithm is confused (points are assigned to the wrong clusters)
+    """Compute the Silhouette score (mean Silhouette coefficient).
 
     Args:
-        x: features or distance matrix (when metric="precomputed")
-        labels: predicted clusters (hard labels)
-        metric: the distance metric to use for computation
+        x: Feature matrix of shape `(n_samples, n_features)` or precomputed pairwise distance matrix of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        labels: Estimated cluster labels of shape `(n_samples,)`.
+        metric: Distance metric used to compute pairwise distances.
 
     Returns:
-        The mean silhouette coefficient of all samples
+        Silhouette score in range `[-1.0, 1.0]`, where `1.0` indicates well-separated clusters, `0.0` indicates overlapping clusters, and negative values indicate potential misassignments.
+
+    References:
+        Silhouette (clustering). (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Silhouette_%28clustering%29&oldid=1335669403#Definition
     """
-    n_samples = len(labels)
+    x_arr = _check_array(x, ensure_2d=True)
+    labels_arr = _check_cluster_labels(labels)
+
+    n_samples = len(labels_arr)
+
+    if len(x_arr) != n_samples:
+        raise ValueError(
+            f"Expected x and labels to have the same number of samples, got {len(x_arr)} and {n_samples} respectively"
+        )
+
     if n_samples <= 1:
         return 0.0
 
-    distance = pairwise_distances(x, metric=metric)
-
-    clusters, cluster_idx = np.unique(labels, return_inverse=True)
+    clusters, labels_enc = np.unique(labels_arr, return_inverse=True)
     n_clusters = len(clusters)
 
-    # all points in one cluster
-    if n_clusters <= 1:
+    # all points in one cluster or each point in a different cluster
+    if n_clusters <= 1 or n_clusters == n_samples:
         return 0.0
 
+    distance = pairwise_distances(x_arr, metric=metric)
+
     indices = np.arange(n_samples)
-    clusters_indices = [indices[cluster_idx == i] for i in range(n_clusters)]
+    clusters_indices = [indices[labels_enc == i] for i in range(n_clusters)]
     cluster_sizes = np.array([len(c_idx) for c_idx in clusters_indices])
     s = np.zeros(n_samples, dtype=np.float64)
 
     for i in range(n_samples):
-        curr_cluster = cluster_idx[i]
+        curr_cluster = labels_enc[i]
         curr_cluster_size = cluster_sizes[curr_cluster]
 
         # single point inside cluster
@@ -310,36 +321,51 @@ def silhouette_score(
             mean_dist_to_c = np.sum(distance_i[clusters_indices[c]]) / cluster_sizes[c]
             b_i = min(b_i, mean_dist_to_c)
 
-        s[i] = (b_i - a_i) / max(a_i, b_i)
+        # safely process nan when both are zero
+        s[i] = safe_divide(b_i - a_i, max(a_i, b_i), fill_val=0.0)
 
     return float(np.mean(s))
 
 
-def geodesic_silhouette_score(x: Float2D, labels: Int1D) -> float:
-    """
-    Compute the non-linear geodesic silhouette score over all points (mean).
-
-    Value range is [-1.0, 1.0]:
-        >>0: non-linear clusters are logically separated along the manifold structure
-         ~0: data forms a continuous manifold cloud with no clear cluster boundaries
-        <<0: points are assigned to the wrong non-linear manifold structures
+@validate_params(
+    {"metric": (MetricType,), "n_neighbors": (Interval(int, 1, None, "left"),)}
+)
+def geodesic_silhouette_score(
+    x: ArrayLike,
+    labels: ClusterLabelsLike,
+    metric: MetricType = "euclidean",
+    n_neighbors: int = 10,
+) -> float:
+    """Compute the non-linear geodesic Silhouette score (mean Silhouette coefficient).
 
     Args:
-        x: features
-        labels: predicted clusters (hard labels)
+        x: Feature matrix of shape `(n_samples, n_features)` or precomputed pairwise distance matrix of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        labels: Estimated cluster labels of shape `(n_samples,)`.
+        metric: Distance metric used to compute local neighbor distances.
+        n_neighbors: Number of nearest neighbors used to build the manifold graph.
 
     Returns:
-        The mean non-linear silhouette coefficient of all samples
+        Geodesic Silhouette score in range `[-1.0, 1.0]`, where `>>0` indicates well-separated non-linear clusters along the manifold, `~0` indicates a continuous manifold cloud, and `<<0` indicates potential misassignments.
     """
-    n_samples = x.shape[0]
-    n_neighbors = 10
+    x_arr = _check_array(x, ensure_2d=True)
+    labels_arr = _check_cluster_labels(labels)
+
+    n_samples = len(labels_arr)
+
+    if len(x_arr) != n_samples:
+        raise ValueError(
+            f"Expected x and labels to have the same number of samples, got {len(x_arr)} and {n_samples} respectively"
+        )
+
+    if n_samples <= 1:
+        return 0.0
+
+    distances = pairwise_distances(x_arr, metric=metric)
 
     graph = np.full((n_samples, n_samples), fill_value=np.inf)
-    adj_list = {i: [] for i in range(n_samples)}
     for i in range(n_samples):
-        distance = np.linalg.norm(x[i][np.newaxis, :] - x, axis=1)
-        nearest_indices = np.argsort(distance)[: n_neighbors + 1]
-        graph[i, nearest_indices] = distance[nearest_indices]
+        nearest_indices = np.argsort(distances[i])[: n_neighbors + 1]
+        graph[i, nearest_indices] = distances[i, nearest_indices]
 
     # make the graph undirected
     graph = np.minimum(graph, graph.T)
@@ -360,14 +386,16 @@ def geodesic_silhouette_score(x: Float2D, labels: Int1D) -> float:
 
     # handle graph disconnection (disconnected components)
     # replace inf distances with a penalty value to formally separate isolated clusters
-    finite_distances = geodesic_distance[np.isfinite(geodesic_distance)]
+    finite_distances = geodesic_distance[
+        np.isfinite(geodesic_distance) & (geodesic_distance > 0)
+    ]
     if finite_distances.size > 0:
         max_finite_dist = np.max(finite_distances)
         geodesic_distance[np.isinf(geodesic_distance)] = max_finite_dist * 2.0
     else:
-        return 0.0
+        geodesic_distance[np.isinf(geodesic_distance)] = 1.0
 
-    return silhouette_score(geodesic_distance, labels, metric="precomputed")
+    return silhouette_score(geodesic_distance, labels_arr, metric="precomputed")
 
 
 def _get_clustering_metrics(
