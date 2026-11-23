@@ -398,55 +398,114 @@ def geodesic_silhouette_score(
     return silhouette_score(geodesic_distance, labels_arr, metric="precomputed")
 
 
-def _get_clustering_metrics(
-    labels_pred: Int1D,
-    labels_true: Int1D | None = None,
-    x: Float2D | None = None,
-) -> tuple[float, float, float, float, float, float]:
-    ri = ari = mi = ami = np.nan
-    if labels_true is not None:
-        ri = rand_index(labels_true, labels_pred)
-        ari = adjusted_rand_index(labels_true, labels_pred)
-        mi = mutual_information(labels_true, labels_pred)
-        ami = adjusted_mutual_information(labels_true, labels_pred)
-
-    # filter noise points (without a cluster)
-    valid_mask = labels_pred != -1
-    if x is not None and len(np.unique(labels_pred[valid_mask])) > 1:
-        x_valid = x[valid_mask]
-        labels_pred_valid = labels_pred[valid_mask]
-        s_score = silhouette_score(x_valid, labels_pred_valid)
-        geodesic_score = geodesic_silhouette_score(x_valid, labels_pred_valid)
-    else:
-        s_score = 0.0
-        geodesic_score = 0.0
-    return ri, ari, mi, ami, s_score, geodesic_score
-
-
-def clustering_report(
-    labels_pred: Int1D,
-    labels_true: Int1D | None = None,
-    x: Float2D | None = None,
-    return_dataframe: bool = False,
-) -> pd.DataFrame | str:
-    ri, ari, mi, ami, s_score, geodesic_score = _get_clustering_metrics(
-        labels_pred, labels_true, x
-    )
-
-    metrics = {
-        "Rand Index": ri,
-        "Adjusted Rand Index": ari,
-        "Mutual Information": mi,
-        "Adjusted Mutual Information": ami,
-        "Silhouette Score": s_score,
-        "Geodesic Silhouette Score": geodesic_score,
+@validate_params(
+    {
+        "metric": (MetricType,),
+        "n_neighbors": (Interval(int, 1, None, "left"),),
+        "digits": (Interval(int, 0, None, "left"),),
     }
-    if return_dataframe:
-        return pd.DataFrame.from_dict(metrics, orient="index", columns=["Value"])
+)
+def clustering_report(
+    x: ArrayLike,
+    labels_pred: ClusterLabelsLike,
+    labels_true: ClusterLabelsLike | None = None,
+    *,
+    metric: MetricType = "euclidean",
+    n_neighbors: int = 10,
+    digits: int = 2,
+) -> str:
+    """Build a text report showing the main clustering metrics.
 
-    fmt_name = max([len(m_name) for m_name in metrics.keys()])
-    fmt_val, fmt_prec = 8, 4
-    report = ""
-    for metric_name, metric_val in metrics.items():
-        report += f"{metric_name:>{fmt_name}}:{metric_val:>{fmt_val}.{fmt_prec}f}\n"
-    return report
+    Args:
+        x: Feature matrix of shape `(n_samples, n_features)` or precomputed pairwise distance matrix of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`. If provided, supervised clustering metrics are included in the report.
+        metric: Distance metric used to compute pairwise distances for internal metrics.
+        n_neighbors: Number of nearest neighbors used for the geodesic Silhouette score.
+        digits: Number of digits for formatting output floating point values.
+
+    Returns:
+        Text summary of cluster proportions and support for each predicted cluster, internal cohesion/separation metrics.
+    """
+    x_arr = _check_array(x, ensure_2d=True)
+    labels_pred_arr = _check_cluster_labels(labels_pred)
+
+    n_samples = len(labels_pred_arr)
+    if len(x_arr) != n_samples:
+        raise ValueError(
+            f"Expected x and labels_pred to have the same number of samples, got {len(x_arr)} and {n_samples} respectively"
+        )
+
+    if labels_true is not None:
+        labels_true_arr, labels_pred_arr = _check_cluster_targets(
+            labels_true, labels_pred_arr
+        )
+    else:
+        labels_true_arr = None
+
+    clusters, counts = np.unique(labels_pred_arr, return_counts=True)
+    proportions = counts / n_samples
+    cluster_names = [str(label) for label in clusters]
+
+    summary_metrics = [
+        ("silhouette", silhouette_score(x_arr, labels_pred_arr, metric=metric)),
+        (
+            "geodesic silhouette",
+            geodesic_silhouette_score(
+                x_arr,
+                labels_pred_arr,
+                metric=metric,
+                n_neighbors=n_neighbors,
+            ),
+        ),
+    ]
+
+    if labels_true_arr is not None:
+        summary_metrics.extend(
+            [
+                ("rand index", rand_index(labels_true_arr, labels_pred_arr)),
+                (
+                    "adjusted rand index",
+                    adjusted_rand_index(labels_true_arr, labels_pred_arr),
+                ),
+                (
+                    "mutual info",
+                    mutual_information(labels_true_arr, labels_pred_arr),
+                ),
+                (
+                    "adjusted mutual info",
+                    adjusted_mutual_information(labels_true_arr, labels_pred_arr),
+                ),
+            ]
+        )
+
+    headers = ["proportion", "support"]
+    row_labels = [*cluster_names, "total", *(name for name, _ in summary_metrics)]
+
+    name_width = max(len(label) for label in row_labels)
+    col_width = max(max(len(h) for h in headers), digits + 2, len(str(n_samples))) + 2
+
+    def _fmt_cluster_row(name: str, prop: float, sup: int) -> str:
+        return f"{name:>{name_width}}{prop:>{col_width}.{digits}f}{sup:>{col_width}}"
+
+    def _fmt_metric_row(name: str, score: float) -> str:
+        return (
+            f"{name:>{name_width}}"
+            f"{score:>{col_width}.{digits}f}"
+            f"{n_samples:>{col_width}}"
+        )
+
+    lines = [
+        f"{'':>{name_width}}" + "".join(f"{h:>{col_width}}" for h in headers),
+        "",
+        *[
+            _fmt_cluster_row(name, float(proportions[i]), int(counts[i]))
+            for i, name in enumerate(cluster_names)
+        ],
+        "",
+        _fmt_cluster_row("total", 1.0, n_samples),
+        "",
+        *[_fmt_metric_row(name, score) for name, score in summary_metrics],
+    ]
+
+    return "\n".join(lines) + "\n"
