@@ -28,6 +28,9 @@ type ClassLabelsLike = (
     | tuple[str, ...]
 )
 
+type ClusterLabels1D = Int1D
+type ClusterLabelsLike = ClusterLabels1D | list[int] | tuple[int, ...]
+
 
 class VerboseLevel(IntEnum):
     SILENT = 0
