@@ -130,27 +130,8 @@ def adjusted_rand_index(
     return float(safe_divide(numerator, denominator, fill_val=1.0, atol=1e-12))
 
 
-def mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float:
-    """
-    Mutual Information (MI).
-    Using the https://en.wikipedia.org/wiki/Adjusted_mutual_information#Mutual_information_of_two_partitions
-
-    Value range is [0.0, min(H(U), H(V))]:
-         ~0.0: the two partitionings are completely independent
-        >>0.0: the clusterings share information (higher values indicate greater similarity)
-
-    Args:
-        labels_true: ground truth class labels (hard labels)
-        labels_pred: clusters predicted by a clustering algorithm (hard labels)
-
-    Returns:
-        The mutual information score
-    """
-    n = len(labels_true)
-    if n == 0:
-        return 0.0
-
-    ct = contingency_table(labels_true, labels_pred)
+def _mi_from_contingency(ct: Int2D, n_samples: int) -> float:
+    """Helper function to compute MI from contingency table."""
     a, b = ct.sum(axis=1), ct.sum(axis=0)
     R, C = ct.shape
 
@@ -162,77 +143,108 @@ def mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float:
             if n_ij == 0:
                 continue
 
-            p_tp = n_ij / n
-            p_t = a[i] / n
-            p_p = b[j] / n
+            p_tp = n_ij / n_samples
+            p_t = a[i] / n_samples
+            p_p = b[j] / n_samples
             mi += p_tp * np.log(p_tp / (p_t * p_p))
+
     return mi
 
 
-def adjusted_mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float:
-    """
-    Adjusted Mutual Information (AMI).
-    Using the https://en.wikipedia.org/wiki/Adjusted_mutual_information#Adjustment_for_chance
-
-    Value range is [-1.0, 1.0]:
-        1.0: the two partitionings are identical (perfect match)
-        0.0: the similarity is exactly what is expected by pure chance
-       <0.0: the clusterings agree even less than expected by chance
+def mutual_information(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+) -> float:
+    """Compute the Mutual Information (MI) between two clusterings.
 
     Args:
-        labels_true: ground truth class labels (hard labels)
-        labels_pred: clusters predicted by a clustering algorithm (hard labels)
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
 
     Returns:
-        The adjusted mutual information (AMI) score
+        Mutual Information score in nats in range `[0.0, min(H(U), H(V))]`, where `~0.0` indicates independent partitionings and higher values indicate greater shared information.
+
+    References:
+        Mutual information. (2024). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Adjusted_mutual_information&oldid=1211840087#Mutual_information_of_two_partitions
     """
-    n = len(labels_true)
-    if n == 0:
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
+
+    n_samples = len(labels_true_arr)
+    if n_samples <= 1:
         return 0.0
 
-    ct = contingency_table(labels_true, labels_pred)
+    ct = contingency_table(labels_true_arr, labels_pred_arr)
+    return _mi_from_contingency(ct, n_samples)
+
+
+def adjusted_mutual_information(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+) -> float:
+    """Compute Adjusted Mutual Information (AMI) between two clusterings.
+
+    Args:
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
+
+    Returns:
+        Adjusted Mutual Information score in range `[-1.0, 1.0]`, where `1.0` indicates identical clusterings, `0.0` indicates agreement expected by chance, and negative values indicate discordant clusterings.
+
+    References:
+        Mutual information. (2024). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Adjusted_mutual_information&oldid=1211840087#Adjustment_for_chance
+    """
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
+
+    n_samples = len(labels_true_arr)
+    if n_samples <= 1:
+        return 1.0
+
+    ct = contingency_table(labels_true_arr, labels_pred_arr)
     a, b = ct.sum(axis=1), ct.sum(axis=0)
     R, C = ct.shape
 
-    # fast factorial computation
+    # fast log-factorial computation
     # ln(n!) = math.lgamma(n+1)
     ln_fact = lambda x: math.lgamma(x + 1)
+    ln_n = math.log(n_samples)
+
     emi = 0.0
     for i in range(R):
+        a_i = int(a[i])
+
         for j in range(C):
-            start = max(0, a[i] + b[j] - n)
-            end = min(a[i], b[j])
+            b_j = int(b[j])
+
+            start = max(1, a_i + b_j - n_samples)
+            end = min(a_i, b_j)
 
             for n_ij in range(start, end + 1):
-                # zero influence on emi
-                if n_ij == 0:
-                    continue
-
                 fact_part = (
                     ln_fact(a[i])
                     + ln_fact(b[j])
-                    + ln_fact(n - a[i])
-                    + ln_fact(n - b[j])
+                    + ln_fact(n_samples - a[i])
+                    + ln_fact(n_samples - b[j])
                     - (
-                        ln_fact(n)
+                        ln_fact(n_samples)
                         + ln_fact(n_ij)
                         + ln_fact(a[i] - n_ij)
                         + ln_fact(b[j] - n_ij)
-                        + ln_fact(n - a[i] - b[j] + n_ij)
+                        + ln_fact(n_samples - a[i] - b[j] + n_ij)
                     )
                 )
 
-                non_fact_part = (n_ij / n) * np.log((n * n_ij) / (a[i] * b[j]))
-                emi += np.exp(fact_part) * non_fact_part
+                non_fact_part = (n_ij / n_samples) * math.log(
+                    (n_samples * n_ij) / (a_i * b_j)
+                )
+                emi += math.exp(fact_part) * non_fact_part
 
-    p_a = a[a > 0] / n
+    mi = _mi_from_contingency(ct, n_samples)
+
+    p_a = a[a > 0] / n_samples
     h_t = -(p_a * np.log(p_a)).sum()
-    p_b = b[b > 0] / n
+    p_b = b[b > 0] / n_samples
     h_p = -(p_b * np.log(p_b)).sum()
     max_h = max(h_t, h_p)
 
-    mi = mutual_information(labels_true, labels_pred)
-    ami = safe_divide(mi - emi, max_h - emi, fill_val=1e-15)
+    ami = safe_divide(mi - emi, max_h - emi, fill_val=1.0, atol=1e-12)
     return float(ami)
 
 
