@@ -32,10 +32,10 @@ def _check_cluster_targets(
     return labels_true_arr, labels_pred_arr
 
 
-def contingency(
+def contingency_table(
     labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
 ) -> Int2D:
-    """Build a contingency matrix describing the relationship between two clusterings.
+    """Build a contingency table describing the relationship between two clusterings.
 
     Args:
         labels_true: Ground truth cluster labels of shape `(n_samples,)`.
@@ -48,10 +48,10 @@ def contingency(
     clusters_true, labels_true_enc = np.unique(labels_true_arr, return_inverse=True)
     clusters_pred, labels_pred_enc = np.unique(labels_pred_arr, return_inverse=True)
 
-    table = np.zeros((len(clusters_true), len(clusters_pred)), dtype=np.int64)
-    np.add.at(table, (labels_true_enc, labels_pred_enc), 1)
+    ct = np.zeros((len(clusters_true), len(clusters_pred)), dtype=np.int64)
+    np.add.at(ct, (labels_true_enc, labels_pred_enc), 1)
 
-    return table
+    return ct
 
 
 def rand_index(labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike) -> float:
@@ -73,9 +73,9 @@ def rand_index(labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike) -
     if n_samples <= 1:
         return 1.0
 
-    cm = contingency(labels_true_arr, labels_pred_arr)
-    sums_true = cm.sum(axis=1)
-    sums_pred = cm.sum(axis=0)
+    ct = contingency_table(labels_true_arr, labels_pred_arr)
+    sums_true = ct.sum(axis=1)
+    sums_pred = ct.sum(axis=0)
 
     _comb2 = lambda x: x * (x - 1) // 2
 
@@ -84,7 +84,7 @@ def rand_index(labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike) -
     total_pairs = _comb2(n_samples)
 
     # number of pairs in the same cluster in both clusterings
-    a = _comb2(cm).sum()
+    a = _comb2(ct).sum()
     # number of pairs in different clusters in both clusterings
     b = total_pairs - (comb_true + comb_pred - a)
 
@@ -112,13 +112,13 @@ def adjusted_rand_index(
     if n_samples <= 1:
         return 1.0
 
-    cm = contingency(labels_true_arr, labels_pred_arr)
-    a = cm.sum(axis=1)
-    b = cm.sum(axis=0)
+    ct = contingency_table(labels_true_arr, labels_pred_arr)
+    a = ct.sum(axis=1)
+    b = ct.sum(axis=0)
 
     _comb2 = lambda x: x * (x - 1) // 2
 
-    sum_comb_n = _comb2(cm).sum()
+    sum_comb_n = _comb2(ct).sum()
     sum_comb_a = _comb2(a).sum()
     sum_comb_b = _comb2(b).sum()
     total_pairs = _comb2(n_samples)
@@ -150,14 +150,14 @@ def mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float:
     if n == 0:
         return 0.0
 
-    cm = contingency(labels_true, labels_pred)
-    a, b = cm.sum(axis=1), cm.sum(axis=0)
-    R, C = cm.shape
+    ct = contingency_table(labels_true, labels_pred)
+    a, b = ct.sum(axis=1), ct.sum(axis=0)
+    R, C = ct.shape
 
     mi = 0.0
     for i in range(R):
         for j in range(C):
-            n_ij = cm[i, j]
+            n_ij = ct[i, j]
             # zero influence on mi
             if n_ij == 0:
                 continue
@@ -190,9 +190,9 @@ def adjusted_mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float
     if n == 0:
         return 0.0
 
-    cm = contingency(labels_true, labels_pred)
-    a, b = cm.sum(axis=1), cm.sum(axis=0)
-    R, C = cm.shape
+    ct = contingency_table(labels_true, labels_pred)
+    a, b = ct.sum(axis=1), ct.sum(axis=0)
+    R, C = ct.shape
 
     # fast factorial computation
     # ln(n!) = math.lgamma(n+1)
