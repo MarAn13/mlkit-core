@@ -1,4 +1,3 @@
-import logging
 from typing import Literal
 
 import numpy as np
@@ -11,8 +10,6 @@ from mlkit.utils._validation import (
     _check_sample_weight,
     validate_params,
 )
-
-logger = logging.getLogger(__name__)
 
 
 def _check_targets(
