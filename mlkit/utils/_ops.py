@@ -126,19 +126,28 @@ def weighted_median(x: Float1D, sample_weight: Float1D) -> float:
     return float(x_sorted[median_idx])
 
 
-def safe_divide(numer: ArrayLike, denom: ArrayLike, fill_val: float = 0.0) -> FloatND:
-    """
-    Safely process zero division case (if any).
+def safe_divide(
+    numer: ArrayLike, denom: ArrayLike, fill_val: float = 0.0, atol: float = 0.0
+) -> FloatND:
+    """Safely divide arrays or scalars, replacing near-zero denominators.
+
+    Args:
+        numer: Numerator array or scalar.
+        denom: Denominator array or scalar, broadcast-compatible with `numer`.
+        fill_val: Value used where `denom` is zero (or within `atol` of zero).
+        atol: Absolute tolerance for treating `denom` elements as zero.
+
+    Returns:
+        Divided array of shape `np.broadcast_shapes(numer.shape, denom.shape)`.
     """
     numer_ = np.asarray(numer, dtype=np.float64)
     denom_ = np.asarray(denom, dtype=np.float64)
     shape_ = np.broadcast_shapes(numer_.shape, denom_.shape)
 
+    is_zero = np.isclose(denom_, 0.0, rtol=0.0, atol=atol)
+
     return np.divide(
-        numer_,
-        denom_,
-        out=np.full(shape_, fill_val, dtype=np.float64),
-        where=denom_ != 0,
+        numer_, denom_, out=np.full(shape_, fill_val, dtype=np.float64), where=~is_zero
     )
 
 
