@@ -506,11 +506,6 @@ def classification_report(
     Returns:
         Text summary of precision, recall, F-beta score, specificity, and support for each class, plus overall accuracy and macro/weighted averages.
     """
-    if beta < 0:
-        raise ValueError(
-            f"Expected beta to be non-negative integer- or floating-valued scalar, got {beta!r}"
-        )
-
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
 
     if labels is None:
