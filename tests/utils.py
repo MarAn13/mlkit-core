@@ -39,6 +39,69 @@ def extract_constraints(func: Callable[..., Any]) -> dict[str, Any]:
     return {}
 
 
+def _values_from_constraint(constraint: Any) -> list[Any]:
+    """Resolves a single constraint into concrete test values."""
+    match constraint:
+        case None:
+            return [None]
+
+        case Interval():
+            match constraint.type_:
+                case _ if constraint.type_ is int:
+                    l_bound = (
+                        constraint.left
+                        if constraint.left is not None
+                        else (
+                            -100 if constraint.right is None else constraint.right - 10
+                        )
+                    )
+                    r_bound = (
+                        constraint.right
+                        if constraint.right is not None
+                        else (100 if constraint.left is None else constraint.left + 10)
+                    )
+                    if constraint.closed not in ("left", "both"):
+                        l_bound += 1
+                    if constraint.closed not in ("right", "both"):
+                        r_bound -= 1
+
+                    return [int(l_bound), int(r_bound)]
+
+                case _ if constraint.type_ is float:
+                    l_bound = (
+                        constraint.left
+                        if constraint.left is not None
+                        else (
+                            -1.0 if constraint.right is None else constraint.right - 0.5
+                        )
+                    )
+                    r_bound = (
+                        constraint.right
+                        if constraint.right is not None
+                        else (1.0 if constraint.left is None else constraint.left + 0.5)
+                    )
+                    if constraint.closed not in ("left", "both"):
+                        l_bound += 1e-4
+                    if constraint.closed not in ("right", "both"):
+                        r_bound -= 1e-4
+
+                    return [float(l_bound), float(r_bound)]
+
+                case _:
+                    return []
+
+        case _ if constraint is bool:
+            return [False, True]
+        case _ if constraint is int:
+            return [-5, 5]
+        case _ if constraint is float:
+            return [-10.0, 10.0]
+        case int() | float() | bool() | str():
+            return [constraint]
+        case _:
+            return []
+
+
 def build_valid_param_grid(
     constrained_obj: type[BaseModel] | Callable[..., Any],
 ) -> dict[str, list[Any]]:
@@ -59,61 +122,15 @@ def build_valid_param_grid(
 
     grid = {}
 
-    ignored_params = {"random_state", "verbose", "verbose_interval"}
+    IGNORED_PARAMS = {"random_state", "verbose", "verbose_interval"}
 
     for param_name, constraint_list in constraints.items():
-        if param_name in ignored_params:
+        if param_name in IGNORED_PARAMS:
             continue
 
         valid_values = []
         for constraint in constraint_list:
-            # process known values (custom callables and classes are not supported)
-            if isinstance(constraint, Interval):
-                if constraint.type_ is int:
-                    l_bound = (
-                        constraint.left
-                        if constraint.left is not None
-                        else (
-                            -100 if constraint.right is None else constraint.right - 10
-                        )
-                    )
-                    r_bound = (
-                        constraint.right
-                        if constraint.right is not None
-                        else (100 if constraint.left is None else constraint.left + 10)
-                    )
-                    if constraint.closed not in ("left", "both"):
-                        l_bound += 1
-                    if constraint.closed not in ("right", "both"):
-                        r_bound -= 1
-
-                    l_bound, r_bound = int(l_bound), int(r_bound)
-
-                elif constraint.type_ is float:
-                    l_bound = (
-                        constraint.left
-                        if constraint.left is not None
-                        else (
-                            -1.0 if constraint.right is None else constraint.right - 0.5
-                        )
-                    )
-                    r_bound = (
-                        constraint.right
-                        if constraint.right is not None
-                        else (1.0 if constraint.left is None else constraint.left + 0.5)
-                    )
-                    if constraint.closed not in ("left", "both"):
-                        l_bound += 1e-4
-                    if constraint.closed not in ("right", "both"):
-                        r_bound -= 1e-4
-
-                    l_bound, r_bound = float(l_bound), float(r_bound)
-
-                valid_values.extend([l_bound, r_bound])
-            elif constraint is bool:
-                valid_values.extend([False, True])
-            elif isinstance(constraint, (str, bool)):
-                valid_values.extend([constraint])
+            valid_values.extend(_values_from_constraint(constraint))
 
         # drop duplicates
         if valid_values:
@@ -261,8 +278,9 @@ def get_param_cases(
     grid = build_valid_param_grid(obj)
     if grid_overrides is not None:
         for key, override in grid_overrides.items():
-            if callable(override) and key in grid:
-                grid[key] = override(grid[key])
+            if callable(override):
+                if key in grid:
+                    grid[key] = override(grid[key])
             else:
                 grid[key] = override
 
