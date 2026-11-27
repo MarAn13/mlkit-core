@@ -4,6 +4,7 @@
     "python.testing.pytestEnabled": true,
     "python.testing.pytestPath": ".pixi/envs/test/bin/pytest",
     "python.testing.pytestArgs": [],
+    "python.testing.autoTestDiscoverOnSaveEnabled": false,
     "python.analysis.diagnosticsSource": "Pylance + Pyrefly",
     
     "files.watcherExclude": {
