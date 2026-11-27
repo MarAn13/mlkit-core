@@ -133,6 +133,11 @@ class BaseBagging[T: (BaseRegressor, BaseClassifier), YType: (Float1D, Int1D)](
                     )
                     return
 
+            if self.oob_score and not self.bootstrap:
+                raise ValueError(
+                    "Out-of-bag estimation is only available if bootstrap=True"
+                )
+
             match self.max_samples:
                 case None:
                     self.max_samples_ = n_samples
