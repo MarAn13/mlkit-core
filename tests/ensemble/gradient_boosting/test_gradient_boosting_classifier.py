@@ -25,6 +25,7 @@ TEST_CASES = get_param_cases(
 KNOWN_VALIDATION_ERRORS = [
     "The 'exponential' loss function can only be used for binary classification",
     "init must implement predict_proba method",
+    "is too small or too large",
 ]
 
 

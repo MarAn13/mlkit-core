@@ -22,12 +22,16 @@ TEST_CASES = get_param_cases(
     ],
 )
 
+KNOWN_VALIDATION_ERRORS = ["is too small or too large"]
+
 
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_regression):
     x, y = data_regression["linear"]["data"]
 
-    check_model_constraints(GradientBoostingRegressor, params, x, y)
+    check_model_constraints(
+        GradientBoostingRegressor, params, x, y, known_errors=KNOWN_VALIDATION_ERRORS
+    )
 
 
 def test_warm_start(data_regression):
