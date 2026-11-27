@@ -306,13 +306,13 @@ def _has_random_state(obj: type[BaseModel] | Callable[..., Any]) -> bool:
 
 
 def call_with_seed(
-    obj: type[BaseModel] | Callable[..., Any], **kwargs: Any
+    obj: type[BaseModel] | Callable[..., Any], *args: Any, **kwargs: Any
 ) -> BaseModel | Any:
     """Instantiate a model or call a function with `random_state=42` if supported."""
     if "random_state" not in kwargs and _has_random_state(obj):
         kwargs["random_state"] = 42
 
-    return obj(**kwargs)
+    return obj(*args, **kwargs)
 
 
 def check_model_constraints(
@@ -352,6 +352,7 @@ def check_model_constraints(
 def check_function_constraints(
     func: Callable[..., Any],
     params: dict[str, Any],
+    *data: Any,
     known_errors: list[str] | None = None,
 ) -> Any:
     """Calls a function with provided parameters.
@@ -359,13 +360,14 @@ def check_function_constraints(
     Args:
         func: Callable to invoke with `params`.
         params: Argument dictionary passed as keyword arguments to `func`.
+        *data: Positional arguments passed to `func`.
         known_errors: Substrings of expected `ValueError` messages that mark the test case as `pytest.xfail` instead of failing.
 
     Returns:
-        The return value of `func(**params)`.
+        The return value of `func(*data, **params)`.
     """
     try:
-        return call_with_seed(func, **params)
+        return call_with_seed(func, *data, **params)
     except ValueError as e:
         error_msg = str(e)
 
