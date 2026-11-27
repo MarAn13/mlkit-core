@@ -63,7 +63,13 @@ class BaseDecisionTree(_EstimatorProtocol):
     _parameter_constraints: ClassVar[dict] = {
         "splitter": ("best", "random"),
         "max_depth": (Interval(int, 1, None, "left"), None),
-        "max_features": ("sqrt", "log2", int, Interval(float, 0.0, 1.0, "right"), None),
+        "max_features": (
+            "sqrt",
+            "log2",
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+            None,
+        ),
         "min_samples_split": (
             Interval(int, 2, None, "left"),
             Interval(float, 0.0, 1.0, "right"),
@@ -124,7 +130,7 @@ class BaseDecisionTree(_EstimatorProtocol):
             case int():
                 self.max_features_ = min(n_features, self.max_features)
             case float():
-                self.max_features_ = int(n_features * self.max_features)
+                self.max_features_ = max(1, int(n_features * self.max_features))
 
         match self.min_samples_split:
             case int():
