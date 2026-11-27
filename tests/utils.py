@@ -2,7 +2,8 @@ import inspect
 import itertools
 from collections.abc import Callable
 from functools import lru_cache, partial
-from typing import Any, Literal
+from types import UnionType
+from typing import Any, Literal, TypeAliasType, Union, get_args, get_origin
 
 import pytest
 
@@ -44,6 +45,19 @@ def _values_from_constraint(constraint: Any) -> list[Any]:
     match constraint:
         case None:
             return [None]
+
+        case TypeAliasType():
+            return _values_from_constraint(constraint.__value__)
+
+        case _ if get_origin(constraint) in (Union, UnionType):
+            return [
+                val
+                for member in get_args(constraint)
+                for val in _values_from_constraint(member)
+            ]
+
+        case _ if get_origin(constraint) is Literal:
+            return list(get_args(constraint))
 
         case Interval():
             match constraint.type_:
