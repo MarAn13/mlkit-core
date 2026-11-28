@@ -1,6 +1,7 @@
 import pytest
 
 from mlkit.manifold import UMAP
+from mlkit.metrics import pairwise_distances
 from tests.utils import check_model_constraints, clamp, get_param_cases
 
 # bound the arguments to boost the test performance
@@ -20,5 +21,8 @@ KNOWN_VALIDATION_ERRORS = [
 @pytest.mark.parametrize("params", TEST_CASES)
 def test_constraints(params, data_projection):
     x, _ = data_projection["linear"]["data"]
+
+    if params.get("metric") == "precomputed":
+        x = pairwise_distances(x)
 
     check_model_constraints(UMAP, params, x, known_errors=KNOWN_VALIDATION_ERRORS)
