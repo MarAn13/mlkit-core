@@ -48,6 +48,7 @@ CLASSIFICATION_METRICS = [
 ]
 
 # constrain parameter values to avoid unnecessary xfail generation
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 CONSTRAINT_CASES = [
     pytest.param(
         fn,
@@ -56,7 +57,9 @@ CONSTRAINT_CASES = [
         id=f"{fn.__name__}-{case.id}",
     )
     for fn in [*CLASSIFICATION_METRICS, confusion_matrix, classification_report]
-    for case in get_param_cases(fn, grid_overrides={"pos_label": clamp(0, 1)})
+    for case in get_param_cases(
+        fn, strategy="3-way", grid_overrides={"pos_label": clamp(0, 1)}
+    )
 ]
 
 

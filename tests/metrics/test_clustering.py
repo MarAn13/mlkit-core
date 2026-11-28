@@ -14,6 +14,7 @@ from mlkit.metrics import (
     contingency_table,
     geodesic_silhouette_score,
     mutual_information,
+    pairwise_distances,
     rand_index,
     silhouette_score,
 )
@@ -21,7 +22,7 @@ from tests.utils import check_function_constraints, get_param_cases
 
 
 @pytest.fixture(scope="module")
-def data_clustering_ctx(data_clustering):
+def data_ctx(data_clustering):
     x, labels_true = data_clustering["linear"]["data"]
 
     rng = np.random.default_rng(42)
@@ -35,9 +36,10 @@ def data_clustering_ctx(data_clustering):
         (np.searchsorted(clusters, labels_pred[mask]) + 1) % n_clusters
     ]
 
-    return x, labels_true, labels_pred, clusters, n_clusters
+    return (x, labels_true, labels_pred, clusters, n_clusters, pairwise_distances(x))
 
 
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 CONSTRAINT_CASES = [
     pytest.param(
         fn,
@@ -55,7 +57,7 @@ CONSTRAINT_CASES = [
         clustering_report,
         contingency_table,
     ]
-    for case in get_param_cases(fn)
+    for case in get_param_cases(fn, strategy="3-way")
 ]
 
 
@@ -82,12 +84,13 @@ def _update_params(
 
 
 @pytest.mark.parametrize("func, params", CONSTRAINT_CASES)
-def test_constraints(func, params, data_clustering_ctx):
-    x, labels_true, labels_pred, _, _ = data_clustering_ctx
+def test_constraints(func, params, data_ctx):
+    x, labels_true, labels_pred, _, _, x_dist = data_ctx
+    x_data = x_dist if params.get("metric") == "precomputed" else x
 
     func_params = params.copy()
     func_param_names = _get_param_names(func)
-    _update_params(func_param_names, func_params, x, labels_true, labels_pred)
+    _update_params(func_param_names, func_params, x_data, labels_true, labels_pred)
 
     check_function_constraints(func=func, params=func_params)
 
@@ -133,8 +136,8 @@ def test_score_bounds(func, low, high):
     )
 
 
-def test_contingency_table(data_clustering_ctx):
-    _, labels_true, labels_pred, _, n_clusters = data_clustering_ctx
+def test_contingency_table(data_ctx):
+    _, labels_true, labels_pred, _, n_clusters, _ = data_ctx
 
     ct_perfect = contingency_table(labels_true, labels_true)
     assert ct_perfect.shape == (n_clusters, n_clusters), (

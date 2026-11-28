@@ -14,6 +14,7 @@ from mlkit.metrics import (
 )
 from tests.utils import check_function_constraints, get_param_cases
 
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 CONSTRAINT_CASES = [
     pytest.param(
         fn,
@@ -30,7 +31,7 @@ CONSTRAINT_CASES = [
         regression_report,
         root_mean_squared_error,
     ]
-    for case in get_param_cases(fn)
+    for case in get_param_cases(fn, strategy="3-way")
 ]
 
 

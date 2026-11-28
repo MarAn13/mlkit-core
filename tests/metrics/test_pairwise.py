@@ -14,7 +14,8 @@ def data_ctx():
     return x, y
 
 
-TEST_CASES = get_param_cases(pairwise_distances)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(pairwise_distances, strategy="3-way")
 
 KNOWN_VALIDATION_ERRORS = [
     "Expected square distance matrix for metric='precomputed'",
