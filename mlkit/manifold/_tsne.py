@@ -55,7 +55,7 @@ class TSNE(BaseProjection):
     """
 
     _parameter_constraints: ClassVar[dict] = {
-        "n_components": (Interval(int, 1, None, "left"), None),
+        "n_components": (Interval(int, 1, None, "left"),),
         "perplexity": (Interval(float, 0.0, None, "neither"),),
         "early_exaggeration": (Interval(float, 0.0, None, "neither"),),
         "learning_rate": (Interval(float, 0.0, None, "neither"), "auto"),
