@@ -3,8 +3,10 @@ import pytest
 from mlkit.cluster import GaussianMixture
 from tests.utils import check_model_constraints, clamp, get_param_cases
 
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 TEST_CASES = get_param_cases(
     GaussianMixture,
+    strategy="3-way",
     grid_overrides={
         "n_components": clamp(None, 10),
         "n_init": clamp(None, 5),
