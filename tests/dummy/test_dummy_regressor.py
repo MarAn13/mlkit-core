@@ -3,7 +3,8 @@ import pytest
 from mlkit.dummy import DummyRegressor
 from tests.utils import check_model_constraints, get_param_cases
 
-TEST_CASES = get_param_cases(DummyRegressor)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(DummyRegressor, strategy="3-way")
 
 KNOWN_VALIDATION_ERRORS = [
     "'quantile' was specified but the quantile was not provided",
