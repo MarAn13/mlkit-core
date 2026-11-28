@@ -4,7 +4,8 @@ import pytest
 from mlkit.preprocessing import StandardScaler
 from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
-TEST_CASES = get_param_cases(StandardScaler)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(StandardScaler, strategy="3-way")
 
 
 @pytest.mark.parametrize("params", TEST_CASES)

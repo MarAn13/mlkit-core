@@ -3,7 +3,8 @@ import pytest
 from mlkit.preprocessing.text.tokenizer import WhitespaceTokenizer
 from tests.utils import check_model_constraints, get_param_cases
 
-TEST_CASES = get_param_cases(WhitespaceTokenizer)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(WhitespaceTokenizer, strategy="3-way")
 
 
 @pytest.mark.parametrize("params", TEST_CASES)
