@@ -8,9 +8,10 @@ from mlkit.datasets import (
 )
 from tests.utils import check_function_constraints, get_param_cases
 
-BLOBS_CASES = get_param_cases(make_blobs)
-CIRCLES_CASES = get_param_cases(make_circles)
-MOONS_CASES = get_param_cases(make_moons)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+BLOBS_CASES = get_param_cases(make_blobs, strategy="3-way")
+CIRCLES_CASES = get_param_cases(make_circles, strategy="3-way")
+MOONS_CASES = get_param_cases(make_moons, strategy="3-way")
 
 KNOWN_VALIDATION_ERRORS = {
     "BLOBS": [

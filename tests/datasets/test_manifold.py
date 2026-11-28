@@ -8,9 +8,10 @@ from mlkit.datasets import (
 )
 from tests.utils import check_function_constraints, get_param_cases
 
-S_CURVE_CASES = get_param_cases(make_s_curve)
-SPIRAL_CASES = get_param_cases(make_spiral)
-SWISS_ROLL_CASES = get_param_cases(make_swiss_roll)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+S_CURVE_CASES = get_param_cases(make_s_curve, strategy="3-way")
+SPIRAL_CASES = get_param_cases(make_spiral, strategy="3-way")
+SWISS_ROLL_CASES = get_param_cases(make_swiss_roll, strategy="3-way")
 
 
 def assert_projection(x, t):
