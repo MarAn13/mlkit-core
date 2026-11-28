@@ -1,10 +1,8 @@
-import logging
 from dataclasses import dataclass
 from typing import Literal, Self
 
 import numpy as np
 
-from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
     Float1D,
@@ -18,8 +16,6 @@ from ._criterion import (
     BaseClassificationCriterion,
     BaseCriterion,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class TreeGrower(BaseTreeGrower[Float2D]):
@@ -130,7 +126,6 @@ class TreeGrower(BaseTreeGrower[Float2D]):
             depth=0,
         )
 
-    @log_estimator_scope
     def _split_depth_first(
         self,
         x: Float2D,
@@ -287,8 +282,6 @@ class TreeGrower(BaseTreeGrower[Float2D]):
                     threshold=float(thresholds[best_global_idx]),
                 )
 
-            logger.debug(f"Split impurity: {split_impurity:.4f} | Feature: {feature}")
-
         # mark node as a leaf if no valid split was found
         if best_split.impurity == np.inf:
             self.feature_.append(-2)
@@ -297,10 +290,6 @@ class TreeGrower(BaseTreeGrower[Float2D]):
             self.children_right_.append(-1)
             self.n_leaves_ += 1
             return
-
-        logger.info(
-            f"Best split impurity: {best_split.impurity:.4f} | Feature: {best_split.feature}"
-        )
 
         self.feature_.append(best_split.feature)
         self.threshold_.append(best_split.threshold)
