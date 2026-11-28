@@ -6,6 +6,7 @@ from types import UnionType
 from typing import Any, Literal, TypeAliasType, Union, get_args, get_origin
 
 import pytest
+from allpairspy import AllPairs
 
 from mlkit.base import BaseModel
 from mlkit.utils._validation import Interval
@@ -153,6 +154,24 @@ def build_valid_param_grid(
     return grid
 
 
+def _build_pytest_param(
+    param_dict: dict[str, Any],
+    invalid_combinations: list[dict[str, Any]],
+) -> Any:
+    """Format a parameter dictionary into a `pytest.ParameterSet` with ID and xfail marks."""
+    case_id = "-".join(f"{k}:{_format_param_val(v)}" for k, v in param_dict.items())
+
+    marks = []
+    for invalid_combo in invalid_combinations:
+        mask = invalid_combo["mask"]
+        if all(param_dict.get(k) == v for k, v in mask.items()):
+            marks.append(pytest.mark.xfail(raises=invalid_combo["raises"]))
+            case_id = f"{case_id}-EXPECTED_FAIL"
+            break
+
+    return pytest.param(param_dict, id=case_id, marks=marks)
+
+
 def _format_param_val(val: Any) -> str:
     """Formats classes, functions, and estimator instances into clean pytest IDs."""
     if isinstance(val, type) or callable(val):
@@ -163,106 +182,46 @@ def _format_param_val(val: Any) -> str:
     return str(val)
 
 
-def generate_cartesian_params(
+def _generate_grid_params(
     grid: dict[str, list[Any]],
     *,
+    strength: int | None = None,
     invalid_combinations: list[dict[str, Any]] | None = None,
     invalid_keys: list[str] | None = None,
 ) -> list[Any]:
-    """Computes the Cartesian product of a hyperparameter grid.
+    """Computes a hyperparameter grid.
 
     Args:
         grid: Mapping of parameter names to lists of candidate values.
-        invalid_combinations: List of rules marking matching parameter combinations as expected failures, each containing `"mask"` and `"raises"` keys.
-        invalid_keys: Parameter names to exclude from the grid before computing the Cartesian product.
-
-    Returns:
-        List containing every combination of parameter values, formatted IDs, and any `xfail` marks.
-    """
-    if invalid_keys is not None:
-        invalid_set = set(invalid_keys)
-        grid_filtered = {k: v for k, v in grid.items() if k not in invalid_set}
-    else:
-        grid_filtered = grid
-
-    if invalid_combinations is None:
-        invalid_combinations = []
-
-    keys = list(grid_filtered.keys())
-    values = list(grid_filtered.values())
-
-    combinations = list(itertools.product(*values))
-
-    cases = []
-    for combo in combinations:
-        param_dict = dict(zip(keys, combo))
-        case_id = "-".join(f"{k}:{_format_param_val(v)}" for k, v in param_dict.items())
-
-        marks = []
-        for invalid_combo in invalid_combinations:
-            mask = invalid_combo["mask"]
-            if all(param_dict.get(k) == v for k, v in mask.items()):
-                marks.append(pytest.mark.xfail(raises=invalid_combo["raises"]))
-                case_id = f"{case_id}-EXPECTED_FAIL"
-                break
-
-        cases.append(pytest.param(param_dict, id=case_id, marks=marks))
-
-    return cases
-
-
-def generate_tway_params(
-    grid: dict[str, list[Any]],
-    *,
-    strength: int = 2,
-    invalid_combinations: list[dict[str, Any]] | None = None,
-    invalid_keys: list[str] | None = None,
-) -> list[Any]:
-    """Greedily select a minimal subset of cases covering all t-way parameter tuples.
-
-    Args:
-        grid: Mapping of parameter names to lists of candidate values.
-        strength: Interaction strength (`t`) specifying how many parameters are combined in every tuple (e.g. 2 for pairwise).
+        strength: Interaction strength (e.g., 2 for pairwise, 3 for 3-way). If `None`, Cartesian product is used.
         invalid_combinations: List of rules marking matching parameter combinations as expected failures, each containing `"mask"` and `"raises"` keys.
         invalid_keys: Parameter names to exclude from the grid before generating combinations.
 
     Returns:
-        A minimal list that covers all unique t-way `(parameter, value)` interactions across the grid.
+        List containing Cartesian or t-way combinations of parameter values, formatted IDs, and any `xfail` marks.
     """
-    all_cases = generate_cartesian_params(
-        grid, invalid_combinations=invalid_combinations, invalid_keys=invalid_keys
-    )
-    if not all_cases:
+    invalid_set = set(invalid_keys or ())
+    grid_filtered = {k: v for k, v in grid.items() if k not in invalid_set}
+    if not grid_filtered:
         return []
 
-    # get all parameter names
-    keys = list(all_cases[0].values[0].keys())
+    invalid_combinations = invalid_combinations or []
+    keys = list(grid_filtered.keys())
+    values = list(grid_filtered.values())
 
-    t = min(strength, len(keys))
-
-    # get all t-combinations for each exhaustive test
-    candidate_tuples = [
-        {
-            tuple((k, p.values[0][k]) for k in combo)
-            for combo in itertools.combinations(keys, t)
-        }
-        for p in all_cases
-    ]
-
-    # unique combinations which must be covered by tests
-    uncovered = set().union(*candidate_tuples)
-
-    selected = []
-    while uncovered:
-        # select a test that covers as many combinations as possible
-        best_idx = max(
-            range(len(all_cases)),
-            key=lambda i: len(candidate_tuples[i] & uncovered),
+    if strength is None or len(keys) <= strength:
+        combos = itertools.product(*values)
+    else:
+        index_ranges = [range(len(param_v)) for param_v in values]
+        combos = (
+            tuple(values[col][idx] for col, idx in enumerate(idx_combo))
+            for idx_combo in AllPairs(index_ranges, n=strength)
         )
-        selected.append(all_cases[best_idx])
-        uncovered -= candidate_tuples[best_idx]
 
-    return selected
+    return [
+        _build_pytest_param(dict(zip(keys, combo)), invalid_combinations)
+        for combo in combos
+    ]
 
 
 def get_param_cases(
@@ -300,11 +259,11 @@ def get_param_cases(
 
     match strategy:
         case "cartesian":
-            generator = generate_cartesian_params
+            generator = partial(_generate_grid_params, strength=None)
         case "2-way":
-            generator = partial(generate_tway_params, strength=2)
+            generator = partial(_generate_grid_params, strength=2)
         case "3-way":
-            generator = partial(generate_tway_params, strength=3)
+            generator = partial(_generate_grid_params, strength=3)
 
     return generator(
         grid,
