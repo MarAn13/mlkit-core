@@ -1,9 +1,10 @@
+import logging
 from dataclasses import dataclass
 from typing import Literal, Self
 
 import numpy as np
 
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
     Float1D,
@@ -17,6 +18,8 @@ from ._criterion import (
     BaseClassificationCriterion,
     BaseCriterion,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class TreeGrower(BaseTreeGrower[Float2D]):
@@ -127,6 +130,7 @@ class TreeGrower(BaseTreeGrower[Float2D]):
             depth=0,
         )
 
+    @log_estimator_scope
     def _split_depth_first(
         self,
         x: Float2D,
@@ -146,189 +150,186 @@ class TreeGrower(BaseTreeGrower[Float2D]):
             parent_id: ID of the parent node. If `None` then a node is the root.
             depth: Depth of the node.
         """
-        with scope_logger_level(self.__class__.__name__, self.verbose) as scope_logger:
-            node_id = self._get_node_id()
+        node_id = self._get_node_id()
 
-            if parent_id is not None:
-                if self.children_left_[parent_id] == -1:
-                    self.children_left_[parent_id] = node_id
-                else:
-                    self.children_right_[parent_id] = node_id
+        if parent_id is not None:
+            if self.children_left_[parent_id] == -1:
+                self.children_left_[parent_id] = node_id
+            else:
+                self.children_right_[parent_id] = node_id
 
-            self.depth_ = max(self.depth_, depth)
+        self.depth_ = max(self.depth_, depth)
 
-            node_y, node_sample_weight = (
-                y[indices],
-                sample_weight[indices],
-            )
+        node_y, node_sample_weight = (
+            y[indices],
+            sample_weight[indices],
+        )
 
-            node_n_samples = len(indices)
-            node_n_features = x.shape[1]
-            node_weight = node_sample_weight.sum()
-            node_value, node_impurity = self.criterion.value_impurity(
-                y=node_y, sample_weight=node_sample_weight
-            )
+        node_n_samples = len(indices)
+        node_n_features = x.shape[1]
+        node_weight = node_sample_weight.sum()
+        node_value, node_impurity = self.criterion.value_impurity(
+            y=node_y, sample_weight=node_sample_weight
+        )
 
-            self.n_node_samples_.append(node_n_samples)
-            self.weighted_n_node_samples_.append(node_weight)
-            self.node_value_.append(node_value)
-            self.impurity_.append(node_impurity)
+        self.n_node_samples_.append(node_n_samples)
+        self.weighted_n_node_samples_.append(node_weight)
+        self.node_value_.append(node_value)
+        self.impurity_.append(node_impurity)
 
-            root_weight = self.weighted_n_node_samples_[0]
+        root_weight = self.weighted_n_node_samples_[0]
 
-            # stopping criteria
-            if (
-                np.isclose(node_impurity, 0.0)  # homogeneous/pure node
-                or node_n_samples < self.min_samples_split
-                or depth == self.max_depth_
-            ):
-                self.feature_.append(-2)
-                self.threshold_.append(-2)
-                self.children_left_.append(-1)
-                self.children_right_.append(-1)
-                self.n_leaves_ += 1
-                return
-
-            features_all = np.arange(node_n_features)
-            features_chosen = self.rng.choice(
-                features_all,
-                replace=False,
-                size=min(self.max_features_, node_n_features),
-            )
-
-            cum_samples_l = np.arange(1, node_n_samples)
-            cum_samples_r = node_n_samples - cum_samples_l
-
-            best_split = self.Split.make_empty()
-            for feature in features_chosen:
-                x_feat = x[indices, feature]
-
-                # sort values for convenient threshold processing in the future
-                sort_idx = np.argsort(x_feat)
-                x_feat_sorted = x_feat[sort_idx]
-                y_feat_sorted = node_y[sort_idx]
-                weight_feat_sorted = node_sample_weight[sort_idx]
-
-                # skip the feature if all values are identical
-                split_mask = x_feat_sorted[1:] != x_feat_sorted[:-1]
-                if not split_mask.any():
-                    continue
-
-                thresholds = (x_feat_sorted[1:] + x_feat_sorted[:-1]) / 2.0
-                n_splits = len(thresholds)
-                all_indices = np.arange(n_splits, dtype=np.intp)
-
-                # pre-compute cumulative stats
-                cum_weight = np.cumsum(weight_feat_sorted)
-                cum_weight_l = cum_weight[:-1]
-                cum_weight_r = node_weight - cum_weight_l
-
-                # filter invalid splits based on stopping criteria
-                valid_mask = (
-                    split_mask
-                    & (cum_samples_l >= self.min_samples_leaf)
-                    & (cum_samples_r >= self.min_samples_leaf)
-                    & (cum_weight_l / root_weight >= self.min_weight_fraction_leaf)
-                    & (cum_weight_r / root_weight >= self.min_weight_fraction_leaf)
-                )
-
-                if not np.any(valid_mask):
-                    continue
-
-                match self.splitter:
-                    case "best":
-                        w_l = cum_weight_l[valid_mask]
-                        w_r = cum_weight_r[valid_mask]
-
-                        best_idx, split_impurity = self._evaluate_split(
-                            y_feat_sorted,
-                            weight_feat_sorted,
-                            valid_mask,
-                            w_l,
-                            w_r,
-                            all_indices,
-                        )
-                        best_global_idx = all_indices[valid_mask][best_idx]
-
-                    case "random":
-                        valid_split_indices = np.where(valid_mask)[0]
-                        best_global_idx = self.rng.choice(valid_split_indices)
-
-                        single_split_mask = np.zeros(n_splits, dtype=bool)
-                        single_split_mask[best_global_idx] = True
-
-                        w_l_val = cum_weight_l[best_global_idx]
-                        w_r_val = cum_weight_r[best_global_idx]
-
-                        _, split_impurity = self._evaluate_split(
-                            y_feat_sorted,
-                            weight_feat_sorted,
-                            single_split_mask,
-                            np.array([w_l_val], dtype=np.float64),
-                            np.array([w_r_val], dtype=np.float64),
-                            all_indices,
-                        )
-
-                weighted_impurity_decrease = (node_impurity - split_impurity) * (
-                    node_weight / root_weight
-                )
-
-                # stopping criterion
-                if weighted_impurity_decrease < self.min_impurity_decrease:
-                    continue
-
-                if split_impurity < best_split.impurity:
-                    best_split = self.Split(
-                        impurity=split_impurity,
-                        feature=feature,
-                        threshold=float(thresholds[best_global_idx]),
-                    )
-
-                scope_logger.debug(
-                    f"Split impurity: {split_impurity:.4f} | Feature: {feature}"
-                )
-
-            # mark node as a leaf if no valid split was found
-            if best_split.impurity == np.inf:
-                self.feature_.append(-2)
-                self.threshold_.append(-2)
-                self.children_left_.append(-1)
-                self.children_right_.append(-1)
-                self.n_leaves_ += 1
-                return
-
-            scope_logger.info(
-                f"Best split impurity: {best_split.impurity:.4f} | Feature: {best_split.feature}"
-            )
-
-            self.feature_.append(best_split.feature)
-            self.threshold_.append(best_split.threshold)
-
-            # before processing future splits
-            # assume that the node is a leaf
+        # stopping criteria
+        if (
+            np.isclose(node_impurity, 0.0)  # homogeneous/pure node
+            or node_n_samples < self.min_samples_split
+            or depth == self.max_depth_
+        ):
+            self.feature_.append(-2)
+            self.threshold_.append(-2)
             self.children_left_.append(-1)
             self.children_right_.append(-1)
+            self.n_leaves_ += 1
+            return
 
-            best_x_feat = x[indices, best_split.feature]
-            mask_child_l = best_x_feat <= best_split.threshold
-            mask_child_r = ~mask_child_l
+        features_all = np.arange(node_n_features)
+        features_chosen = self.rng.choice(
+            features_all,
+            replace=False,
+            size=min(self.max_features_, node_n_features),
+        )
 
-            self._split_depth_first(
-                x=x,
-                y=y,
-                sample_weight=sample_weight,
-                indices=indices[mask_child_l],
-                parent_id=node_id,
-                depth=depth + 1,
+        cum_samples_l = np.arange(1, node_n_samples)
+        cum_samples_r = node_n_samples - cum_samples_l
+
+        best_split = self.Split.make_empty()
+        for feature in features_chosen:
+            x_feat = x[indices, feature]
+
+            # sort values for convenient threshold processing in the future
+            sort_idx = np.argsort(x_feat)
+            x_feat_sorted = x_feat[sort_idx]
+            y_feat_sorted = node_y[sort_idx]
+            weight_feat_sorted = node_sample_weight[sort_idx]
+
+            # skip the feature if all values are identical
+            split_mask = x_feat_sorted[1:] != x_feat_sorted[:-1]
+            if not split_mask.any():
+                continue
+
+            thresholds = (x_feat_sorted[1:] + x_feat_sorted[:-1]) / 2.0
+            n_splits = len(thresholds)
+            all_indices = np.arange(n_splits, dtype=np.intp)
+
+            # pre-compute cumulative stats
+            cum_weight = np.cumsum(weight_feat_sorted)
+            cum_weight_l = cum_weight[:-1]
+            cum_weight_r = node_weight - cum_weight_l
+
+            # filter invalid splits based on stopping criteria
+            valid_mask = (
+                split_mask
+                & (cum_samples_l >= self.min_samples_leaf)
+                & (cum_samples_r >= self.min_samples_leaf)
+                & (cum_weight_l / root_weight >= self.min_weight_fraction_leaf)
+                & (cum_weight_r / root_weight >= self.min_weight_fraction_leaf)
             )
-            self._split_depth_first(
-                x=x,
-                y=y,
-                sample_weight=sample_weight,
-                indices=indices[mask_child_r],
-                parent_id=node_id,
-                depth=depth + 1,
+
+            if not np.any(valid_mask):
+                continue
+
+            match self.splitter:
+                case "best":
+                    w_l = cum_weight_l[valid_mask]
+                    w_r = cum_weight_r[valid_mask]
+
+                    best_idx, split_impurity = self._evaluate_split(
+                        y_feat_sorted,
+                        weight_feat_sorted,
+                        valid_mask,
+                        w_l,
+                        w_r,
+                        all_indices,
+                    )
+                    best_global_idx = all_indices[valid_mask][best_idx]
+
+                case "random":
+                    valid_split_indices = np.where(valid_mask)[0]
+                    best_global_idx = self.rng.choice(valid_split_indices)
+
+                    single_split_mask = np.zeros(n_splits, dtype=bool)
+                    single_split_mask[best_global_idx] = True
+
+                    w_l_val = cum_weight_l[best_global_idx]
+                    w_r_val = cum_weight_r[best_global_idx]
+
+                    _, split_impurity = self._evaluate_split(
+                        y_feat_sorted,
+                        weight_feat_sorted,
+                        single_split_mask,
+                        np.array([w_l_val], dtype=np.float64),
+                        np.array([w_r_val], dtype=np.float64),
+                        all_indices,
+                    )
+
+            weighted_impurity_decrease = (node_impurity - split_impurity) * (
+                node_weight / root_weight
             )
+
+            # stopping criterion
+            if weighted_impurity_decrease < self.min_impurity_decrease:
+                continue
+
+            if split_impurity < best_split.impurity:
+                best_split = self.Split(
+                    impurity=split_impurity,
+                    feature=feature,
+                    threshold=float(thresholds[best_global_idx]),
+                )
+
+            logger.debug(f"Split impurity: {split_impurity:.4f} | Feature: {feature}")
+
+        # mark node as a leaf if no valid split was found
+        if best_split.impurity == np.inf:
+            self.feature_.append(-2)
+            self.threshold_.append(-2)
+            self.children_left_.append(-1)
+            self.children_right_.append(-1)
+            self.n_leaves_ += 1
+            return
+
+        logger.info(
+            f"Best split impurity: {best_split.impurity:.4f} | Feature: {best_split.feature}"
+        )
+
+        self.feature_.append(best_split.feature)
+        self.threshold_.append(best_split.threshold)
+
+        # before processing future splits
+        # assume that the node is a leaf
+        self.children_left_.append(-1)
+        self.children_right_.append(-1)
+
+        best_x_feat = x[indices, best_split.feature]
+        mask_child_l = best_x_feat <= best_split.threshold
+        mask_child_r = ~mask_child_l
+
+        self._split_depth_first(
+            x=x,
+            y=y,
+            sample_weight=sample_weight,
+            indices=indices[mask_child_l],
+            parent_id=node_id,
+            depth=depth + 1,
+        )
+        self._split_depth_first(
+            x=x,
+            y=y,
+            sample_weight=sample_weight,
+            indices=indices[mask_child_r],
+            parent_id=node_id,
+            depth=depth + 1,
+        )
 
     def _evaluate_split(
         self,

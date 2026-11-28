@@ -1,10 +1,11 @@
+import logging
 from typing import ClassVar
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection, InverseTransformerMixin, TransformerMixin
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import expit
 from mlkit.utils._typing import (
     Float1D,
@@ -14,6 +15,8 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 from mlkit.utils._validation import Interval
+
+logger = logging.getLogger(__name__)
 
 
 class ICA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Float2D]):
@@ -72,57 +75,55 @@ class ICA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Flo
         self.random_state = random_state
         self.verbose = verbose
 
+    @log_estimator_scope
     def _fit(self, x: Float2D) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples, n_features = x.shape
+        n_samples, n_features = x.shape
 
-            if self.n_components is None:
-                self.n_components_ = min(n_samples, n_features)
-            else:
-                self.n_components_ = self.n_components
+        if self.n_components is None:
+            self.n_components_ = min(n_samples, n_features)
+        else:
+            self.n_components_ = self.n_components
 
-            if self.n_components_ > min(n_samples, n_features):
+        if self.n_components_ > min(n_samples, n_features):
+            raise ValueError(
+                f"n_components={self.n_components_} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
+            )
+
+        self.mean_ = x.mean(axis=0)
+
+        if self.w_init is not None:
+            self.w_init_ = self.w_init
+            if self.w_init_.shape != (self.n_components_, n_features):
                 raise ValueError(
-                    f"n_components={self.n_components_} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
+                    f"Expected w_init of shape (n_components, n_features), got {self.w_init_.shape}"
                 )
+        else:
+            self.w_init_ = self._rng.normal(size=(self.n_components_, n_features))
 
-            self.mean_ = x.mean(axis=0)
+        x = self._process_data(x)
+        W = self.w_init_
+        converged = False
+        for i in range(self.max_iter):
+            W_old = W.copy()
+            # update rule
+            W += self.alpha * ((1.0 - 2.0 * expit(W @ x.T)) @ x + np.linalg.pinv(W).T)
+            # convergence check
+            if np.linalg.norm(W - W_old) < self.tol:
+                converged = True
+                break
 
-            if self.w_init is not None:
-                self.w_init_ = self.w_init
-                if self.w_init_.shape != (self.n_components_, n_features):
-                    raise ValueError(
-                        f"Expected w_init of shape (n_components, n_features), got {self.w_init_.shape}"
-                    )
-            else:
-                self.w_init_ = self._rng.normal(size=(self.n_components_, n_features))
+        if not converged:
+            logger.warning(
+                "Initialization did not converge. You might want to increase max_iter"
+            )
 
-            x = self._process_data(x)
-            W = self.w_init_
-            converged = False
-            for i in range(self.max_iter):
-                W_old = W.copy()
-                # update rule
-                W += self.alpha * (
-                    (1.0 - 2.0 * expit(W @ x.T)) @ x + np.linalg.pinv(W).T
-                )
-                # convergence check
-                if np.linalg.norm(W - W_old) < self.tol:
-                    converged = True
-                    break
+        components = W
+        mixing = np.linalg.pinv(W)
+        n_iter = i + 1
 
-            if not converged:
-                scope_logger.warning(
-                    "Initialization did not converge. You might want to increase max_iter"
-                )
-
-            components = W
-            mixing = np.linalg.pinv(W)
-            n_iter = i + 1
-
-            self.components_ = components
-            self.mixing_ = mixing
-            self.n_iter_ = n_iter
+        self.components_ = components
+        self.mixing_ = mixing
+        self.n_iter_ = n_iter
 
     def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
         """Apply data processing: center.

@@ -1,4 +1,5 @@
 import copy
+import logging
 from typing import ClassVar
 
 import numpy as np
@@ -6,7 +7,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, ProbabilityMixin
 from mlkit.tree import DecisionTreeClassifier
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
     Float1D,
@@ -18,6 +19,8 @@ from mlkit.utils._typing import (
 )
 
 from ._base import BaseAdaBoost
+
+logger = logging.getLogger(__name__)
 
 
 class AdaBoostClassifier(BaseClassifier, ProbabilityMixin, BaseAdaBoost):
@@ -72,67 +75,67 @@ class AdaBoostClassifier(BaseClassifier, ProbabilityMixin, BaseAdaBoost):
 
         self.estimator = estimator
 
+    @log_estimator_scope
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            if self.estimator is None:
-                self.estimator_ = DecisionTreeClassifier(
-                    max_depth=1, random_state=self._rng, verbose=self._verbose
-                )
-            else:
-                self.estimator_ = self.estimator
-
-            self.estimators_ = []
-            self.estimator_weights_ = np.empty(self.n_estimators, dtype=np.float64)
-            self.estimator_errors_ = np.empty(self.n_estimators, dtype=np.float64)
-
-            pbar = tqdm(
-                desc="Training weak classifiers...",
-                total=self.n_estimators,
-                mininterval=0.5,
-                disable=self._verbose == VerboseLevel.SILENT,
+        if self.estimator is None:
+            self.estimator_ = DecisionTreeClassifier(
+                max_depth=1, random_state=self._rng, verbose=self._verbose
             )
+        else:
+            self.estimator_ = self.estimator
 
-            self.n_estimators_ = 0
-            converged = False
+        self.estimators_ = []
+        self.estimator_weights_ = np.empty(self.n_estimators, dtype=np.float64)
+        self.estimator_errors_ = np.empty(self.n_estimators, dtype=np.float64)
 
-            for i in range(self.n_estimators):
-                weak_est = copy.deepcopy(self.estimator_)
-                sample_weight /= sample_weight.sum()
-                # use built-in sample_weight instead of sampling indices
-                weak_est.fit(x, y, sample_weight)
-                preds = weak_est.predict(x)
+        pbar = tqdm(
+            desc="Training weak classifiers...",
+            total=self.n_estimators,
+            mininterval=0.5,
+            disable=self._verbose == VerboseLevel.SILENT,
+        )
 
-                error = (sample_weight * (y != preds)).sum() / sample_weight.sum()
-                error = np.clip(error, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
+        self.n_estimators_ = 0
+        converged = False
 
-                alphas = self.learning_rate * (
-                    np.log((1.0 - error) / error) + np.log(self.n_classes_ - 1.0)
-                )
-                sample_weight *= np.exp(alphas * (y != preds))
+        for i in range(self.n_estimators):
+            weak_est = copy.deepcopy(self.estimator_)
+            sample_weight /= sample_weight.sum()
+            # use built-in sample_weight instead of sampling indices
+            weak_est.fit(x, y, sample_weight)
+            preds = weak_est.predict(x)
 
-                self.estimators_.append(weak_est)
-                self.estimator_errors_[i] = error
-                self.estimator_weights_[i] = alphas
-                self.n_estimators_ += 1
+            error = (sample_weight * (y != preds)).sum() / sample_weight.sum()
+            error = np.clip(error, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
 
-                pbar.update(1)
+            alphas = self.learning_rate * (
+                np.log((1.0 - error) / error) + np.log(self.n_classes_ - 1.0)
+            )
+            sample_weight *= np.exp(alphas * (y != preds))
 
-                # stopping criterion
-                if np.isclose(error, 0.0):
-                    converged = True
-                    break
+            self.estimators_.append(weak_est)
+            self.estimator_errors_[i] = error
+            self.estimator_weights_[i] = alphas
+            self.n_estimators_ += 1
 
-            pbar.close()
+            pbar.update(1)
 
-            if converged:
-                self.estimator_weights_ = self.estimator_weights_[: self.n_estimators_]
-                self.estimator_errors_ = self.estimator_errors_[: self.n_estimators_]
-                scope_logger.info("Boosting successfully converged")
+            # stopping criterion
+            if np.isclose(error, 0.0):
+                converged = True
+                break
 
-            if not converged:
-                scope_logger.warning(
-                    "Boosting did not converge successfully, stopping criterion reached. Consider increasing 'n_estimators' and/or modifying 'learning_rate'"
-                )
+        pbar.close()
+
+        if converged:
+            self.estimator_weights_ = self.estimator_weights_[: self.n_estimators_]
+            self.estimator_errors_ = self.estimator_errors_[: self.n_estimators_]
+            logger.info("Boosting successfully converged")
+
+        if not converged:
+            logger.warning(
+                "Boosting did not converge successfully, stopping criterion reached. Consider increasing 'n_estimators' and/or modifying 'learning_rate'"
+            )
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)

@@ -1,3 +1,4 @@
+import logging
 from typing import ClassVar, Literal, Self
 
 import numpy as np
@@ -10,7 +11,7 @@ from mlkit.base import (
     ProbabilityMixin,
     _fit_context,
 )
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import BCELoss, CrossEntropyLoss
 from mlkit.utils._ops import (
     EPS,
@@ -33,6 +34,8 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 from ._ops import init_batch_size
+
+logger = logging.getLogger(__name__)
 
 
 class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
@@ -136,43 +139,44 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
 
         return self
 
+    @log_estimator_scope
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples = x.shape[0]
-            sample_weight *= compute_class_weight(
-                class_weight_meta=self.class_weight,
-                y=self.classes_[y],
-                classes=self.classes_,
-                return_sample_weight=True,
-            )
+        n_samples = x.shape[0]
+        sample_weight *= compute_class_weight(
+            class_weight_meta=self.class_weight,
+            y=self.classes_[y],
+            classes=self.classes_,
+            return_sample_weight=True,
+        )
 
-            is_warm_start = self._is_fitted and self.warm_start
+        is_warm_start = self._is_fitted and self.warm_start
 
-            if not is_warm_start:
-                match self.batch_size:
-                    case int():
-                        self.batch_size_ = self.batch_size
-                    case "auto":
-                        n_samples = x.shape[0]
-                        self.batch_size_ = init_batch_size(n_samples)
+        if not is_warm_start:
+            match self.batch_size:
+                case int():
+                    self.batch_size_ = self.batch_size
+                case "auto":
+                    n_samples = x.shape[0]
+                    self.batch_size_ = init_batch_size(n_samples)
 
-                if self.n_classes_ > 2:
-                    self.n_components_ = self.n_classes_
-                    self.loss_ = CrossEntropyLoss(n_classes=self.n_classes_)
-                else:
-                    self.n_components_ = 1
-                    self.loss_ = BCELoss()
+            if self.n_classes_ > 2:
+                self.n_components_ = self.n_classes_
+                self.loss_ = CrossEntropyLoss(n_classes=self.n_classes_)
+            else:
+                self.n_components_ = 1
+                self.loss_ = BCELoss()
 
-            y_float = y.astype(np.float64)
+        y_float = y.astype(np.float64)
 
-            match self.solver:
-                case "newton":
-                    scope_logger.info("Fitting using the Newton's method...")
-                    self._fit_newton_method(x, y_float, sample_weight)
-                case "gradient":
-                    scope_logger.info("Fitting using the gradient descent...")
-                    self._fit_gradient(x, y_float, sample_weight)
+        match self.solver:
+            case "newton":
+                logger.info("Fitting using the Newton's method...")
+                self._fit_newton_method(x, y_float, sample_weight)
+            case "gradient":
+                logger.info("Fitting using the gradient descent...")
+                self._fit_gradient(x, y_float, sample_weight)
 
+    @log_estimator_scope
     def _fit_newton_method(
         self, x: Float2D, y: Float1D, sample_weight: Float1D
     ) -> None:
@@ -184,320 +188,313 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
         To lower Hessian computation complexity a block-diagonal approximation is used that ignores cross-class correlations (omit the off-diagonal entries).
         The raw Hessian is computed directly from the model predictions (without expanding the hypothesis) and projected into the feature space.
         """
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples, n_features = x.shape
+        n_samples, n_features = x.shape
 
-            is_warm_start = self._is_fitted and self.warm_start
+        is_warm_start = self._is_fitted and self.warm_start
 
-            # init the coefficients
-            if not is_warm_start:
-                self.intercept_ = np.zeros(self.n_components_, dtype=np.float64)
-                self.theta_ = np.zeros(
-                    (self.n_components_, n_features), dtype=np.float64
+        # init the coefficients
+        if not is_warm_start:
+            self.intercept_ = np.zeros(self.n_components_, dtype=np.float64)
+            self.theta_ = np.zeros((self.n_components_, n_features), dtype=np.float64)
+
+        if self.fit_intercept:
+            X = np.concat([np.ones((n_samples, 1)), x], axis=1)
+        else:
+            X = x
+
+        n_features_X = X.shape[1]
+
+        match self.penalty:
+            case "l1":
+                penalty_cost = lambda w: (1.0 / self.C) * np.sum(np.abs(w))
+                penalty_grad = lambda w: 0.0
+                penalty_hessian = 0.0
+                penalty_proximal_step = lambda w: (
+                    np.sign(w) * np.maximum(np.abs(w) - (1.0 / self.C), 0.0)
                 )
+            case "l2":
+                penalty_cost = lambda w: (0.5 / self.C) * np.sum(w**2)
+                penalty_grad = lambda w: (1.0 / self.C) * w
+                penalty_hessian = 1.0 / self.C
+                penalty_proximal_step = lambda w: w
+            case None:
+                penalty_cost = lambda w: 0.0
+                penalty_grad = lambda w: 0.0
+                penalty_hessian = 0.0
+                penalty_proximal_step = lambda w: w
 
+        # stopping criterion
+        n_iter_no_change = 5
+
+        cur_iter_no_change = 0
+        best_cost = np.inf
+        verbose_interval = 10
+
+        pbar = tqdm(
+            desc="Running the Newton's method...",
+            total=self.max_iter,
+            mininterval=0.5,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+
+        sw_sum = sample_weight.sum()
+
+        raw_grad = np.empty((n_samples, self.n_components_), dtype=np.float64)
+        grad = np.empty((n_features_X, self.n_components_), dtype=np.float64)
+        raw_hessian = np.empty((n_samples, self.n_components_), dtype=np.float64)
+        H_k = np.empty((n_features_X, n_features_X), dtype=np.float64)
+
+        # adapt to both binary and multiclass
+        # only use as effictive links for Loss class
+        if self.n_components_ == 1:
+            raw_grad_view = raw_grad[:, 0]
+            raw_hessian_view = raw_hessian[:, 0]
+        else:
+            raw_grad_view = raw_grad
+            raw_hessian_view = raw_hessian
+
+        prev_cost = np.inf
+        cur_iter = 0
+        for cur_iter in range(self.max_iter):
             if self.fit_intercept:
-                X = np.concat([np.ones((n_samples, 1)), x], axis=1)
+                # ignore dummy feature
+                y_logits = self._decision_function(X[:, 1:])
             else:
-                X = x
+                y_logits = self._decision_function(X)
 
-            n_features_X = X.shape[1]
+            cost = self.loss_(y, y_logits, sample_weight)
 
-            match self.penalty:
-                case "l1":
-                    penalty_cost = lambda w: (1.0 / self.C) * np.sum(np.abs(w))
-                    penalty_grad = lambda w: 0.0
-                    penalty_hessian = 0.0
-                    penalty_proximal_step = lambda w: (
-                        np.sign(w) * np.maximum(np.abs(w) - (1.0 / self.C), 0.0)
-                    )
-                case "l2":
-                    penalty_cost = lambda w: (0.5 / self.C) * np.sum(w**2)
-                    penalty_grad = lambda w: (1.0 / self.C) * w
-                    penalty_hessian = 1.0 / self.C
-                    penalty_proximal_step = lambda w: w
-                case None:
-                    penalty_cost = lambda w: 0.0
-                    penalty_grad = lambda w: 0.0
-                    penalty_hessian = 0.0
-                    penalty_proximal_step = lambda w: w
-
-            # stopping criterion
-            n_iter_no_change = 5
-
-            cur_iter_no_change = 0
-            best_cost = np.inf
-            verbose_interval = 10
-
-            pbar = tqdm(
-                desc="Running the Newton's method...",
-                total=self.max_iter,
-                mininterval=0.5,
-                disable=self.verbose == VerboseLevel.SILENT,
+            self.loss_.gradient_hessian(
+                y_true=y,
+                raw_prediction=y_logits,
+                sample_weight=sample_weight,
+                gradient_out=raw_grad_view,
+                hessian_out=raw_hessian_view,
             )
 
-            sw_sum = sample_weight.sum()
+            grad[:] = X.T @ raw_grad
+            grad[:] = safe_divide(grad, sw_sum)
 
-            raw_grad = np.empty((n_samples, self.n_components_), dtype=np.float64)
-            grad = np.empty((n_features_X, self.n_components_), dtype=np.float64)
-            raw_hessian = np.empty((n_samples, self.n_components_), dtype=np.float64)
-            H_k = np.empty((n_features_X, n_features_X), dtype=np.float64)
-
-            # adapt to both binary and multiclass
-            # only use as effictive links for Loss class
-            if self.n_components_ == 1:
-                raw_grad_view = raw_grad[:, 0]
-                raw_hessian_view = raw_hessian[:, 0]
+            if self.fit_intercept:
+                grad[1:] += penalty_grad(self.theta_.T)
             else:
-                raw_grad_view = raw_grad
-                raw_hessian_view = raw_hessian
+                grad += penalty_grad(self.theta_.T)
 
-            prev_cost = np.inf
-            cur_iter = 0
-            for cur_iter in range(self.max_iter):
-                if self.fit_intercept:
-                    # ignore dummy feature
-                    y_logits = self._decision_function(X[:, 1:])
-                else:
-                    y_logits = self._decision_function(X)
-
-                cost = self.loss_(y, y_logits, sample_weight)
-
-                self.loss_.gradient_hessian(
-                    y_true=y,
-                    raw_prediction=y_logits,
-                    sample_weight=sample_weight,
-                    gradient_out=raw_grad_view,
-                    hessian_out=raw_hessian_view,
-                )
-
-                grad[:] = X.T @ raw_grad
-                grad[:] = safe_divide(grad, sw_sum)
+            for k in range(self.n_components_):
+                # project into feature space
+                H_k[:] = (X.T * raw_hessian[:, k]) @ X
+                H_k[:] = safe_divide(H_k, sw_sum)
+                # numerical stability
+                H_k[np.arange(n_features_X), np.arange(n_features_X)] += EPS.LINALG_REG
 
                 if self.fit_intercept:
-                    grad[1:] += penalty_grad(self.theta_.T)
+                    H_k[np.arange(1, n_features_X), np.arange(1, n_features_X)] += (
+                        penalty_hessian
+                    )
                 else:
-                    grad += penalty_grad(self.theta_.T)
-
-                for k in range(self.n_components_):
-                    # project into feature space
-                    H_k[:] = (X.T * raw_hessian[:, k]) @ X
-                    H_k[:] = safe_divide(H_k, sw_sum)
-                    # numerical stability
                     H_k[np.arange(n_features_X), np.arange(n_features_X)] += (
-                        EPS.LINALG_REG
+                        penalty_hessian
                     )
 
-                    if self.fit_intercept:
-                        H_k[np.arange(1, n_features_X), np.arange(1, n_features_X)] += (
-                            penalty_hessian
-                        )
-                    else:
-                        H_k[np.arange(n_features_X), np.arange(n_features_X)] += (
-                            penalty_hessian
-                        )
+                newton_step_k = (np.linalg.pinv(H_k) @ grad[:, k]).ravel()
+                if self.fit_intercept:
+                    self.intercept_[k] -= newton_step_k[0]
+                    self.theta_[k] -= newton_step_k[1:]
+                else:
+                    self.theta_[k] -= newton_step_k
 
-                    newton_step_k = (np.linalg.pinv(H_k) @ grad[:, k]).ravel()
-                    if self.fit_intercept:
-                        self.intercept_[k] -= newton_step_k[0]
-                        self.theta_[k] -= newton_step_k[1:]
-                    else:
-                        self.theta_[k] -= newton_step_k
+            self.theta_ = penalty_proximal_step(self.theta_)
+            cost += penalty_cost(self.theta_)
 
-                self.theta_ = penalty_proximal_step(self.theta_)
-                cost += penalty_cost(self.theta_)
-
-                # stopping criterion
-                if cost < best_cost:
-                    if cost < best_cost - self.tol:
-                        cur_iter_no_change = 0
-                    else:
-                        cur_iter_no_change += 1
-                    best_cost = cost
+            # stopping criterion
+            if cost < best_cost:
+                if cost < best_cost - self.tol:
+                    cur_iter_no_change = 0
                 else:
                     cur_iter_no_change += 1
+                best_cost = cost
+            else:
+                cur_iter_no_change += 1
 
-                if cur_iter % verbose_interval == 0:
-                    scope_logger.debug(
-                        f"Epoch: {cur_iter} | Best cost: {best_cost:.6f} | Cost: {cost:.6f} | Cost diff: {(cost - prev_cost):.6f}"
-                    )
-                    prev_cost = cost
-
-                # check stopping criterion
-                if cur_iter_no_change == n_iter_no_change:
-                    scope_logger.info("Converged successfully (within the tolerance)")
-                    break
-
-                pbar.update(1)
-
-            pbar.close()
-
-            if cur_iter == self.max_iter:
-                scope_logger.warning(
-                    "Failed to converge, stopping criterion (maximum number of epochs) reached"
+            if cur_iter % verbose_interval == 0:
+                logger.debug(
+                    f"Epoch: {cur_iter} | Best cost: {best_cost:.6f} | Cost: {cost:.6f} | Cost diff: {(cost - prev_cost):.6f}"
                 )
+                prev_cost = cost
 
-            scope_logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
+            # check stopping criterion
+            if cur_iter_no_change == n_iter_no_change:
+                logger.info("Converged successfully (within the tolerance)")
+                break
 
+            pbar.update(1)
+
+        pbar.close()
+
+        if cur_iter == self.max_iter:
+            logger.warning(
+                "Failed to converge, stopping criterion (maximum number of epochs) reached"
+            )
+
+        logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
+
+    @log_estimator_scope
     def _fit_gradient(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
         """Gradient descent solver.
 
         Supports l1 and l2 penalties. For l1, ISTA is used to avoid near-zero oscillation which is inherent in case of subgradients.
         ISTA source: https://junwei-lu.github.io/bst236/chapter_optimization/proximal_gradient_descent/#example-lasso.
         """
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples, n_features = x.shape
+        n_samples, n_features = x.shape
 
-            is_warm_start = self._is_fitted and self.warm_start
+        is_warm_start = self._is_fitted and self.warm_start
 
-            # init the coefficients
-            if not is_warm_start:
-                self.intercept_ = np.zeros(self.n_components_, dtype=np.float64)
-                self.theta_ = np.zeros(
-                    (self.n_components_, n_features), dtype=np.float64
+        # init the coefficients
+        if not is_warm_start:
+            self.intercept_ = np.zeros(self.n_components_, dtype=np.float64)
+            self.theta_ = np.zeros((self.n_components_, n_features), dtype=np.float64)
+            self.eta_ = self.eta
+
+        if self.fit_intercept:
+            # add dummy for intercept
+            X = np.concat([np.ones((n_samples, 1)), x], axis=1)
+        else:
+            X = x
+
+        match self.penalty:
+            case "l1":
+                penalty_cost = lambda w: (1.0 / self.C) * np.abs(w).sum()
+                # penalty_grad = lambda w: (1.0 / self.C) * np.sign(w)
+                penalty_grad = lambda w: 0.0
+                penalty_proximal_step = lambda w, threshold: (
+                    np.sign(w) * np.maximum(np.abs(w) - threshold, 0.0)
                 )
-                self.eta_ = self.eta
+            case "l2":
+                penalty_cost = lambda w: (0.5 / self.C) * np.sum(w**2)
+                penalty_grad = lambda w: (1.0 / self.C) * w
+                penalty_proximal_step = lambda w, _: w
+            case None:
+                penalty_cost = lambda w: 0.0
+                penalty_grad = lambda w: 0.0
+                penalty_proximal_step = lambda w, _: w
 
-            if self.fit_intercept:
-                # add dummy for intercept
-                X = np.concat([np.ones((n_samples, 1)), x], axis=1)
-            else:
-                X = x
+        indices = np.arange(n_samples)
+        # take all data (with possible incomplete latest batch)
+        n_batches = (n_samples + self.batch_size_ - 1) // self.batch_size_
 
-            match self.penalty:
-                case "l1":
-                    penalty_cost = lambda w: (1.0 / self.C) * np.abs(w).sum()
-                    # penalty_grad = lambda w: (1.0 / self.C) * np.sign(w)
-                    penalty_grad = lambda w: 0.0
-                    penalty_proximal_step = lambda w, threshold: (
-                        np.sign(w) * np.maximum(np.abs(w) - threshold, 0.0)
+        # stopping criterion
+        n_iter_no_change = 10
+
+        cur_iter_no_change = 0
+        best_cost = np.inf
+        verbose_interval = 10
+
+        pbar = tqdm(
+            desc="Running gradient descent...",
+            total=self.max_iter,
+            mininterval=0.5,
+            disable=self._verbose == VerboseLevel.SILENT,
+        )
+
+        # loss and raw gradient placeholder on the full batch size
+        full_loss = np.empty(self.batch_size_, dtype=np.float64)
+        full_raw_grad = np.empty(
+            (self.batch_size_, self.n_components_), dtype=np.float64
+        )
+
+        # adapt to both binary and multiclass
+        # only use as effictive link for Loss class
+        if self.n_components_ == 1:
+            full_raw_grad_view = full_raw_grad[:, 0]
+        else:
+            full_raw_grad_view = full_raw_grad
+
+        prev_cost = np.inf
+        cur_iter = 0
+        for cur_iter in range(self.max_iter):
+            self._rng.shuffle(indices)
+            cost = 0
+
+            for i in range(n_batches):
+                b_idx = indices[i * self.batch_size_ : (i + 1) * self.batch_size_]
+                b_len = len(b_idx)
+
+                b_X = X[b_idx]
+                b_y = y[b_idx]
+                b_w = sample_weight[b_idx]
+
+                if self.fit_intercept:
+                    # ignore dummy feature
+                    b_y_logits = self._decision_function(b_X[:, 1:])
+                else:
+                    b_y_logits = self._decision_function(b_X)
+
+                self.loss_.loss_gradient(
+                    y_true=b_y,
+                    raw_prediction=b_y_logits,
+                    sample_weight=b_w,
+                    loss_out=full_loss[:b_len],
+                    gradient_out=full_raw_grad_view[:b_len],
+                )
+
+                cost += full_loss[:b_len].sum()
+
+                grad = b_X.T @ full_raw_grad[:b_len]
+                grad[:] = safe_divide(grad, b_w.sum())
+
+                if self.fit_intercept:
+                    self.intercept_ -= self.eta_ * grad[0]
+                    self.theta_ -= self.eta_ * (
+                        grad[1:].T + penalty_grad(self.theta_) / n_batches
                     )
-                case "l2":
-                    penalty_cost = lambda w: (0.5 / self.C) * np.sum(w**2)
-                    penalty_grad = lambda w: (1.0 / self.C) * w
-                    penalty_proximal_step = lambda w, _: w
-                case None:
-                    penalty_cost = lambda w: 0.0
-                    penalty_grad = lambda w: 0.0
-                    penalty_proximal_step = lambda w, _: w
+                else:
+                    self.theta_ -= self.eta_ * (
+                        grad.T + penalty_grad(self.theta_) / n_batches
+                    )
 
-            indices = np.arange(n_samples)
-            # take all data (with possible incomplete latest batch)
-            n_batches = (n_samples + self.batch_size_ - 1) // self.batch_size_
+                # proximal step for L1, identity otherwise
+                self.theta_[:] = penalty_proximal_step(
+                    self.theta_, self.eta_ / (self.C * n_batches)
+                )
 
+            cost = cost / sample_weight.sum() + penalty_cost(self.theta_)
             # stopping criterion
-            n_iter_no_change = 10
-
-            cur_iter_no_change = 0
-            best_cost = np.inf
-            verbose_interval = 10
-
-            pbar = tqdm(
-                desc="Running gradient descent...",
-                total=self.max_iter,
-                mininterval=0.5,
-                disable=self._verbose == VerboseLevel.SILENT,
-            )
-
-            # loss and raw gradient placeholder on the full batch size
-            full_loss = np.empty(self.batch_size_, dtype=np.float64)
-            full_raw_grad = np.empty(
-                (self.batch_size_, self.n_components_), dtype=np.float64
-            )
-
-            # adapt to both binary and multiclass
-            # only use as effictive link for Loss class
-            if self.n_components_ == 1:
-                full_raw_grad_view = full_raw_grad[:, 0]
-            else:
-                full_raw_grad_view = full_raw_grad
-
-            prev_cost = np.inf
-            cur_iter = 0
-            for cur_iter in range(self.max_iter):
-                self._rng.shuffle(indices)
-                cost = 0
-
-                for i in range(n_batches):
-                    b_idx = indices[i * self.batch_size_ : (i + 1) * self.batch_size_]
-                    b_len = len(b_idx)
-
-                    b_X = X[b_idx]
-                    b_y = y[b_idx]
-                    b_w = sample_weight[b_idx]
-
-                    if self.fit_intercept:
-                        # ignore dummy feature
-                        b_y_logits = self._decision_function(b_X[:, 1:])
-                    else:
-                        b_y_logits = self._decision_function(b_X)
-
-                    self.loss_.loss_gradient(
-                        y_true=b_y,
-                        raw_prediction=b_y_logits,
-                        sample_weight=b_w,
-                        loss_out=full_loss[:b_len],
-                        gradient_out=full_raw_grad_view[:b_len],
-                    )
-
-                    cost += full_loss[:b_len].sum()
-
-                    grad = b_X.T @ full_raw_grad[:b_len]
-                    grad[:] = safe_divide(grad, b_w.sum())
-
-                    if self.fit_intercept:
-                        self.intercept_ -= self.eta_ * grad[0]
-                        self.theta_ -= self.eta_ * (
-                            grad[1:].T + penalty_grad(self.theta_) / n_batches
-                        )
-                    else:
-                        self.theta_ -= self.eta_ * (
-                            grad.T + penalty_grad(self.theta_) / n_batches
-                        )
-
-                    # proximal step for L1, identity otherwise
-                    self.theta_[:] = penalty_proximal_step(
-                        self.theta_, self.eta_ / (self.C * n_batches)
-                    )
-
-                cost = cost / sample_weight.sum() + penalty_cost(self.theta_)
-                # stopping criterion
-                if cost < best_cost:
-                    if cost < best_cost - self.tol:
-                        cur_iter_no_change = 0
-                    else:
-                        cur_iter_no_change += 1
-                    best_cost = cost
+            if cost < best_cost:
+                if cost < best_cost - self.tol:
+                    cur_iter_no_change = 0
                 else:
                     cur_iter_no_change += 1
-                    # adaptive lr decay
-                    if cur_iter_no_change % 2 == 0:
-                        self.eta_ *= 0.5
-                        scope_logger.debug(
-                            f"Cost hasn't changed significantly in {cur_iter_no_change} epochs. Applying learning rate decay, lr={self.eta_:.6f}"
-                        )
-
-                if cur_iter % verbose_interval == 0:
-                    scope_logger.debug(
-                        f"Epoch: {cur_iter} | Best cost: {best_cost:.6f} | Cost: {cost:.6f} | Cost diff: {(cost - prev_cost):.6f}"
+                best_cost = cost
+            else:
+                cur_iter_no_change += 1
+                # adaptive lr decay
+                if cur_iter_no_change % 2 == 0:
+                    self.eta_ *= 0.5
+                    logger.debug(
+                        f"Cost hasn't changed significantly in {cur_iter_no_change} epochs. Applying learning rate decay, lr={self.eta_:.6f}"
                     )
-                    prev_cost = cost
 
-                pbar.update(1)
-
-                # check stopping criterion
-                if cur_iter_no_change == n_iter_no_change:
-                    scope_logger.info("Converged successfully (within the tolerance)")
-                    break
-
-            pbar.close()
-
-            if cur_iter == self.max_iter:
-                scope_logger.warning(
-                    "Failed to converge, stopping criterion (maximum number of epochs) reached"
+            if cur_iter % verbose_interval == 0:
+                logger.debug(
+                    f"Epoch: {cur_iter} | Best cost: {best_cost:.6f} | Cost: {cost:.6f} | Cost diff: {(cost - prev_cost):.6f}"
                 )
+                prev_cost = cost
 
-            scope_logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
+            pbar.update(1)
+
+            # check stopping criterion
+            if cur_iter_no_change == n_iter_no_change:
+                logger.info("Converged successfully (within the tolerance)")
+                break
+
+        pbar.close()
+
+        if cur_iter == self.max_iter:
+            logger.warning(
+                "Failed to converge, stopping criterion (maximum number of epochs) reached"
+            )
+
+        logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
 
     def _decision_function(self, x: Float2D) -> Float1D | Float2D:
         z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T

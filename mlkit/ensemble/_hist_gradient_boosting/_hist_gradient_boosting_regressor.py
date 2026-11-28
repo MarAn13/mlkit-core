@@ -1,3 +1,4 @@
+import logging
 from typing import ClassVar, Literal, Self
 
 import numpy as np
@@ -5,7 +6,7 @@ from numpy.typing import ArrayLike
 
 from mlkit.base import BaseRegressor, _fit_context
 from mlkit.dummy import DummyRegressor
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._typing import (
     Float1D,
@@ -16,6 +17,8 @@ from mlkit.utils._typing import (
 )
 
 from ._base import BaseHistGradientBoosting
+
+logger = logging.getLogger(__name__)
 
 
 class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
@@ -102,6 +105,7 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         self.loss = loss
 
     @_fit_context
+    @log_estimator_scope
     def fit(
         self,
         x: ArrayLike,
@@ -115,12 +119,9 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         is_warm_start = self._is_fitted and self.warm_start
 
         if is_warm_start and self.n_iter_ >= self.max_iter:
-            with scope_logger_level(
-                self.__class__.__name__, self._verbose
-            ) as scope_logger:
-                scope_logger.warning(
-                    f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified max_iter ({self.max_iter}). Skip training..."
-                )
+            logger.warning(
+                f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified max_iter ({self.max_iter}). Skip training..."
+            )
             return self
 
         x_arr, y_arr, sw_arr = self._validate_data(

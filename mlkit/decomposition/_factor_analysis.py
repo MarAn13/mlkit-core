@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass, field
 from typing import ClassVar, Literal
 
@@ -5,7 +6,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection, TransformerMixin
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
     Float1D,
@@ -15,6 +16,8 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 from mlkit.utils._validation import Interval
+
+logger = logging.getLogger(__name__)
 
 
 class FactorAnalysis(BaseProjection, TransformerMixin[Float2D]):
@@ -114,107 +117,104 @@ class FactorAnalysis(BaseProjection, TransformerMixin[Float2D]):
         self.verbose = verbose
 
     def _fit(self, x: Float2D) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples, n_features = x.shape
+        n_samples, n_features = x.shape
 
-            if self.n_components is None:
-                self.n_components = n_features
+        if self.n_components is None:
+            self.n_components = n_features
 
-            if self.n_components > min(n_samples, n_features):
-                raise ValueError(
-                    f"n_components={self.n_components} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
+        if self.n_components > min(n_samples, n_features):
+            raise ValueError(
+                f"n_components={self.n_components} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
+            )
+
+        best_iter = self.FitIter.make_empty()
+        for i in range(self.n_init):
+            logger.debug(f"Initialization {i}")
+
+            means, psi, Lambda = self._init_fn(x)
+
+            # doesn't change during the iteration
+            x_centered = x - means
+
+            # run iteration
+            converged = False
+            log_lls = []
+            prev_log_ll = -np.inf
+            for j in range(self.max_iter):
+                # E-step
+                Phi = np.diag(psi)
+                cov = Lambda @ Lambda.T + Phi
+                cov = self._get_reg_matrix(cov)
+                _util = Lambda.T @ np.linalg.inv(cov)
+                # posterior means of z given x
+                means_zx = _util @ x_centered.T
+                # posterior covariance of z given x
+                cov_zx = np.eye(self.n_components) - _util @ Lambda
+
+                # M-step
+                _util = means_zx @ means_zx.T + cov_zx
+                _util = self._get_reg_matrix(_util)
+                Lambda = x_centered.T @ means_zx.T @ np.linalg.inv(_util)
+                Phi = (
+                    x_centered.T @ x_centered
+                    - x_centered.T @ means_zx.T @ Lambda.T
+                    - Lambda @ means_zx @ x_centered
+                    + Lambda @ (means_zx @ means_zx.T + cov_zx) @ Lambda.T
+                )
+                Phi /= n_samples
+                psi = np.diag(Phi)
+                # numerical stability
+                psi = np.maximum(psi, 1e-8)
+
+                # convergence check
+                cov = Lambda @ Lambda.T + np.diag(psi)
+                cov = self._get_reg_matrix(cov)
+                log_likelihood = self._get_log_gaussian(x_centered, cov).sum()
+                log_lls.append(log_likelihood)
+                ll_change = log_likelihood - prev_log_ll
+                if abs(ll_change) < self.tol:
+                    converged = True
+
+                prev_log_ll = log_likelihood
+
+                if (j + 1) % self.verbose_interval == 0:
+                    logger.debug(
+                        f"Iteration: {j + 1} | Log-likelihood change: {ll_change:.4f}"
+                    )
+
+                if converged:
+                    break
+
+            log = "Initialization"
+            log += " converged." if converged else " did not converge."
+            log += f" | Log-likelihood: {log_likelihood:.4f}"
+            logger.debug(log)
+
+            if log_likelihood > best_iter.log_ll:
+                best_iter = self.FitIter(
+                    log_likelihood, log_lls, converged, means, psi, Lambda, j + 1
                 )
 
-            best_iter = self.FitIter.make_empty()
-            for i in range(self.n_init):
-                scope_logger.debug(f"Initialization {i}")
+        if not best_iter.converged:
+            logger.warning(
+                "Best performing initialization did not converge. You might want to increase 'max_iter'"
+            )
 
-                means, psi, Lambda = self._init_fn(x)
+        self.mean_ = best_iter.means
+        self.components_ = best_iter.Lambda.T
+        self.noise_variance_ = best_iter.psi
+        self.loglike_ = best_iter.loglike_
+        self.n_iter_ = best_iter.n_iter
 
-                # doesn't change during the iteration
-                x_centered = x - means
-
-                # run iteration
-                converged = False
-                log_lls = []
-                prev_log_ll = -np.inf
-                for j in range(self.max_iter):
-                    # E-step
-                    Phi = np.diag(psi)
-                    cov = Lambda @ Lambda.T + Phi
-                    cov = self._get_reg_matrix(cov)
-                    _util = Lambda.T @ np.linalg.inv(cov)
-                    # posterior means of z given x
-                    means_zx = _util @ x_centered.T
-                    # posterior covariance of z given x
-                    cov_zx = np.eye(self.n_components) - _util @ Lambda
-
-                    # M-step
-                    _util = means_zx @ means_zx.T + cov_zx
-                    _util = self._get_reg_matrix(_util)
-                    Lambda = x_centered.T @ means_zx.T @ np.linalg.inv(_util)
-                    Phi = (
-                        x_centered.T @ x_centered
-                        - x_centered.T @ means_zx.T @ Lambda.T
-                        - Lambda @ means_zx @ x_centered
-                        + Lambda @ (means_zx @ means_zx.T + cov_zx) @ Lambda.T
-                    )
-                    Phi /= n_samples
-                    psi = np.diag(Phi)
-                    # numerical stability
-                    psi = np.maximum(psi, 1e-8)
-
-                    # convergence check
-                    cov = Lambda @ Lambda.T + np.diag(psi)
-                    cov = self._get_reg_matrix(cov)
-                    log_likelihood = self._get_log_gaussian(x_centered, cov).sum()
-                    log_lls.append(log_likelihood)
-                    ll_change = log_likelihood - prev_log_ll
-                    if abs(ll_change) < self.tol:
-                        converged = True
-
-                    prev_log_ll = log_likelihood
-
-                    if (j + 1) % self.verbose_interval == 0:
-                        scope_logger.debug(
-                            f"Iteration: {j + 1} | Log-likelihood change: {ll_change:.4f}"
-                        )
-
-                    if converged:
-                        break
-
-                log = "Initialization"
-                log += " converged." if converged else " did not converge."
-                log += f" | Log-likelihood: {log_likelihood:.4f}"
-                scope_logger.debug(log)
-
-                if log_likelihood > best_iter.log_ll:
-                    best_iter = self.FitIter(
-                        log_likelihood, log_lls, converged, means, psi, Lambda, j + 1
-                    )
-
-            if not best_iter.converged:
-                scope_logger.warning(
-                    "Best performing initialization did not converge. You might want to increase 'max_iter'"
-                )
-
-            self.mean_ = best_iter.means
-            self.components_ = best_iter.Lambda.T
-            self.noise_variance_ = best_iter.psi
-            self.loglike_ = best_iter.loglike_
-            self.n_iter_ = best_iter.n_iter
-
-            match self.rotation:
-                case "varimax":
-                    _, R_var = self._apply_rotation_varimax(self.components_.T)
-                    self.rotation_ = R_var
-                case "promax":
-                    _, R_pro = self._apply_rotation_promax(
-                        self.components_.T, self.power_k
-                    )
-                    self.rotation_ = R_pro
-                case _:
-                    self.rotation_ = np.eye(self.n_components)
+        match self.rotation:
+            case "varimax":
+                _, R_var = self._apply_rotation_varimax(self.components_.T)
+                self.rotation_ = R_var
+            case "promax":
+                _, R_pro = self._apply_rotation_promax(self.components_.T, self.power_k)
+                self.rotation_ = R_pro
+            case _:
+                self.rotation_ = np.eye(self.n_components)
 
     def _init_fn(self, x: Float2D) -> tuple[Float1D, Float1D, Float2D]:
         """Computes initial estimates for means, psi and Lambda.
@@ -301,6 +301,7 @@ class FactorAnalysis(BaseProjection, TransformerMixin[Float2D]):
         matrix = matrix + np.eye(*matrix.shape) * EPS.LINALG_REG
         return matrix
 
+    @log_estimator_scope
     def _apply_rotation_varimax(self, Lambda: Float2D):
         """Perform varimax (orthogonal) rotation on a factor loading matrix.
 
@@ -316,46 +317,45 @@ class FactorAnalysis(BaseProjection, TransformerMixin[Float2D]):
             The orthogonally rotated factor loading matrix of shape `(n_features, n_components)`.
             The orthogonal rotation matrix of shape `(n_components, n_components)`.
         """
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            # init R as an otrhonormal matrix
-            A = self._rng.uniform(size=(self.n_components, self.n_components))
-            R, _ = np.linalg.qr(A)
+        # init R as an otrhonormal matrix
+        A = self._rng.uniform(size=(self.n_components, self.n_components))
+        R, _ = np.linalg.qr(A)
 
-            Lambda_rot = np.empty_like(Lambda)
-            converged = False
+        Lambda_rot = np.empty_like(Lambda)
+        converged = False
 
-            # run varimax optimization
-            for i in range(self.max_iter):
-                R_old = R.copy()
+        # run varimax optimization
+        for i in range(self.max_iter):
+            R_old = R.copy()
 
-                Lambda_rot[:] = Lambda @ R
+            Lambda_rot[:] = Lambda @ R
 
-                scale_factor = 1.0
-                A = (
-                    Lambda_rot** 3
-                    - scale_factor
-                    / self.n_features_in_
-                    * Lambda_rot
-                    * np.diag(Lambda_rot.T @ Lambda_rot)
-                )
+            scale_factor = 1.0
+            A = (
+                Lambda_rot** 3
+                - scale_factor
+                / self.n_features_in_
+                * Lambda_rot
+                * np.diag(Lambda_rot.T @ Lambda_rot)
+            )
 
-                U, _, Vt = np.linalg.svd(Lambda.T @ A)
-                R = U @ Vt
+            U, _, Vt = np.linalg.svd(Lambda.T @ A)
+            R = U @ Vt
 
-                norm_diff = np.linalg.norm(R - R_old)
-                scope_logger.debug(f"Iteration: {i} | Norm difference: {norm_diff}")
-                if norm_diff < self.tol:
-                    converged = True
-                    break
+            norm_diff = np.linalg.norm(R - R_old)
+            logger.debug(f"Iteration: {i} | Norm difference: {norm_diff}")
+            if norm_diff < self.tol:
+                converged = True
+                break
 
-            if not converged:
-                scope_logger.warning(
-                    "Varimax rotation did not converge. You might want to increase 'max_iter' or/and 'tol'"
-                )
+        if not converged:
+            logger.warning(
+                "Varimax rotation did not converge. You might want to increase 'max_iter' or/and 'tol'"
+            )
 
-            Lambda_var = Lambda @ R
+        Lambda_var = Lambda @ R
 
-            return Lambda_var, R
+        return Lambda_var, R
 
     def _apply_rotation_promax(self, Lambda: Float2D, k: float):
         """Perform oblique promax rotation on a factor loading matrix.

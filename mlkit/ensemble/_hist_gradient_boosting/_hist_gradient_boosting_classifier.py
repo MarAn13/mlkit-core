@@ -1,3 +1,4 @@
+import logging
 from typing import ClassVar, Literal, Self
 
 import numpy as np
@@ -10,7 +11,7 @@ from mlkit.base import (
     _fit_context,
 )
 from mlkit.dummy import DummyClassifier
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._ops import EPS, encode_class_labels
 from mlkit.utils._typing import (
@@ -23,6 +24,8 @@ from mlkit.utils._typing import (
 )
 
 from ._base import BaseHistGradientBoosting
+
+logger = logging.getLogger(__name__)
 
 
 class HistGradientBoostingClassifier(
@@ -113,6 +116,7 @@ class HistGradientBoostingClassifier(
         self.class_weight = class_weight
 
     @_fit_context
+    @log_estimator_scope
     def fit(
         self,
         x: ArrayLike,
@@ -126,12 +130,9 @@ class HistGradientBoostingClassifier(
         is_warm_start = self._is_fitted and self.warm_start
 
         if is_warm_start and self.n_iter_ >= self.max_iter:
-            with scope_logger_level(
-                self.__class__.__name__, self._verbose
-            ) as scope_logger:
-                scope_logger.warning(
-                    f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified max_iter ({self.max_iter}). Skip training..."
-                )
+            logger.warning(
+                f"The number of currently fitted estimators ({self.n_iter_}) is equal or exceeds the specified max_iter ({self.max_iter}). Skip training..."
+            )
             return self
 
         x_arr, y_arr, sw_arr = self._validate_data(

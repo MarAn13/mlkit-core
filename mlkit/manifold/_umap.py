@@ -1,3 +1,4 @@
+import logging
 from typing import ClassVar, Literal
 
 import numpy as np
@@ -8,7 +9,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseProjection
 from mlkit.metrics import pairwise_distances
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import EPS, safe_divide
 from mlkit.utils._typing import (
     Float2D,
@@ -20,6 +21,8 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 from ._ops import init_pca, init_random, init_spectral
+
+logger = logging.getLogger(__name__)
 
 
 class UMAP(BaseProjection):
@@ -104,143 +107,139 @@ class UMAP(BaseProjection):
         self.random_state = random_state
         self.verbose = verbose
 
+    @log_estimator_scope
     def _fit(self, x: Float2D) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples, n_features = x.shape
+        n_samples, n_features = x.shape
 
-            if self.n_components >= n_samples:
-                raise ValueError(
-                    f"n_components={self.n_components} must be less than n_samples={n_samples}"
-                )
-
-            if self.metric_params is None:
-                metric_params = {}
-            else:
-                metric_params = self.metric_params
-
-            distance = pairwise_distances(
-                x, y=None, metric=self.metric, **metric_params
+        if self.n_components >= n_samples:
+            raise ValueError(
+                f"n_components={self.n_components} must be less than n_samples={n_samples}"
             )
-            distance = distance.astype(np.float32)
 
-            p_ij = _optimize_sigma(distance, self.n_neighbors)
+        if self.metric_params is None:
+            metric_params = {}
+        else:
+            metric_params = self.metric_params
 
-            scope_logger.debug("Initializing low-dimensional feature-space...")
+        distance = pairwise_distances(x, y=None, metric=self.metric, **metric_params)
+        distance = distance.astype(np.float32)
 
-            init_method = self.init
-            if self.init == "pca" and self.n_components > min(n_samples, n_features):
-                scope_logger.warning(
-                    "PCA initialization can't be applied when n_components > min(n_samples, n_features). Falling back to init='spectral'..."
+        p_ij = _optimize_sigma(distance, self.n_neighbors)
+
+        logger.debug("Initializing low-dimensional feature-space...")
+
+        init_method = self.init
+        if self.init == "pca" and self.n_components > min(n_samples, n_features):
+            logger.warning(
+                "PCA initialization can't be applied when n_components > min(n_samples, n_features). Falling back to init='spectral'..."
+            )
+            init_method = "spectral"
+
+        match init_method:
+            case "random":
+                y = init_random(
+                    n_samples=n_samples,
+                    n_components=self.n_components,
+                    rng=self._rng,
                 )
-                init_method = "spectral"
+            case "pca":
+                y = init_pca(x=x, n_components=self.n_components, rng=self._rng)
+            case "spectral":
+                y = init_spectral(
+                    p_ij=p_ij, n_components=self.n_components, rng=self._rng
+                )
 
-            match init_method:
-                case "random":
-                    y = init_random(
-                        n_samples=n_samples,
-                        n_components=self.n_components,
-                        rng=self._rng,
-                    )
-                case "pca":
-                    y = init_pca(x=x, n_components=self.n_components, rng=self._rng)
-                case "spectral":
-                    y = init_spectral(
-                        p_ij=p_ij, n_components=self.n_components, rng=self._rng
-                    )
-
-                    if y is None:
-                        if self.n_components <= min(n_samples, n_features):
-                            scope_logger.warning(
-                                "Spectral initialization failed. Falling back to init='pca'..."
-                            )
-                            y = init_pca(
-                                x=x, n_components=self.n_components, rng=self._rng
-                            )
-                        else:
-                            scope_logger.warning(
-                                "Spectral initialization failed. Falling back to init='random'..."
-                            )
-                            y = init_random(
-                                n_samples=n_samples,
-                                n_components=self.n_components,
-                                rng=self._rng,
-                            )
-                case _ if isinstance(self.init, np.ndarray):
-                    if self.init.shape != (
-                        n_samples,
-                        self.n_components,
-                    ):
-                        raise ValueError(
-                            f"Expected init of shape (n_samples, n_components), got {self.init.shape}"
+                if y is None:
+                    if self.n_components <= min(n_samples, n_features):
+                        logger.warning(
+                            "Spectral initialization failed. Falling back to init='pca'..."
                         )
-
-                    y = self.init.copy()
-
-            y = y.astype(np.float32)
-
-            scope_logger.debug("Fitting parameters to the curve...")
-            a, b = self._fit_parameters()
-
-            # exponential decay
-            steps = np.arange(self.max_iter, dtype=np.float32)
-            lr = self.init_lr * (0.985**steps)
-
-            pbar = tqdm(
-                desc="Running low-dimensional distribution optimization...",
-                total=self.max_iter,
-                mininterval=0.5,
-                disable=self._verbose == VerboseLevel.SILENT,
-            )
-
-            iter_idx = 0
-            cost = np.inf
-            _iter_no_progress = 0
-            # low-dimensional distribution optimization
-            for iter_idx in range(self.max_iter):
-                total_grad = _compute_gradient_step(
-                    y, p_ij, a, b, n_negative_samples=5, _rng=self._rng
-                )
-                y -= lr[iter_idx] * total_grad
-
-                pbar.update(1)
-
-                # stopping criteria check
-                if iter_idx % 50 == 0:
-                    distance_y = pairwise_distances(
-                        y, y=None, metric="euclidean", **metric_params
-                    )
-                    distance_y = distance.astype(np.float32)
-                    q_ij = 1.0 / (1.0 + a * (distance_y + 0.001) ** (2.0 * b))
-
-                    prev_cost = cost
-                    cost = self._cost_fn(p_ij, q_ij) / n_samples
-
-                    scope_logger.debug(
-                        f"Iteration: {iter_idx} | Cost: {cost:.4f} | Cost-diff: {(prev_cost - cost):.4f}"
-                    )
-
-                    if prev_cost - cost < 1e-6:
-                        _iter_no_progress += 50
+                        y = init_pca(x=x, n_components=self.n_components, rng=self._rng)
                     else:
-                        _iter_no_progress = 0
-
-                    if _iter_no_progress == self.n_iter_without_progress:
-                        scope_logger.warning(
-                            "Stopping criterion reached. Optimization stopped progressing (low or negative cost difference). Stopping the optimization..."
+                        logger.warning(
+                            "Spectral initialization failed. Falling back to init='random'..."
                         )
-                        break
-
-                    if np.linalg.norm(total_grad) < self.min_grad_norm:
-                        scope_logger.warning(
-                            "Stopping criterion is reached. Gradient norm is below the threshold. Stopping the optimization..."
+                        y = init_random(
+                            n_samples=n_samples,
+                            n_components=self.n_components,
+                            rng=self._rng,
                         )
-                        break
+            case _ if isinstance(self.init, np.ndarray):
+                if self.init.shape != (
+                    n_samples,
+                    self.n_components,
+                ):
+                    raise ValueError(
+                        f"Expected init of shape (n_samples, n_components), got {self.init.shape}"
+                    )
 
-            pbar.close()
+                y = self.init.copy()
 
-            self.embedding_ = y
-            self.cross_entropy_ = self._cost_fn(p_ij, q_ij) / n_samples
-            self.n_iter_ = iter_idx
+        y = y.astype(np.float32)
+
+        logger.debug("Fitting parameters to the curve...")
+        a, b = self._fit_parameters()
+
+        # exponential decay
+        steps = np.arange(self.max_iter, dtype=np.float32)
+        lr = self.init_lr * (0.985**steps)
+
+        pbar = tqdm(
+            desc="Running low-dimensional distribution optimization...",
+            total=self.max_iter,
+            mininterval=0.5,
+            disable=self._verbose == VerboseLevel.SILENT,
+        )
+
+        iter_idx = 0
+        cost = np.inf
+        _iter_no_progress = 0
+        # low-dimensional distribution optimization
+        for iter_idx in range(self.max_iter):
+            total_grad = _compute_gradient_step(
+                y, p_ij, a, b, n_negative_samples=5, _rng=self._rng
+            )
+            y -= lr[iter_idx] * total_grad
+
+            pbar.update(1)
+
+            # stopping criteria check
+            if iter_idx % 50 == 0:
+                distance_y = pairwise_distances(
+                    y, y=None, metric="euclidean", **metric_params
+                )
+                distance_y = distance.astype(np.float32)
+                q_ij = 1.0 / (1.0 + a * (distance_y + 0.001) ** (2.0 * b))
+
+                prev_cost = cost
+                cost = self._cost_fn(p_ij, q_ij) / n_samples
+
+                logger.debug(
+                    f"Iteration: {iter_idx} | Cost: {cost:.4f} | Cost-diff: {(prev_cost - cost):.4f}"
+                )
+
+                if prev_cost - cost < 1e-6:
+                    _iter_no_progress += 50
+                else:
+                    _iter_no_progress = 0
+
+                if _iter_no_progress == self.n_iter_without_progress:
+                    logger.warning(
+                        "Stopping criterion reached. Optimization stopped progressing (low or negative cost difference). Stopping the optimization..."
+                    )
+                    break
+
+                if np.linalg.norm(total_grad) < self.min_grad_norm:
+                    logger.warning(
+                        "Stopping criterion is reached. Gradient norm is below the threshold. Stopping the optimization..."
+                    )
+                    break
+
+        pbar.close()
+
+        self.embedding_ = y
+        self.cross_entropy_ = self._cost_fn(p_ij, q_ij) / n_samples
+        self.n_iter_ = iter_idx
 
     def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
         self.fit(x)

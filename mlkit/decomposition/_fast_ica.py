@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable
 from typing import ClassVar, Literal
 
@@ -5,7 +6,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection, InverseTransformerMixin, TransformerMixin
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import EPS, safe_divide
 from mlkit.utils._typing import (
     Float1D,
@@ -15,6 +16,8 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 from mlkit.utils._validation import Interval
+
+logger = logging.getLogger(__name__)
 
 
 class FastICA(
@@ -217,6 +220,7 @@ class FastICA(
 
         return EVec, EVal
 
+    @log_estimator_scope
     def _cu_parallel(self, x: Float2D, W: Float2D) -> tuple[Float2D, int]:
         """Compute "units" in parallel using symmetric decorrelation.
 
@@ -228,34 +232,34 @@ class FastICA(
             Unmixing matrix of shape `(n_components, n_components)`.
             The number of iterations.
         """
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples = x.shape[0]
+        n_samples = x.shape[0]
+        W = self._decorr_sym(W)
+
+        converged = False
+        for i in range(self.max_iter):
+            W_old = W.copy()
+
+            # negentropy approximation
+            # G is objective, g and g' are the 1-st and 2-nd derivatives
+            g, g_prime = self.fun_((W @ x.T), self.fun_args_)
+            W = x.T @ g.T / n_samples - np.mean(g_prime, axis=1, keepdims=True) * W
+
+            # decorrelation
             W = self._decorr_sym(W)
 
-            converged = False
-            for i in range(self.max_iter):
-                W_old = W.copy()
+            # convergence check
+            if max(abs(abs(np.sum(W * W_old, axis=1)) - 1)) < self.tol:
+                converged = True
+                break
 
-                # negentropy approximation
-                # G is objective, g and g' are the 1-st and 2-nd derivatives
-                g, g_prime = self.fun_((W @ x.T), self.fun_args_)
-                W = x.T @ g.T / n_samples - np.mean(g_prime, axis=1, keepdims=True) * W
+        if not converged:
+            logger.warning(
+                f"{self.algorithm!r} algorithm did not converge. You might want to increase 'max_iter' or/and 'tol'"
+            )
 
-                # decorrelation
-                W = self._decorr_sym(W)
+        return W, i + 1
 
-                # convergence check
-                if max(abs(abs(np.sum(W * W_old, axis=1)) - 1)) < self.tol:
-                    converged = True
-                    break
-
-            if not converged:
-                scope_logger.warning(
-                    f"{self.algorithm!r} algorithm did not converge. You might want to increase 'max_iter' or/and 'tol'"
-                )
-
-            return W, i + 1
-
+    @log_estimator_scope
     def _cu_deflation(self, x: Float2D, W: Float2D) -> tuple[Float2D, int]:
         """Compute "units" sequentially using deflation decorrelation.
 
@@ -267,44 +271,43 @@ class FastICA(
             Unmixing matrix of shape `(n_components, n_components)`.
             The maximum number of iterations.
         """
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples = x.shape[0]
-            n_iter = np.zeros(self.n_components_, dtype=np.int64)
-            converged = np.zeros(self.n_components_, dtype=bool)
-            for i in range(self.n_components_):
-                w = W[i].copy()
+        n_samples = x.shape[0]
+        n_iter = np.zeros(self.n_components_, dtype=np.int64)
+        converged = np.zeros(self.n_components_, dtype=bool)
+        for i in range(self.n_components_):
+            w = W[i].copy()
+            # normalize
+            w /= np.sqrt(w.T @ w)
+
+            # compute a unit
+            for j in range(self.max_iter):
+                w_old = w.copy()
+
+                # negentropy approximation
+                # G is objective, g and g' are the 1-st and 2-nd derivatives
+                g, g_prime = self.fun_((w @ x.T), self.fun_args_)
+                w = x.T @ g / n_samples - np.mean(g_prime) * w
+                w /= np.linalg.norm(w, ord=2)
+
+                # decorrelation
+                w -= w @ W[:i].T @ W[:i]
                 # normalize
                 w /= np.sqrt(w.T @ w)
 
-                # compute a unit
-                for j in range(self.max_iter):
-                    w_old = w.copy()
+                # convergence check
+                if abs(abs(np.dot(w, w_old)) - 1) < self.tol:
+                    converged[i] = True
+                    break
 
-                    # negentropy approximation
-                    # G is objective, g and g' are the 1-st and 2-nd derivatives
-                    g, g_prime = self.fun_((w @ x.T), self.fun_args_)
-                    w = x.T @ g / n_samples - np.mean(g_prime) * w
-                    w /= np.linalg.norm(w, ord=2)
+            W[i] = w
+            n_iter[i] = j + 1
 
-                    # decorrelation
-                    w -= w @ W[:i].T @ W[:i]
-                    # normalize
-                    w /= np.sqrt(w.T @ w)
+        if not converged.all():
+            logger.warning(
+                f"{self.algorithm!r} algorithm did not converge fully ({converged.sum()}/{len(converged)} units converged). You might want to increase 'max_iter' or/and 'tol'"
+            )
 
-                    # convergence check
-                    if abs(abs(np.dot(w, w_old)) - 1) < self.tol:
-                        converged[i] = True
-                        break
-
-                W[i] = w
-                n_iter[i] = j + 1
-
-            if not converged.all():
-                scope_logger.warning(
-                    f"{self.algorithm!r} algorithm did not converge fully ({converged.sum()}/{len(converged)} units converged). You might want to increase 'max_iter' or/and 'tol'"
-                )
-
-            return W, n_iter.max()
+        return W, n_iter.max()
 
     def _decorr_sym(self, W: Float2D) -> Float2D:
         """Symmetric decorrelation, in which no vectors are priveleged over others.

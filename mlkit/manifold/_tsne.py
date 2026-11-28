@@ -1,3 +1,4 @@
+import logging
 from typing import ClassVar, Literal
 
 import numpy as np
@@ -7,7 +8,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseProjection
 from mlkit.metrics import pairwise_distances
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
     Float2D,
@@ -19,6 +20,8 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 from ._ops import init_pca, init_random
+
+logger = logging.getLogger(__name__)
 
 
 class TSNE(BaseProjection):
@@ -105,133 +108,131 @@ class TSNE(BaseProjection):
         self.random_state = random_state
         self.verbose = verbose
 
+    @log_estimator_scope
     def _fit(self, x: Float2D) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples, n_features = x.shape
+        n_samples, n_features = x.shape
 
-            if self.n_components >= n_samples:
-                raise ValueError(
-                    f"n_components={self.n_components} must be less than n_samples={n_samples}"
-                )
-
-            if self.perplexity > n_samples:
-                scope_logger.warning(
-                    "Perplexity is set higher than n_samples. Setting the perplexity equal to n_samples..."
-                )
-            self.perplexity_ = float(min(n_samples, self.perplexity))
-
-            match self.learning_rate:
-                case "auto":
-                    self.learning_rate_ = max(
-                        n_samples / self.early_exaggeration / 4.0, 50.0
-                    )
-                case float():
-                    self.learning_rate_ = self.learning_rate
-
-            if self.metric_params is None:
-                metric_params = {}
-            else:
-                metric_params = self.metric_params
-
-            distance = pairwise_distances(
-                x, y=None, metric=self.metric, **metric_params
-            )
-            distance = distance.astype(np.float32)
-
-            p_ij = _optimize_sigma(distance, self.perplexity_)
-
-            init_method = self.init
-            if self.init == "pca" and self.n_components > min(n_samples, n_features):
-                scope_logger.warning(
-                    "PCA initialization can't be applied when n_components > min(n_samples, n_features). Falling back to init='random'..."
-                )
-                init_method = "random"
-
-            match init_method:
-                case "random":
-                    y = init_random(
-                        n_samples=n_samples,
-                        n_components=self.n_components,
-                        rng=self._rng,
-                    )
-                case "pca":
-                    y = init_pca(x=x, n_components=self.n_components, rng=self._rng)
-                case _ if isinstance(self.init, np.ndarray):
-                    if self.init.shape != (
-                        n_samples,
-                        self.n_components,
-                    ):
-                        raise ValueError(
-                            f"Expected init of shape (n_samples, n_components), got {self.init.shape}"
-                        )
-
-                    y = self.init.copy()
-
-            y = y.astype(np.float32)
-
-            p_ij *= self.early_exaggeration
-            _exaggeration_removed = False
-            cost = np.inf
-            _iter_no_progress = 0
-
-            pbar = tqdm(
-                desc="Running distribution optimization...",
-                total=self.max_iter,
-                mininterval=0.5,
-                disable=self.verbose == VerboseLevel.SILENT,
+        if self.n_components >= n_samples:
+            raise ValueError(
+                f"n_components={self.n_components} must be less than n_samples={n_samples}"
             )
 
-            velocity = np.zeros_like(y)
-            iter_idx = 0
-            # low-dimensional distribution optimization
-            for iter_idx in range(self.max_iter):
-                if not _exaggeration_removed and iter_idx > self.max_iter * 0.2:
-                    p_ij /= self.early_exaggeration
-                    _exaggeration_removed = True
+        if self.perplexity > n_samples:
+            logger.warning(
+                "Perplexity is set higher than n_samples. Setting the perplexity equal to n_samples..."
+            )
+        self.perplexity_ = float(min(n_samples, self.perplexity))
 
-                grad, q_ij = _compute_gradient_step(y, p_ij)
+        match self.learning_rate:
+            case "auto":
+                self.learning_rate_ = max(
+                    n_samples / self.early_exaggeration / 4.0, 50.0
+                )
+            case float():
+                self.learning_rate_ = self.learning_rate
 
-                momentum = 0.5 if iter_idx < self.max_iter * 0.7 else 0.8
-                velocity = momentum * velocity - self.learning_rate_ * grad
-                y += velocity
+        if self.metric_params is None:
+            metric_params = {}
+        else:
+            metric_params = self.metric_params
 
-                pbar.update(1)
+        distance = pairwise_distances(x, y=None, metric=self.metric, **metric_params)
+        distance = distance.astype(np.float32)
 
-                # stopping criteria check
-                if iter_idx % 50 == 0:
-                    prev_cost = cost
-                    cost = self._cost_fn(p_ij, q_ij) / n_samples
+        p_ij = _optimize_sigma(distance, self.perplexity_)
 
-                    scope_logger.debug(
-                        f"Iteration: {iter_idx} | Cost: {cost:.4f} | Cost-diff: {(prev_cost - cost):.4f}"
+        init_method = self.init
+        if self.init == "pca" and self.n_components > min(n_samples, n_features):
+            logger.warning(
+                "PCA initialization can't be applied when n_components > min(n_samples, n_features). Falling back to init='random'..."
+            )
+            init_method = "random"
+
+        match init_method:
+            case "random":
+                y = init_random(
+                    n_samples=n_samples,
+                    n_components=self.n_components,
+                    rng=self._rng,
+                )
+            case "pca":
+                y = init_pca(x=x, n_components=self.n_components, rng=self._rng)
+            case _ if isinstance(self.init, np.ndarray):
+                if self.init.shape != (
+                    n_samples,
+                    self.n_components,
+                ):
+                    raise ValueError(
+                        f"Expected init of shape (n_samples, n_components), got {self.init.shape}"
                     )
 
-                    if _exaggeration_removed and prev_cost - cost < 1e-6:
-                        _iter_no_progress += 50
-                    else:
-                        _iter_no_progress = 0
+                y = self.init.copy()
 
-                    if _iter_no_progress == self.n_iter_without_progress:
-                        scope_logger.warning(
-                            "Stopping criterion reached. Optimization stopped progressing (low or negative cost difference). Stopping the optimization..."
-                        )
-                        break
+        y = y.astype(np.float32)
 
-                    if np.linalg.norm(grad) < self.min_grad_norm:
-                        scope_logger.warning(
-                            "Stopping criterion is reached. Gradient norm is below the threshold. Stopping the optimization..."
-                        )
-                        break
+        p_ij *= self.early_exaggeration
+        _exaggeration_removed = False
+        cost = np.inf
+        _iter_no_progress = 0
 
-            pbar.close()
+        pbar = tqdm(
+            desc="Running distribution optimization...",
+            total=self.max_iter,
+            mininterval=0.5,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
 
-            self.embedding_ = y
-            self.kl_divergence_ = self._cost_fn(p_ij, q_ij) / n_samples
-            self.n_iter_ = iter_idx
+        velocity = np.zeros_like(y)
+        iter_idx = 0
+        # low-dimensional distribution optimization
+        for iter_idx in range(self.max_iter):
+            if not _exaggeration_removed and iter_idx > self.max_iter * 0.2:
+                p_ij /= self.early_exaggeration
+                _exaggeration_removed = True
 
-            scope_logger.info(
-                f"Iterations: {self.n_iter_} | Final cost: {self.kl_divergence_:.4f}"
-            )
+            grad, q_ij = _compute_gradient_step(y, p_ij)
+
+            momentum = 0.5 if iter_idx < self.max_iter * 0.7 else 0.8
+            velocity = momentum * velocity - self.learning_rate_ * grad
+            y += velocity
+
+            pbar.update(1)
+
+            # stopping criteria check
+            if iter_idx % 50 == 0:
+                prev_cost = cost
+                cost = self._cost_fn(p_ij, q_ij) / n_samples
+
+                logger.debug(
+                    f"Iteration: {iter_idx} | Cost: {cost:.4f} | Cost-diff: {(prev_cost - cost):.4f}"
+                )
+
+                if _exaggeration_removed and prev_cost - cost < 1e-6:
+                    _iter_no_progress += 50
+                else:
+                    _iter_no_progress = 0
+
+                if _iter_no_progress == self.n_iter_without_progress:
+                    logger.warning(
+                        "Stopping criterion reached. Optimization stopped progressing (low or negative cost difference). Stopping the optimization..."
+                    )
+                    break
+
+                if np.linalg.norm(grad) < self.min_grad_norm:
+                    logger.warning(
+                        "Stopping criterion is reached. Gradient norm is below the threshold. Stopping the optimization..."
+                    )
+                    break
+
+        pbar.close()
+
+        self.embedding_ = y
+        self.kl_divergence_ = self._cost_fn(p_ij, q_ij) / n_samples
+        self.n_iter_ = iter_idx
+
+        logger.info(
+            f"Iterations: {self.n_iter_} | Final cost: {self.kl_divergence_:.4f}"
+        )
 
     def _cost_fn(self, p: Float2D, q: Float2D) -> float:
         """The Kullback-Leibler (KL) divergence.

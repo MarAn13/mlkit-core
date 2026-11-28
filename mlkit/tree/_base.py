@@ -1,3 +1,4 @@
+import logging
 from typing import ClassVar, Literal
 
 import numpy as np
@@ -5,7 +6,7 @@ import scipy
 from numpy.typing import ArrayLike
 
 from mlkit.base import _EstimatorProtocol
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
     Float1D,
@@ -18,9 +19,11 @@ from mlkit.utils._validation import Interval
 
 from ._grower._grower_tree import TreeGrower
 
+logger = logging.getLogger(__name__)
+
 
 class BaseDecisionTree(_EstimatorProtocol):
-    """Abstract Decision Tree (DT) implementation.
+    r"""Abstract Decision Tree (DT) implementation.
 
     Args:
         criterion: The function to measure the quality of a split.
@@ -117,43 +120,41 @@ class BaseDecisionTree(_EstimatorProtocol):
         self.random_state = random_state
         self.verbose = verbose
 
+    @log_estimator_scope
     def _init_parameters(self, x: Float2D) -> None:
         """Initialize shared DT parameters."""
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples, n_features = x.shape
+        n_samples, n_features = x.shape
 
-            match self.max_features:
-                case None:
-                    self.max_features_ = n_features
-                case "sqrt":
-                    self.max_features_ = np.sqrt(n_features)
-                case "log2":
-                    self.max_features_ = np.log2(n_features)
-                case int():
-                    if self.max_features > n_features:
-                        scope_logger.warning(
-                            f"Expected max_features <= n_features with n_features={n_features}, got {self.max_features}"
-                        )
-
-                    self.max_features_ = min(n_features, self.max_features)
-                case float():
-                    self.max_features_ = max(1, int(n_features * self.max_features))
-
-            match self.min_samples_split:
-                case int():
-                    self.min_samples_split_ = self.min_samples_split
-                case float():
-                    self.min_samples_split_ = int(
-                        np.ceil(self.min_samples_split * n_samples)
+        match self.max_features:
+            case None:
+                self.max_features_ = n_features
+            case "sqrt":
+                self.max_features_ = np.sqrt(n_features)
+            case "log2":
+                self.max_features_ = np.log2(n_features)
+            case int():
+                if self.max_features > n_features:
+                    logger.warning(
+                        f"Expected max_features <= n_features with n_features={n_features}, got {self.max_features}"
                     )
 
-            match self.min_samples_leaf:
-                case int():
-                    self.min_samples_leaf_ = self.min_samples_leaf
-                case float():
-                    self.min_samples_leaf_ = int(
-                        np.ceil(self.min_samples_leaf * n_samples)
-                    )
+                self.max_features_ = min(n_features, self.max_features)
+            case float():
+                self.max_features_ = max(1, int(n_features * self.max_features))
+
+        match self.min_samples_split:
+            case int():
+                self.min_samples_split_ = self.min_samples_split
+            case float():
+                self.min_samples_split_ = int(
+                    np.ceil(self.min_samples_split * n_samples)
+                )
+
+        match self.min_samples_leaf:
+            case int():
+                self.min_samples_leaf_ = self.min_samples_leaf
+            case float():
+                self.min_samples_leaf_ = int(np.ceil(self.min_samples_leaf * n_samples))
 
     def _compute_feature_importance(self, n_features: int) -> None:
         importances = np.zeros(n_features, dtype=np.float64)

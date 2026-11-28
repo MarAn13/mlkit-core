@@ -1,4 +1,5 @@
 import copy
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import ClassVar, Literal, Self
@@ -8,7 +9,7 @@ from numpy.typing import ArrayLike
 
 from mlkit.base import BaseClusterer, _fit_context
 from mlkit.metrics import pairwise_distances
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import EPS, safe_divide
 from mlkit.utils._typing import (
     Float1D,
@@ -22,6 +23,8 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval, validate_params
 
 from ._kmeans import KMeans, init_kmeans_pp
+
+logger = logging.getLogger(__name__)
 
 
 class GaussianMixture(BaseClusterer):
@@ -174,176 +177,170 @@ class GaussianMixture(BaseClusterer):
         self._is_fitted = True
         return self
 
+    @log_estimator_scope
     def _fit(self, x: Float2D) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples, n_features = x.shape
+        n_samples, n_features = x.shape
 
-            if self.n_components > n_samples:
-                raise ValueError(
-                    f"n_components={self.n_components} cannot be greater than the number of samples (n_samples={n_samples})"
-                )
+        if self.n_components > n_samples:
+            raise ValueError(
+                f"n_components={self.n_components} cannot be greater than the number of samples (n_samples={n_samples})"
+            )
 
-            # tracks the best iteration across runs
-            best_iter = self.FitIter.make_empty()
-            for i in range(self.n_init):
-                time_init_start = time.perf_counter()
+        # tracks the best iteration across runs
+        best_iter = self.FitIter.make_empty()
+        for i in range(self.n_init):
+            time_init_start = time.perf_counter()
 
-                means, weights, covariances, precisions, precisions_cholesky = (
-                    self._init_fn(x)
-                )
+            means, weights, covariances, precisions, precisions_cholesky = (
+                self._init_fn(x)
+            )
 
-                scope_logger.debug(f"Initialization {i}")
+            logger.debug(f"Initialization {i}")
 
-                # tracks the best iteration within the run
-                best_local_iter = self.FitIter.make_empty()
+            # tracks the best iteration within the run
+            best_local_iter = self.FitIter.make_empty()
 
-                # run iteration
-                converged = False
-                lower_bounds = []
-                prev_log_ll = -np.inf
-                for j in range(self.max_iter):
-                    time_iter_start = time.perf_counter()
-                    # E-step
-                    log_gaussians = self._get_log_gaussian(
-                        x, means, precisions_cholesky
-                    )
-                    ## use logs and clipping for numerical stability
-                    weights_clip = np.clip(weights, a_min=EPS.SMOOTH, a_max=None)
-                    log_joint = log_gaussians + np.log(weights_clip[np.newaxis, :])
-                    log_marginal = np.logaddexp.reduce(log_joint, axis=1)
-                    log_posterior = log_joint - log_marginal[:, np.newaxis]
-                    sample_weights = np.exp(log_posterior)
-                    # M-step
-                    col_sums = sample_weights.sum(axis=0, keepdims=True).T
-                    weights = col_sums.ravel() / n_samples
-                    means = safe_divide(sample_weights.T @ x, col_sums)
+            # run iteration
+            converged = False
+            lower_bounds = []
+            prev_log_ll = -np.inf
+            for j in range(self.max_iter):
+                time_iter_start = time.perf_counter()
+                # E-step
+                log_gaussians = self._get_log_gaussian(x, means, precisions_cholesky)
+                ## use logs and clipping for numerical stability
+                weights_clip = np.clip(weights, a_min=EPS.SMOOTH, a_max=None)
+                log_joint = log_gaussians + np.log(weights_clip[np.newaxis, :])
+                log_marginal = np.logaddexp.reduce(log_joint, axis=1)
+                log_posterior = log_joint - log_marginal[:, np.newaxis]
+                sample_weights = np.exp(log_posterior)
+                # M-step
+                col_sums = sample_weights.sum(axis=0, keepdims=True).T
+                weights = col_sums.ravel() / n_samples
+                means = safe_divide(sample_weights.T @ x, col_sums)
 
-                    match self.covariance_type:
-                        case "full":
-                            for k in range(self.n_components):
-                                x_centered = x - means[k]
-                                # nk = sample_weights[:, k].sum()
-                                nk = col_sums[k, 0]
+                match self.covariance_type:
+                    case "full":
+                        for k in range(self.n_components):
+                            x_centered = x - means[k]
+                            # nk = sample_weights[:, k].sum()
+                            nk = col_sums[k, 0]
 
-                                # compute weighted covariance matrix
-                                cov_matrix = (
-                                    sample_weights[:, k][:, np.newaxis] * x_centered
-                                ).T @ x_centered
-                                covariances[k] = safe_divide(cov_matrix, nk)
-                                covariances[k] += np.eye(n_features) * self.reg_covar
+                            # compute weighted covariance matrix
+                            cov_matrix = (
+                                sample_weights[:, k][:, np.newaxis] * x_centered
+                            ).T @ x_centered
+                            covariances[k] = safe_divide(cov_matrix, nk)
+                            covariances[k] += np.eye(n_features) * self.reg_covar
 
-                                # compute precisions
-                                precisions[k] = np.linalg.inv(covariances[k])
-                                precisions_cholesky[k] = np.linalg.cholesky(
-                                    precisions[k]
-                                )
-                        case "tied":
-                            cov_matrix = np.zeros(
-                                (n_features, n_features), dtype=np.float64
-                            )
-                            for k in range(self.n_components):
-                                x_centered = x - means[k]
-                                cov_matrix += (
-                                    sample_weights[:, k][:, np.newaxis] * x_centered
-                                ).T @ x_centered
-
-                            covariances = safe_divide(cov_matrix, col_sums.sum())
-                            covariances += np.eye(n_features) * self.reg_covar
-
-                            precisions = np.linalg.inv(covariances)
-                            precisions_cholesky = np.linalg.cholesky(precisions)
-                        case "diag":
-                            for k in range(self.n_components):
-                                x_centered = x - means[k]
-                                nk = col_sums[k, 0]
-
-                                # diagonal elements are variance per feature
-                                cov_diag = (
-                                    sample_weights[:, k] * (x_centered**2).T
-                                ).sum(axis=1)
-                                covariances[k] = safe_divide(cov_diag, nk)
-                                covariances[k] += self.reg_covar
-
-                                precisions[k] = 1.0 / covariances[k]
-                                precisions_cholesky[k] = np.sqrt(precisions[k])
-                        case "spherical":
-                            for k in range(self.n_components):
-                                x_centered = x - means[k]
-                                nk = col_sums[k, 0]
-
-                                # avg variance across all features
-                                cov_spherical = (
-                                    sample_weights[:, k] * (x_centered**2).sum(axis=1)
-                                ).sum()
-                                covariances[k] = safe_divide(
-                                    cov_spherical, nk * n_features
-                                )
-                                covariances[k] += self.reg_covar
-
-                                precisions[k] = 1.0 / covariances[k]
-                                precisions_cholesky[k] = np.sqrt(precisions[k])
-
-                    # convergence check
-                    log_likelihood = log_marginal.sum() / n_samples  # per sample
-                    lower_bounds.append(log_likelihood)
-
-                    ll_change = log_likelihood - prev_log_ll
-                    # ensure that check is robust to numerical approximations
-                    if abs(ll_change) < self.tol:
-                        converged = True
-
-                    prev_log_ll = log_likelihood
-
-                    time_iter_end = time.perf_counter()
-
-                    if log_likelihood > best_local_iter.lower_bound_:
-                        best_local_iter = self.FitIter(
-                            log_likelihood,
-                            lower_bounds.copy(),
-                            converged,
-                            means.copy(),
-                            weights.copy(),
-                            covariances.copy(),
-                            precisions.copy(),
-                            precisions_cholesky.copy(),
-                            j + 1,
+                            # compute precisions
+                            precisions[k] = np.linalg.inv(covariances[k])
+                            precisions_cholesky[k] = np.linalg.cholesky(precisions[k])
+                    case "tied":
+                        cov_matrix = np.zeros(
+                            (n_features, n_features), dtype=np.float64
                         )
+                        for k in range(self.n_components):
+                            x_centered = x - means[k]
+                            cov_matrix += (
+                                sample_weights[:, k][:, np.newaxis] * x_centered
+                            ).T @ x_centered
 
-                    if (j + 1) % self.verbose_interval == 0:
-                        tab_short = "  "
-                        log = f"{tab_short}Iteration: {j + 1} | Duration: {(time_iter_end - time_iter_start):.4f}s | Log-likelihood: {log_likelihood:.4f} | Log-likelihood change: {ll_change:.4f}"
-                        scope_logger.debug(log)
+                        covariances = safe_divide(cov_matrix, col_sums.sum())
+                        covariances += np.eye(n_features) * self.reg_covar
 
-                    if converged:
-                        break
+                        precisions = np.linalg.inv(covariances)
+                        precisions_cholesky = np.linalg.cholesky(precisions)
+                    case "diag":
+                        for k in range(self.n_components):
+                            x_centered = x - means[k]
+                            nk = col_sums[k, 0]
 
-                time_init_end = time.perf_counter()
+                            # diagonal elements are variance per feature
+                            cov_diag = (sample_weights[:, k] * (x_centered**2).T).sum(
+                                axis=1
+                            )
+                            covariances[k] = safe_divide(cov_diag, nk)
+                            covariances[k] += self.reg_covar
 
-                log = (
-                    "Initialization converged"
-                    if best_local_iter.converged
-                    else "Initialization did not converge"
-                )
-                log += f" | Duration: {(time_init_end - time_init_start):.4f}s | Lower bound: {best_local_iter.lower_bound_:.4f}"
-                scope_logger.info(log)
+                            precisions[k] = 1.0 / covariances[k]
+                            precisions_cholesky[k] = np.sqrt(precisions[k])
+                    case "spherical":
+                        for k in range(self.n_components):
+                            x_centered = x - means[k]
+                            nk = col_sums[k, 0]
 
-                if best_local_iter.lower_bound_ > best_iter.lower_bound_:
-                    best_iter = copy.deepcopy(best_local_iter)
+                            # avg variance across all features
+                            cov_spherical = (
+                                sample_weights[:, k] * (x_centered**2).sum(axis=1)
+                            ).sum()
+                            covariances[k] = safe_divide(cov_spherical, nk * n_features)
+                            covariances[k] += self.reg_covar
 
-            if not best_iter.converged:
-                scope_logger.warning(
-                    "Best performing initialization did not converge. Try different init parameters, or increase 'max_iter', 'tol', or check for degenerate data"
-                )
+                            precisions[k] = 1.0 / covariances[k]
+                            precisions_cholesky[k] = np.sqrt(precisions[k])
 
-            self.lower_bound_ = best_iter.lower_bound_
-            self.lower_bounds_ = best_iter.lower_bounds_
-            self.converged_ = best_iter.converged
-            self.means_ = best_iter.means
-            self.weights_ = best_iter.weights
-            self.covariances_ = best_iter.covariances
-            self.precisions_ = best_iter.precisions
-            self.precisions_cholesky_ = best_iter.precisions_cholesky
-            self.n_iter_ = best_iter.n_iter
+                # convergence check
+                log_likelihood = log_marginal.sum() / n_samples  # per sample
+                lower_bounds.append(log_likelihood)
+
+                ll_change = log_likelihood - prev_log_ll
+                # ensure that check is robust to numerical approximations
+                if abs(ll_change) < self.tol:
+                    converged = True
+
+                prev_log_ll = log_likelihood
+
+                time_iter_end = time.perf_counter()
+
+                if log_likelihood > best_local_iter.lower_bound_:
+                    best_local_iter = self.FitIter(
+                        log_likelihood,
+                        lower_bounds.copy(),
+                        converged,
+                        means.copy(),
+                        weights.copy(),
+                        covariances.copy(),
+                        precisions.copy(),
+                        precisions_cholesky.copy(),
+                        j + 1,
+                    )
+
+                if (j + 1) % self.verbose_interval == 0:
+                    tab_short = "  "
+                    log = f"{tab_short}Iteration: {j + 1} | Duration: {(time_iter_end - time_iter_start):.4f}s | Log-likelihood: {log_likelihood:.4f} | Log-likelihood change: {ll_change:.4f}"
+                    logger.debug(log)
+
+                if converged:
+                    break
+
+            time_init_end = time.perf_counter()
+
+            log = (
+                "Initialization converged"
+                if best_local_iter.converged
+                else "Initialization did not converge"
+            )
+            log += f" | Duration: {(time_init_end - time_init_start):.4f}s | Lower bound: {best_local_iter.lower_bound_:.4f}"
+            logger.info(log)
+
+            if best_local_iter.lower_bound_ > best_iter.lower_bound_:
+                best_iter = copy.deepcopy(best_local_iter)
+
+        if not best_iter.converged:
+            logger.warning(
+                "Best performing initialization did not converge. Try different init parameters, or increase 'max_iter', 'tol', or check for degenerate data"
+            )
+
+        self.lower_bound_ = best_iter.lower_bound_
+        self.lower_bounds_ = best_iter.lower_bounds_
+        self.converged_ = best_iter.converged
+        self.means_ = best_iter.means
+        self.weights_ = best_iter.weights
+        self.covariances_ = best_iter.covariances
+        self.precisions_ = best_iter.precisions
+        self.precisions_cholesky_ = best_iter.precisions_cholesky
+        self.n_iter_ = best_iter.n_iter
 
     def fit_predict(self, x: ArrayLike, y: None = None) -> Int1D:
         self.fit(x, y)
