@@ -1,4 +1,5 @@
 import copy
+import logging
 from collections.abc import Callable
 from typing import ClassVar, Literal
 
@@ -7,7 +8,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseRegressor
 from mlkit.tree import DecisionTreeRegressor
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import EPS, safe_divide, weighted_median
 from mlkit.utils._typing import (
     Float1D,
@@ -18,6 +19,8 @@ from mlkit.utils._typing import (
 )
 
 from ._base import BaseAdaBoost
+
+logger = logging.getLogger(__name__)
 
 
 class AdaBoostRegressor(BaseRegressor, BaseAdaBoost):
@@ -81,87 +84,87 @@ class AdaBoostRegressor(BaseRegressor, BaseAdaBoost):
         self.estimator = estimator
         self.loss = loss
 
+    @log_estimator_scope
     def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            if self.estimator is None:
-                self.estimator_ = DecisionTreeRegressor(
-                    max_depth=3, random_state=self._rng, verbose=VerboseLevel.SILENT
-                )
-            else:
-                self.estimator_ = self.estimator
-
-            match self.loss:
-                case "linear":
-                    self.loss_ = self._loss_linear
-                case "square":
-                    self.loss_ = self._loss_square
-                case "exponential":
-                    self.loss_ = self._loss_exp
-
-            self.estimators_ = []
-            self.estimator_weights_ = np.empty(self.n_estimators, dtype=np.float64)
-            self.estimator_errors_ = np.empty(self.n_estimators, dtype=np.float64)
-
-            pbar = tqdm(
-                desc="Training weak regressors...",
-                total=self.n_estimators,
-                mininterval=0.5,
-                disable=self._verbose == VerboseLevel.SILENT,
+        if self.estimator is None:
+            self.estimator_ = DecisionTreeRegressor(
+                max_depth=3, random_state=self._rng, verbose=VerboseLevel.SILENT
             )
+        else:
+            self.estimator_ = self.estimator
 
-            self.n_estimators_ = 0
-            converged = False
-            terminated = False
+        match self.loss:
+            case "linear":
+                self.loss_ = self._loss_linear
+            case "square":
+                self.loss_ = self._loss_square
+            case "exponential":
+                self.loss_ = self._loss_exp
 
-            for i in range(self.n_estimators):
-                weak_est = copy.deepcopy(self.estimator_)
-                sample_weight /= sample_weight.sum()
-                # use built-in sample_weight instead of sampling indices
-                weak_est.fit(x, y, sample_weight)
-                preds = weak_est.predict(x)
+        self.estimators_ = []
+        self.estimator_weights_ = np.empty(self.n_estimators, dtype=np.float64)
+        self.estimator_errors_ = np.empty(self.n_estimators, dtype=np.float64)
 
-                loss = self.loss_(y, preds)
-                loss_mean = (loss * sample_weight).sum()
-                loss_mean = np.clip(loss_mean, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
+        pbar = tqdm(
+            desc="Training weak regressors...",
+            total=self.n_estimators,
+            mininterval=0.5,
+            disable=self._verbose == VerboseLevel.SILENT,
+        )
 
-                scope_logger.debug(f"Iteration: {i} | Loss: {loss_mean:.4f}")
+        self.n_estimators_ = 0
+        converged = False
+        terminated = False
 
-                betas = safe_divide(loss_mean, 1.0 - loss_mean, fill_val=EPS.SMOOTH)
-                weights = self.learning_rate * np.log(1.0 / betas)
-                sample_weight *= betas ** (1.0 - loss)
+        for i in range(self.n_estimators):
+            weak_est = copy.deepcopy(self.estimator_)
+            sample_weight /= sample_weight.sum()
+            # use built-in sample_weight instead of sampling indices
+            weak_est.fit(x, y, sample_weight)
+            preds = weak_est.predict(x)
 
-                self.estimators_.append(weak_est)
-                self.estimator_errors_[i] = loss_mean
-                self.estimator_weights_[i] = weights
-                self.n_estimators_ += 1
+            loss = self.loss_(y, preds)
+            loss_mean = (loss * sample_weight).sum()
+            loss_mean = np.clip(loss_mean, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
 
-                pbar.update(1)
+            logger.debug(f"Iteration: {i} | Loss: {loss_mean:.4f}")
 
-                # stopping criteria
-                if loss_mean >= 0.5:
-                    terminated = True
-                    break
-                elif np.isclose(loss_mean, 0.0):
-                    converged = True
-                    break
+            betas = safe_divide(loss_mean, 1.0 - loss_mean, fill_val=EPS.SMOOTH)
+            weights = self.learning_rate * np.log(1.0 / betas)
+            sample_weight *= betas ** (1.0 - loss)
 
-            pbar.close()
+            self.estimators_.append(weak_est)
+            self.estimator_errors_[i] = loss_mean
+            self.estimator_weights_[i] = weights
+            self.n_estimators_ += 1
 
-            if converged or terminated:
-                self.estimator_weights_ = self.estimator_weights_[: self.n_estimators_]
-                self.estimator_errors_ = self.estimator_errors_[: self.n_estimators_]
+            pbar.update(1)
 
-                if terminated:
-                    scope_logger.warning(
-                        "Weak learner is not better than random (loss >= 0.5). Terminating boosting..."
-                    )
-                elif converged:
-                    scope_logger.info("Boosting successfully converged")
+            # stopping criteria
+            if loss_mean >= 0.5:
+                terminated = True
+                break
+            elif np.isclose(loss_mean, 0.0):
+                converged = True
+                break
 
-            if not converged and not terminated:
-                scope_logger.warning(
-                    "Boosting did not converge successfully, stopping criterion reached. Consider increasing 'n_estimators' and/or modifying 'learning_rate'"
+        pbar.close()
+
+        if converged or terminated:
+            self.estimator_weights_ = self.estimator_weights_[: self.n_estimators_]
+            self.estimator_errors_ = self.estimator_errors_[: self.n_estimators_]
+
+            if terminated:
+                logger.warning(
+                    "Weak learner is not better than random (loss >= 0.5). Terminating boosting..."
                 )
+            elif converged:
+                logger.info("Boosting successfully converged")
+
+        if not converged and not terminated:
+            logger.warning(
+                "Boosting did not converge successfully, stopping criterion reached. Consider increasing 'n_estimators' and/or modifying 'learning_rate'"
+            )
 
     def _loss_linear(self, y: Float1D, y_pred: Float1D) -> Float1D:
         residual_abs = np.abs(y_pred - y)

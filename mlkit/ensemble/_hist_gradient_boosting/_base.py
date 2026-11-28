@@ -1,3 +1,4 @@
+import logging
 from abc import ABC, abstractmethod
 from typing import ClassVar, Literal
 
@@ -8,7 +9,7 @@ from mlkit.base import _EstimatorProtocol
 from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.preprocessing import Binner
 from mlkit.tree._grower._grower_hist_tree import HistTreeGrower
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import BaseLoss
 from mlkit.utils._typing import (
     Float1D,
@@ -19,6 +20,8 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 from mlkit.utils._validation import Interval
+
+logger = logging.getLogger(__name__)
 
 
 class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
@@ -128,6 +131,7 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
             case bool():
                 self.do_early_stopping_ = self.early_stopping
 
+    @log_estimator_scope
     def _fit_ensemble(
         self,
         x: Float2D,
@@ -137,45 +141,35 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
         y_val: Float1D | Int1D | None,
         sample_weight_val: Float1D | None,
     ) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples = x.shape[0]
-            indices = np.arange(n_samples)
-            self._rng.shuffle(indices)
+        n_samples = x.shape[0]
+        indices = np.arange(n_samples)
+        self._rng.shuffle(indices)
 
-            if self.do_early_stopping_:
-                if x_val is not None:
-                    x_train = x
-                    y_train = y
-                    sample_weight_train = sample_weight
-                else:
-                    match self.validation_fraction:
-                        case int():
-                            val_n_samples = self.validation_fraction
-                            train_indices, val_indices = (
-                                indices[val_n_samples:],
-                                indices[:val_n_samples],
-                            )
-
-                        case float():
-                            val_n_samples = max(
-                                1, int(self.validation_fraction * n_samples)
-                            )
-                            train_indices, val_indices = (
-                                indices[val_n_samples:],
-                                indices[:val_n_samples],
-                            )
-
-                        case None:
-                            train_indices, val_indices = indices, indices
-
-                    x_train, x_val = x[train_indices], x[val_indices]
-                    y_train, y_val = y[train_indices], y[val_indices]
-                    sample_weight_train, sample_weight_val = (
-                        sample_weight[train_indices],
-                        sample_weight[val_indices],
-                    )
+        if self.do_early_stopping_:
+            if x_val is not None:
+                x_train = x
+                y_train = y
+                sample_weight_train = sample_weight
             else:
-                train_indices, val_indices = indices, []
+                match self.validation_fraction:
+                    case int():
+                        val_n_samples = self.validation_fraction
+                        train_indices, val_indices = (
+                            indices[val_n_samples:],
+                            indices[:val_n_samples],
+                        )
+
+                    case float():
+                        val_n_samples = max(
+                            1, int(self.validation_fraction * n_samples)
+                        )
+                        train_indices, val_indices = (
+                            indices[val_n_samples:],
+                            indices[:val_n_samples],
+                        )
+
+                    case None:
+                        train_indices, val_indices = indices, indices
 
                 x_train, x_val = x[train_indices], x[val_indices]
                 y_train, y_val = y[train_indices], y[val_indices]
@@ -183,205 +177,207 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
                     sample_weight[train_indices],
                     sample_weight[val_indices],
                 )
+        else:
+            train_indices, val_indices = indices, []
 
-            self.binner_ = Binner(self.max_bins, method="quantile")
-            self.binner_.fit(x_train)
-            n_bins = max(self.binner_.n_bins_per_feature_)
-            x_train_binned = self.binner_.transform(x_train)
-            x_val_binned = self.binner_.transform(x_val)
+            x_train, x_val = x[train_indices], x[val_indices]
+            y_train, y_val = y[train_indices], y[val_indices]
+            sample_weight_train, sample_weight_val = (
+                sample_weight[train_indices],
+                sample_weight[val_indices],
+            )
 
-            MAX_TRAIN_COST_SAMPLES = 10000
+        self.binner_ = Binner(self.max_bins, method="quantile")
+        self.binner_.fit(x_train)
+        n_bins = max(self.binner_.n_bins_per_feature_)
+        x_train_binned = self.binner_.transform(x_train)
+        x_val_binned = self.binner_.transform(x_val)
 
-            is_warm_start = self._is_fitted and self.warm_start
+        MAX_TRAIN_COST_SAMPLES = 10000
 
-            if not is_warm_start:
-                self.n_iter_ = 0
-                self.estimators_ = []
+        is_warm_start = self._is_fitted and self.warm_start
 
-                raw_prediction_train = self._get_init_prediction(
-                    x_train, y_train, sample_weight_train, fit=True
-                )
+        if not is_warm_start:
+            self.n_iter_ = 0
+            self.estimators_ = []
 
-                # squueze in regression or binary classification case
-                if self.n_trees_per_iteration_ == 1 and raw_prediction_train.ndim == 2:
-                    raw_prediction_train = raw_prediction_train[:, 1]
+            raw_prediction_train = self._get_init_prediction(
+                x_train, y_train, sample_weight_train, fit=True
+            )
+
+            # squueze in regression or binary classification case
+            if self.n_trees_per_iteration_ == 1 and raw_prediction_train.ndim == 2:
+                raw_prediction_train = raw_prediction_train[:, 1]
+
+            # convert to link space
+            # ensure training stability and scale correctness
+            raw_prediction_train = self.loss_.link.link(raw_prediction_train)
+
+            if self.do_early_stopping_:
+                raw_prediction_val = self._get_init_prediction(x_val, fit=False)
+
+                # squeeze in regression or binary classification case
+                if self.n_trees_per_iteration_ == 1 and raw_prediction_val.ndim == 2:
+                    raw_prediction_val = raw_prediction_val[:, 1]
 
                 # convert to link space
                 # ensure training stability and scale correctness
-                raw_prediction_train = self.loss_.link.link(raw_prediction_train)
+                raw_prediction_val = self.loss_.link.link(raw_prediction_val)
 
-                if self.do_early_stopping_:
-                    raw_prediction_val = self._get_init_prediction(x_val, fit=False)
+                cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
 
-                    # squeeze in regression or binary classification case
-                    if (
-                        self.n_trees_per_iteration_ == 1
-                        and raw_prediction_val.ndim == 2
-                    ):
-                        raw_prediction_val = raw_prediction_val[:, 1]
-
-                    # convert to link space
-                    # ensure training stability and scale correctness
-                    raw_prediction_val = self.loss_.link.link(raw_prediction_val)
-
-                    cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
-
-                    if self.validation_fraction is not None:
-                        self.validation_score_ = [cost_val]
-                    else:
-                        self.validation_score_ = []
+                if self.validation_fraction is not None:
+                    self.validation_score_ = [cost_val]
                 else:
                     self.validation_score_ = []
-
-                cost_train_indices = self._rng.choice(
-                    np.arange(y_train.size),
-                    replace=False,
-                    size=min(y_train.size, MAX_TRAIN_COST_SAMPLES),
-                )
-                cost_train = self.loss_(
-                    y_train[cost_train_indices],
-                    raw_prediction_train[cost_train_indices],
-                    sample_weight_train[cost_train_indices],
-                )
-                self.train_score_ = [cost_train]
             else:
-                raw_prediction_train = self._get_warm_start_prediction(x_train)
+                self.validation_score_ = []
+
+            cost_train_indices = self._rng.choice(
+                np.arange(y_train.size),
+                replace=False,
+                size=min(y_train.size, MAX_TRAIN_COST_SAMPLES),
+            )
+            cost_train = self.loss_(
+                y_train[cost_train_indices],
+                raw_prediction_train[cost_train_indices],
+                sample_weight_train[cost_train_indices],
+            )
+            self.train_score_ = [cost_train]
+        else:
+            raw_prediction_train = self._get_warm_start_prediction(x_train)
+
+            if self.do_early_stopping_:
+                raw_prediction_val = self._get_warm_start_prediction(x_val)
+
+        if self.do_early_stopping_ and is_warm_start:
+            best_cost_iter = np.argmin(self.validation_score_)
+            best_cost = self.validation_score_[best_cost_iter]
+            n_iter_no_change = len(self.validation_score_) - 1 - best_cost_iter
+
+        elif self.do_early_stopping_:
+            best_cost = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+            n_iter_no_change = 0
+
+        else:
+            best_cost = np.inf
+            n_iter_no_change = 0
+
+        pbar = tqdm(
+            desc="Training regressors...",
+            total=self.max_iter,
+            mininterval=0.5,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+
+        start_idx = self.n_iter_
+        for i in range(start_idx, self.max_iter):
+            grad, hessian = self.loss_.gradient_hessian(y_train, raw_prediction_train)
+
+            trees = []
+            for tree_idx in range(self.n_trees_per_iteration_):
+                weak_est = HistTreeGrower(
+                    max_depth=self.max_depth,
+                    max_features=self.max_features,
+                    min_samples_leaf=self.min_samples_leaf,
+                    l2_regularization=self.l2_regularization,
+                    n_bins=n_bins,
+                    rng=self._rng,
+                    verbose=VerboseLevel.SILENT,
+                )
+
+                if self.n_trees_per_iteration_ == 1:
+                    g, h = grad, hessian
+                else:
+                    g, h = grad[:, tree_idx], hessian[:, tree_idx]
+
+                weak_est.grow(
+                    x_binned=x_train_binned,
+                    grad=g,
+                    hessian=h,
+                    sample_weight=sample_weight_train,
+                )
+
+                x_node_id, _ = weak_est.traverse(x_train_binned)
+                est_preds_train = np.array(
+                    [weak_est.node_value_[node_id] for node_id in x_node_id],
+                    dtype=np.float64,
+                )
+
+                if self.n_trees_per_iteration_ == 1:
+                    raw_prediction_train += self.learning_rate * est_preds_train
+                else:
+                    raw_prediction_train[:, tree_idx] += (
+                        self.learning_rate * est_preds_train
+                    )
+
+                trees.append(weak_est)
 
                 if self.do_early_stopping_:
-                    raw_prediction_val = self._get_warm_start_prediction(x_val)
-
-            if self.do_early_stopping_ and is_warm_start:
-                best_cost_iter = np.argmin(self.validation_score_)
-                best_cost = self.validation_score_[best_cost_iter]
-                n_iter_no_change = len(self.validation_score_) - 1 - best_cost_iter
-
-            elif self.do_early_stopping_:
-                best_cost = self.loss_(y_val, raw_prediction_val, sample_weight_val)
-                n_iter_no_change = 0
-
-            else:
-                best_cost = np.inf
-                n_iter_no_change = 0
-
-            pbar = tqdm(
-                desc="Training regressors...",
-                total=self.max_iter,
-                mininterval=0.5,
-                disable=self.verbose == VerboseLevel.SILENT,
-            )
-
-            start_idx = self.n_iter_
-            for i in range(start_idx, self.max_iter):
-                grad, hessian = self.loss_.gradient_hessian(
-                    y_train, raw_prediction_train
-                )
-
-                trees = []
-                for tree_idx in range(self.n_trees_per_iteration_):
-                    weak_est = HistTreeGrower(
-                        max_depth=self.max_depth,
-                        max_features=self.max_features,
-                        min_samples_leaf=self.min_samples_leaf,
-                        l2_regularization=self.l2_regularization,
-                        n_bins=n_bins,
-                        rng=self._rng,
-                        verbose=VerboseLevel.SILENT,
-                    )
-
-                    if self.n_trees_per_iteration_ == 1:
-                        g, h = grad, hessian
-                    else:
-                        g, h = grad[:, tree_idx], hessian[:, tree_idx]
-
-                    weak_est.grow(
-                        x_binned=x_train_binned,
-                        grad=g,
-                        hessian=h,
-                        sample_weight=sample_weight_train,
-                    )
-
-                    x_node_id, _ = weak_est.traverse(x_train_binned)
-                    est_preds_train = np.array(
+                    x_node_id, _ = weak_est.traverse(x_val_binned)
+                    est_preds_val = np.array(
                         [weak_est.node_value_[node_id] for node_id in x_node_id],
                         dtype=np.float64,
                     )
 
                     if self.n_trees_per_iteration_ == 1:
-                        raw_prediction_train += self.learning_rate * est_preds_train
+                        raw_prediction_val += self.learning_rate * est_preds_val
                     else:
-                        raw_prediction_train[:, tree_idx] += (
-                            self.learning_rate * est_preds_train
+                        raw_prediction_val[:, tree_idx] += (
+                            self.learning_rate * est_preds_val
                         )
 
-                    trees.append(weak_est)
+            self.estimators_.append(trees)
+            self.n_iter_ += 1
 
-                    if self.do_early_stopping_:
-                        x_node_id, _ = weak_est.traverse(x_val_binned)
-                        est_preds_val = np.array(
-                            [weak_est.node_value_[node_id] for node_id in x_node_id],
-                            dtype=np.float64,
-                        )
+            pbar.update(1)
 
-                        if self.n_trees_per_iteration_ == 1:
-                            raw_prediction_val += self.learning_rate * est_preds_val
-                        else:
-                            raw_prediction_val[:, tree_idx] += (
-                                self.learning_rate * est_preds_val
-                            )
+            # debug
+            if i % 10 == 0:
+                logger.debug(
+                    f"Stage: {i} | Loss: {self.loss_(y_train, raw_prediction_train, sample_weight_train):.7f}"
+                )
 
-                self.estimators_.append(trees)
-                self.n_iter_ += 1
+            # stopping criterion
+            if self.do_early_stopping_:
+                cost_train_indices = self._rng.choice(
+                    np.arange(y_train.size),
+                    replace=False,
+                    size=min(y_train.size, MAX_TRAIN_COST_SAMPLES),
+                )
 
-                pbar.update(1)
+                if raw_prediction_train.ndim == 1:
+                    sub_raw_prediction_train = raw_prediction_train[cost_train_indices]
+                else:
+                    sub_raw_prediction_train = raw_prediction_train[
+                        cost_train_indices, :
+                    ]
 
-                # debug
-                if i % 10 == 0:
-                    scope_logger.debug(
-                        f"Stage: {i} | Loss: {self.loss_(y_train, raw_prediction_train, sample_weight_train):.7f}"
+                cost_train = self.loss_(
+                    y_train[cost_train_indices],
+                    sub_raw_prediction_train,
+                    sample_weight_train[cost_train_indices],
+                )
+                self.train_score_.append(cost_train)
+
+                cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+
+                if self.validation_fraction is not None:
+                    self.validation_score_.append(cost_val)
+
+                if cost_val + self.tol < best_cost:
+                    best_cost = cost_val
+                    n_iter_no_change = 0
+                else:
+                    n_iter_no_change += 1
+
+                if n_iter_no_change == self.n_iter_no_change:
+                    logger.warning(
+                        f"Stopping criterion reached. Loss failed to improve for {self.n_iter_no_change} iterations. Terminating boosting..."
                     )
+                    break
 
-                # stopping criterion
-                if self.do_early_stopping_:
-                    cost_train_indices = self._rng.choice(
-                        np.arange(y_train.size),
-                        replace=False,
-                        size=min(y_train.size, MAX_TRAIN_COST_SAMPLES),
-                    )
-
-                    if raw_prediction_train.ndim == 1:
-                        sub_raw_prediction_train = raw_prediction_train[
-                            cost_train_indices
-                        ]
-                    else:
-                        sub_raw_prediction_train = raw_prediction_train[
-                            cost_train_indices, :
-                        ]
-
-                    cost_train = self.loss_(
-                        y_train[cost_train_indices],
-                        sub_raw_prediction_train,
-                        sample_weight_train[cost_train_indices],
-                    )
-                    self.train_score_.append(cost_train)
-
-                    cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
-
-                    if self.validation_fraction is not None:
-                        self.validation_score_.append(cost_val)
-
-                    if cost_val + self.tol < best_cost:
-                        best_cost = cost_val
-                        n_iter_no_change = 0
-                    else:
-                        n_iter_no_change += 1
-
-                    if n_iter_no_change == self.n_iter_no_change:
-                        scope_logger.warning(
-                            f"Stopping criterion reached. Loss failed to improve for {self.n_iter_no_change} iterations. Terminating boosting..."
-                        )
-                        break
-
-            pbar.close()
+        pbar.close()
 
     @abstractmethod
     def _get_init_prediction(

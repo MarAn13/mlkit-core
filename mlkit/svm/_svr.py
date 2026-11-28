@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable
 from typing import ClassVar, Literal
 
@@ -5,7 +6,7 @@ import numpy as np
 from tqdm.auto import tqdm
 
 from mlkit.base import BaseRegressor
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import EPS
 from mlkit.utils._typing import (
     Float1D,
@@ -18,6 +19,8 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 from ._base import BaseSVM
+
+logger = logging.getLogger(__name__)
 
 
 class SVR(BaseRegressor, BaseSVM):
@@ -95,102 +98,98 @@ class SVR(BaseRegressor, BaseSVM):
         self._init_parameters(x)
         self._fit_smo(x, y, sample_weight)
 
+    @log_estimator_scope
     def _fit_smo(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples = x.shape[0]
+        n_samples = x.shape[0]
 
-            alphas = np.zeros(n_samples, dtype=np.float64)
-            intercept = 0.0
+        alphas = np.zeros(n_samples, dtype=np.float64)
+        intercept = 0.0
 
-            weights = sample_weight / sample_weight.mean()
-            C = weights * self.C
+        weights = sample_weight / sample_weight.mean()
+        C = weights * self.C
 
-            cached_kernel = self.kernel_(x, x)
-            E = self._get_error(cached_kernel, y, alphas, intercept)
+        cached_kernel = self.kernel_(x, x)
+        E = self._get_error(cached_kernel, y, alphas, intercept)
 
-            pbar = tqdm(
-                desc="Running SMO...",
-                total=self.max_iter,
-                mininterval=0.5,
-                disable=self.verbose == VerboseLevel.SILENT,
+        pbar = tqdm(
+            desc="Running SMO...",
+            total=self.max_iter,
+            mininterval=0.5,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+
+        examine_all = True
+        iter_i = 0
+        for iter_i in range(self.max_iter):
+            # optimization steps performed at current iteration
+            iter_steps = 0
+
+            if examine_all:
+                # loop over the data
+                for i in range(n_samples):
+                    status, j, alpha_i_new, alpha_j_new, intercept_new = (
+                        self._optimize_loop(i, cached_kernel, alphas, intercept, C, E)
+                    )
+
+                    if status:
+                        E += (
+                            (alpha_i_new - alphas[i]) * cached_kernel[:, i]
+                            + (alpha_j_new - alphas[j]) * cached_kernel[:, j]
+                            + (intercept_new - intercept)
+                        )
+                        alphas[i], alphas[j] = alpha_i_new, alpha_j_new
+                        intercept = intercept_new
+                        iter_steps += 1
+            else:
+                # iterate over non-bound
+                mask_non_bound = (
+                    (np.abs(alphas) > EPS.FLOAT_64)
+                    & (alphas < C - EPS.FLOAT_64)
+                    & (alphas > -C + EPS.FLOAT_64)
+                )
+                non_bound_indices = np.arange(n_samples)[mask_non_bound]
+
+                for i in non_bound_indices:
+                    status, j, alpha_i_new, alpha_j_new, intercept_new = (
+                        self._optimize_loop(i, cached_kernel, alphas, intercept, C, E)
+                    )
+
+                    if status:
+                        E += (
+                            (alpha_i_new - alphas[i]) * cached_kernel[:, i]
+                            + (alpha_j_new - alphas[j]) * cached_kernel[:, j]
+                            + (intercept_new - intercept)
+                        )
+                        alphas[i], alphas[j] = alpha_i_new, alpha_j_new
+                        intercept = intercept_new
+                        iter_steps += 1
+
+            if examine_all and iter_steps == 0:
+                logger.debug(
+                    "SMO successfully converged. No Lagrange multipliers left to optimize"
+                )
+                break
+
+            if examine_all:
+                examine_all = False
+            elif iter_steps == 0:
+                examine_all = True
+
+            pbar.update(1)
+
+        pbar.close()
+
+        if iter_i == self.max_iter - 1:
+            logger.warning(
+                "SMO failed to converge within the iteration limit. Consider increasing 'max_iter' or/and 'tol'"
             )
 
-            examine_all = True
-            iter_i = 0
-            for iter_i in range(self.max_iter):
-                # optimization steps performed at current iteration
-                iter_steps = 0
-
-                if examine_all:
-                    # loop over the data
-                    for i in range(n_samples):
-                        status, j, alpha_i_new, alpha_j_new, intercept_new = (
-                            self._optimize_loop(
-                                i, cached_kernel, alphas, intercept, C, E
-                            )
-                        )
-
-                        if status:
-                            E += (
-                                (alpha_i_new - alphas[i]) * cached_kernel[:, i]
-                                + (alpha_j_new - alphas[j]) * cached_kernel[:, j]
-                                + (intercept_new - intercept)
-                            )
-                            alphas[i], alphas[j] = alpha_i_new, alpha_j_new
-                            intercept = intercept_new
-                            iter_steps += 1
-                else:
-                    # iterate over non-bound
-                    mask_non_bound = (
-                        (np.abs(alphas) > EPS.FLOAT_64)
-                        & (alphas < C - EPS.FLOAT_64)
-                        & (alphas > -C + EPS.FLOAT_64)
-                    )
-                    non_bound_indices = np.arange(n_samples)[mask_non_bound]
-
-                    for i in non_bound_indices:
-                        status, j, alpha_i_new, alpha_j_new, intercept_new = (
-                            self._optimize_loop(
-                                i, cached_kernel, alphas, intercept, C, E
-                            )
-                        )
-
-                        if status:
-                            E += (
-                                (alpha_i_new - alphas[i]) * cached_kernel[:, i]
-                                + (alpha_j_new - alphas[j]) * cached_kernel[:, j]
-                                + (intercept_new - intercept)
-                            )
-                            alphas[i], alphas[j] = alpha_i_new, alpha_j_new
-                            intercept = intercept_new
-                            iter_steps += 1
-
-                if examine_all and iter_steps == 0:
-                    scope_logger.debug(
-                        "SMO successfully converged. No Lagrange multipliers left to optimize"
-                    )
-                    break
-
-                if examine_all:
-                    examine_all = False
-                elif iter_steps == 0:
-                    examine_all = True
-
-                pbar.update(1)
-
-            pbar.close()
-
-            if iter_i == self.max_iter - 1:
-                scope_logger.warning(
-                    "SMO failed to converge within the iteration limit. Consider increasing 'max_iter' or/and 'tol'"
-                )
-
-            self.support_ = np.arange(n_samples, dtype=np.int64)[
-                np.abs(alphas) > EPS.FLOAT_64
-            ]
-            self.support_vectors_ = x[self.support_]
-            self.dual_coef_ = alphas[self.support_]
-            self.intercept_ = intercept
+        self.support_ = np.arange(n_samples, dtype=np.int64)[
+            np.abs(alphas) > EPS.FLOAT_64
+        ]
+        self.support_vectors_ = x[self.support_]
+        self.dual_coef_ = alphas[self.support_]
+        self.intercept_ = intercept
 
     def _get_error(
         self,

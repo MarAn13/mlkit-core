@@ -1,4 +1,5 @@
 import copy
+import logging
 from abc import ABC, abstractmethod
 from typing import ClassVar
 
@@ -11,7 +12,7 @@ from mlkit.base import (
     BaseRegressor,
     _EstimatorProtocol,
 )
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -21,6 +22,8 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 from mlkit.utils._validation import Interval
+
+logger = logging.getLogger(__name__)
 
 
 class BaseBagging[T: (BaseRegressor, BaseClassifier), YType: (Float1D, Int1D)](
@@ -110,63 +113,63 @@ class BaseBagging[T: (BaseRegressor, BaseClassifier), YType: (Float1D, Int1D)](
         self.random_state = random_state
         self.verbose = verbose
 
+    @log_estimator_scope
     def _init_parameters(self, x: Float2D) -> None:
         """Initialize shared Bagging parameters."""
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            n_samples, n_features = x.shape
+        n_samples, n_features = x.shape
 
-            if not self.warm_start or not hasattr(self, "estimators_"):
-                self.estimators_ = []
-                self.estimators_samples_ = []
-                self.estimators_features_ = []
+        if not self.warm_start or not hasattr(self, "estimators_"):
+            self.estimators_ = []
+            self.estimators_samples_ = []
+            self.estimators_features_ = []
 
-            n_estimators_trained = len(self.estimators_)
+        n_estimators_trained = len(self.estimators_)
 
-            if self.warm_start:
-                if self.n_estimators < n_estimators_trained:
-                    raise ValueError(
-                        f"The number of currently fitted estimators ({n_estimators_trained}) exceeds the specified n_estimators ({self.n_estimators})"
-                    )
-                elif self.n_estimators == n_estimators_trained:
-                    scope_logger.warning(
-                        f"The number of currently fitted estimators ({n_estimators_trained}) is equal to the specified n_estimators ({self.n_estimators}). Skip training..."
-                    )
-                    return
-
-            if self.oob_score and not self.bootstrap:
+        if self.warm_start:
+            if self.n_estimators < n_estimators_trained:
                 raise ValueError(
-                    "Out-of-bag estimation is only available if bootstrap=True"
+                    f"The number of currently fitted estimators ({n_estimators_trained}) exceeds the specified n_estimators ({self.n_estimators})"
                 )
-
-            match self.max_samples:
-                case None:
-                    self.max_samples_ = n_samples
-                case int():
-                    self.max_samples_ = self.max_samples
-                case float():
-                    self.max_samples_ = max(1, int(n_samples * self.max_samples))
-
-            if not self.bootstrap and self.max_samples_ > n_samples:
-                raise ValueError(
-                    f"Resolved max_samples ({self.max_samples_}) can't be greater than n_samples ({n_samples}) when bootstrap=False"
+            elif self.n_estimators == n_estimators_trained:
+                logger.warning(
+                    f"The number of currently fitted estimators ({n_estimators_trained}) is equal to the specified n_estimators ({self.n_estimators}). Skip training..."
                 )
+                return
 
-            match self.max_features:
-                case int():
-                    self.max_features_ = self.max_features
-                case float():
-                    self.max_features_ = max(1, int(n_features * self.max_features))
+        if self.oob_score and not self.bootstrap:
+            raise ValueError(
+                "Out-of-bag estimation is only available if bootstrap=True"
+            )
 
-            if not self.bootstrap_features and self.max_features_ > n_features:
-                raise ValueError(
-                    f"Resolved max_features ({self.max_features_}) can't be greater than n_features ({n_features}) when bootstrap_features=False"
-                )
+        match self.max_samples:
+            case None:
+                self.max_samples_ = n_samples
+            case int():
+                self.max_samples_ = self.max_samples
+            case float():
+                self.max_samples_ = max(1, int(n_samples * self.max_samples))
 
-            match self.n_jobs:
-                case None:
-                    self.n_jobs_ = 1
-                case int():
-                    self.n_jobs_ = self.n_jobs
+        if not self.bootstrap and self.max_samples_ > n_samples:
+            raise ValueError(
+                f"Resolved max_samples ({self.max_samples_}) can't be greater than n_samples ({n_samples}) when bootstrap=False"
+            )
+
+        match self.max_features:
+            case int():
+                self.max_features_ = self.max_features
+            case float():
+                self.max_features_ = max(1, int(n_features * self.max_features))
+
+        if not self.bootstrap_features and self.max_features_ > n_features:
+            raise ValueError(
+                f"Resolved max_features ({self.max_features_}) can't be greater than n_features ({n_features}) when bootstrap_features=False"
+            )
+
+        match self.n_jobs:
+            case None:
+                self.n_jobs_ = 1
+            case int():
+                self.n_jobs_ = self.n_jobs
 
     def _fit_ensemble(self, x: Float2D, y: YType, sample_weight: Float1D) -> None:
         n_samples, n_features = x.shape

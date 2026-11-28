@@ -1,3 +1,4 @@
+import logging
 from abc import ABC, abstractmethod
 from typing import ClassVar, Literal
 
@@ -7,7 +8,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, BaseRegressor, _EstimatorProtocol
 from mlkit.tree import DecisionTreeRegressor
-from mlkit.utils._logging import scope_logger_level
+from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import BaseLoss
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
@@ -21,6 +22,8 @@ from mlkit.utils._typing import (
     VerboseType,
 )
 from mlkit.utils._validation import Interval
+
+logger = logging.getLogger(__name__)
 
 
 class BaseGradientBoosting(ABC, _EstimatorProtocol):
@@ -150,260 +153,256 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol):
         self.random_state = random_state
         self.verbose = verbose
 
+    @log_estimator_scope
     def _fit_ensemble(
         self, x: Float2D, y: Int1D | Float1D, sample_weight: Float1D
     ) -> None:
-        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
-            is_warm_start = self._is_fitted and self.warm_start
+        is_warm_start = self._is_fitted and self.warm_start
 
-            if is_warm_start and self.n_estimators_ >= self.n_estimators:
-                scope_logger.warning(
-                    f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified 'n_estimators' ({self.n_estimators}). Skip training..."
+        if is_warm_start and self.n_estimators_ >= self.n_estimators:
+            logger.warning(
+                f"The number of currently fitted estimators ({self.n_estimators_}) is equal or exceeds the specified 'n_estimators' ({self.n_estimators}). Skip training..."
+            )
+            return
+
+        n_samples, n_features = x.shape
+        indices = np.arange(n_samples)
+
+        do_early_stopping = self.n_iter_no_change is not None
+        do_oob = self.subsample < 1.0
+
+        if do_early_stopping:
+            val_n_samples = int(self.validation_fraction * n_samples)
+            train_n_samples = n_samples - val_n_samples
+
+            if val_n_samples < 1 or train_n_samples < 2:
+                raise ValueError(
+                    f"validation_fraction={self.validation_fraction} is too small or too large for {n_samples} samples"
                 )
-                return
 
-            n_samples, n_features = x.shape
-            indices = np.arange(n_samples)
+            self._rng.shuffle(indices)
+            val_indices = indices[:val_n_samples]
+            train_indices = indices[val_n_samples:]
+        else:
+            train_n_samples = n_samples
+            train_indices = indices
+            val_n_samples = 0
+            val_indices = []
 
-            do_early_stopping = self.n_iter_no_change is not None
-            do_oob = self.subsample < 1.0
+        x_train, y_train, sample_weight_train = (
+            x[train_indices],
+            y[train_indices],
+            sample_weight[train_indices],
+        )
+        x_val, y_val, sample_weight_val = (
+            x[val_indices],
+            y[val_indices],
+            sample_weight[val_indices],
+        )
+
+        if not is_warm_start:
+            self.n_estimators_ = 0
+            self.estimators_ = []
+
+            raw_prediction_train = self._get_init_prediction(
+                x_train,
+                y_train,
+                sample_weight_train,
+                fit=True,
+            )
+
+            # squeeze in binary classification case
+            if self.n_trees_per_iteration_ == 1 and raw_prediction_train.ndim == 2:
+                raw_prediction_train = raw_prediction_train[:, 1]
+
+            # convert to link space
+            # ensure training stability and scale correctness
+            raw_prediction_train = self.loss_.link.link(raw_prediction_train)
 
             if do_early_stopping:
-                val_n_samples = int(self.validation_fraction * n_samples)
-                train_n_samples = n_samples - val_n_samples
-
-                if val_n_samples < 1 or train_n_samples < 2:
-                    raise ValueError(
-                        f"validation_fraction={self.validation_fraction} is too small or too large for {n_samples} samples"
-                    )
-
-                self._rng.shuffle(indices)
-                val_indices = indices[:val_n_samples]
-                train_indices = indices[val_n_samples:]
-            else:
-                train_n_samples = n_samples
-                train_indices = indices
-                val_n_samples = 0
-                val_indices = []
-
-            x_train, y_train, sample_weight_train = (
-                x[train_indices],
-                y[train_indices],
-                sample_weight[train_indices],
-            )
-            x_val, y_val, sample_weight_val = (
-                x[val_indices],
-                y[val_indices],
-                sample_weight[val_indices],
-            )
-
-            if not is_warm_start:
-                self.n_estimators_ = 0
-                self.estimators_ = []
-
-                raw_prediction_train = self._get_init_prediction(
-                    x_train,
-                    y_train,
-                    sample_weight_train,
-                    fit=True,
-                )
+                raw_prediction_val = self._get_init_prediction(x_val, fit=False)
 
                 # squeeze in binary classification case
-                if self.n_trees_per_iteration_ == 1 and raw_prediction_train.ndim == 2:
-                    raw_prediction_train = raw_prediction_train[:, 1]
+                if self.n_trees_per_iteration_ == 1 and raw_prediction_val.ndim == 2:
+                    raw_prediction_val = raw_prediction_val[:, 1]
 
                 # convert to link space
                 # ensure training stability and scale correctness
-                raw_prediction_train = self.loss_.link.link(raw_prediction_train)
+                raw_prediction_val = self.loss_.link.link(raw_prediction_val)
 
-                if do_early_stopping:
-                    raw_prediction_val = self._get_init_prediction(x_val, fit=False)
+                self.validation_score_ = []
 
-                    # squeeze in binary classification case
-                    if (
-                        self.n_trees_per_iteration_ == 1
-                        and raw_prediction_val.ndim == 2
-                    ):
-                        raw_prediction_val = raw_prediction_val[:, 1]
+            self.train_score_ = []
 
-                    # convert to link space
-                    # ensure training stability and scale correctness
-                    raw_prediction_val = self.loss_.link.link(raw_prediction_val)
+            if do_oob:
+                self.oob_scores_ = []
+                self.oob_improvement_ = []
 
-                    self.validation_score_ = []
+        else:
+            raw_prediction_train = self._get_warm_start_prediction(x_train)
 
-                self.train_score_ = []
+            if do_early_stopping:
+                raw_prediction_val = self._get_warm_start_prediction(x_val)
 
-                if do_oob:
-                    self.oob_scores_ = []
-                    self.oob_improvement_ = []
+        if do_early_stopping and is_warm_start:
+            best_cost_iter = np.argmin(self.validation_score_)
+            best_cost = self.validation_score_[best_cost_iter]
+            n_iter_no_change = len(self.validation_score_) - 1 - best_cost_iter
 
+        elif do_early_stopping:
+            best_cost = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+            n_iter_no_change = 0
+
+        else:
+            best_cost = np.inf
+            n_iter_no_change = 0
+
+        pbar = tqdm(
+            desc="Training regressors...",
+            total=self.n_estimators,
+            mininterval=0.5,
+            disable=self.verbose == VerboseLevel.SILENT,
+        )
+
+        start_idx = self.n_estimators_
+        for _ in range(start_idx, self.n_estimators):
+            if do_oob:
+                cur_n_samples = max(1, int(self.subsample * train_n_samples))
+                positions = self._rng.permutation(train_n_samples)
+
+                # index inside train split
+                cur_pos = positions[:cur_n_samples]
+                oob_pos = positions[cur_n_samples:]
             else:
-                raw_prediction_train = self._get_warm_start_prediction(x_train)
+                cur_pos = np.arange(train_n_samples)
+                oob_pos = None
 
-                if do_early_stopping:
-                    raw_prediction_val = self._get_warm_start_prediction(x_val)
-
-            if do_early_stopping and is_warm_start:
-                best_cost_iter = np.argmin(self.validation_score_)
-                best_cost = self.validation_score_[best_cost_iter]
-                n_iter_no_change = len(self.validation_score_) - 1 - best_cost_iter
-
-            elif do_early_stopping:
-                best_cost = self.loss_(y_val, raw_prediction_val, sample_weight_val)
-                n_iter_no_change = 0
-
-            else:
-                best_cost = np.inf
-                n_iter_no_change = 0
-
-            pbar = tqdm(
-                desc="Training regressors...",
-                total=self.n_estimators,
-                mininterval=0.5,
-                disable=self.verbose == VerboseLevel.SILENT,
+            x_est, y_est, sample_weight_est, raw_prediction_est = (
+                x_train[cur_pos],
+                y_train[cur_pos],
+                sample_weight_train[cur_pos],
+                raw_prediction_train[cur_pos],
             )
 
-            start_idx = self.n_estimators_
-            for _ in range(start_idx, self.n_estimators):
-                if do_oob:
-                    cur_n_samples = max(1, int(self.subsample * train_n_samples))
-                    positions = self._rng.permutation(train_n_samples)
+            # compute anti-gradients
+            r = -self.loss_.gradient(y_est, raw_prediction_est)
 
-                    # index inside train split
-                    cur_pos = positions[:cur_n_samples]
-                    oob_pos = positions[cur_n_samples:]
-                else:
-                    cur_pos = np.arange(train_n_samples)
-                    oob_pos = None
+            # add dimension in case of regression or binary classification
+            # for generalization
+            if r.ndim == 1:
+                r = r[:, np.newaxis]
 
-                x_est, y_est, sample_weight_est, raw_prediction_est = (
-                    x_train[cur_pos],
-                    y_train[cur_pos],
-                    sample_weight_train[cur_pos],
-                    raw_prediction_train[cur_pos],
+            trees = []
+            for tree_idx in range(self.n_trees_per_iteration_):
+                weak_est = DecisionTreeRegressor(
+                    min_samples_leaf=self.min_samples_leaf,
+                    min_samples_split=self.min_samples_split,
+                    min_weight_fraction_leaf=self.min_weight_fraction_leaf,
+                    max_depth=self.max_depth,
+                    min_impurity_decrease=self.min_impurity_decrease,
+                    max_features=self.max_features,
+                    verbose=VerboseLevel.SILENT,
+                )
+                weak_est.fit(x_est, r[:, tree_idx], sample_weight=sample_weight_est)
+
+                self._apply_gamma(
+                    weak_est=weak_est,
+                    x_est=x_est,
+                    y_est=y_est,
+                    sample_weight_est=sample_weight_est,
+                    raw_prediction_est=raw_prediction_est,
+                    tree_idx=tree_idx,
                 )
 
-                # compute anti-gradients
-                r = -self.loss_.gradient(y_est, raw_prediction_est)
+                trees.append(weak_est)
 
-                # add dimension in case of regression or binary classification
-                # for generalization
-                if r.ndim == 1:
-                    r = r[:, np.newaxis]
+            if do_oob:
+                cost_oob_before = self.loss_(
+                    y_train[oob_pos],
+                    raw_prediction_train[oob_pos],
+                    sample_weight_train[oob_pos],
+                )
 
-                trees = []
-                for tree_idx in range(self.n_trees_per_iteration_):
-                    weak_est = DecisionTreeRegressor(
-                        min_samples_leaf=self.min_samples_leaf,
-                        min_samples_split=self.min_samples_split,
-                        min_weight_fraction_leaf=self.min_weight_fraction_leaf,
-                        max_depth=self.max_depth,
-                        min_impurity_decrease=self.min_impurity_decrease,
-                        max_features=self.max_features,
-                        verbose=VerboseLevel.SILENT,
-                    )
-                    weak_est.fit(x_est, r[:, tree_idx], sample_weight=sample_weight_est)
+                stage_oob_pred = np.stack(
+                    [tree.predict(x_train[oob_pos]) for tree in trees],
+                    axis=1,
+                )
 
-                    self._apply_gamma(
-                        weak_est=weak_est,
-                        x_est=x_est,
-                        y_est=y_est,
-                        sample_weight_est=sample_weight_est,
-                        raw_prediction_est=raw_prediction_est,
-                        tree_idx=tree_idx,
-                    )
+                if stage_oob_pred.shape[1] == 1:
+                    stage_oob_pred = stage_oob_pred.squeeze(1)
 
-                    trees.append(weak_est)
+                cost_oob_after = self.loss_(
+                    y_train[oob_pos],
+                    raw_prediction_train[oob_pos] + self.learning_rate * stage_oob_pred,
+                    sample_weight_train[oob_pos],
+                )
 
-                if do_oob:
-                    cost_oob_before = self.loss_(
-                        y_train[oob_pos],
-                        raw_prediction_train[oob_pos],
-                        sample_weight_train[oob_pos],
-                    )
+                self.oob_scores_.append(cost_oob_after)
+                self.oob_improvement_.append(cost_oob_before - cost_oob_after)
 
-                    stage_oob_pred = np.stack(
-                        [tree.predict(x_train[oob_pos]) for tree in trees],
-                        axis=1,
-                    )
+            stage_train_pred = np.stack(
+                [tree.predict(x_train) for tree in trees], axis=1
+            )
 
-                    if stage_oob_pred.shape[1] == 1:
-                        stage_oob_pred = stage_oob_pred.squeeze(1)
+            # squeeze in case of regression or binary classification
+            if stage_train_pred.shape[1] == 1:
+                stage_train_pred = stage_train_pred.squeeze(1)
 
-                    cost_oob_after = self.loss_(
-                        y_train[oob_pos],
-                        raw_prediction_train[oob_pos]
-                        + self.learning_rate * stage_oob_pred,
-                        sample_weight_train[oob_pos],
-                    )
+            raw_prediction_train += self.learning_rate * stage_train_pred
 
-                    self.oob_scores_.append(cost_oob_after)
-                    self.oob_improvement_.append(cost_oob_before - cost_oob_after)
+            self.train_score_.append(
+                self.loss_(y_train, raw_prediction_train, sample_weight_train)
+            )
 
-                stage_train_pred = np.stack(
-                    [tree.predict(x_train) for tree in trees], axis=1
+            self.n_estimators_ += 1
+            self.estimators_.append(trees)
+
+            pbar.update(1)
+
+            # stopping criterion
+            if do_early_stopping:
+                stage_val_pred = np.stack(
+                    [tree.predict(x_val) for tree in trees],
+                    axis=1,
                 )
 
                 # squeeze in case of regression or binary classification
-                if stage_train_pred.shape[1] == 1:
-                    stage_train_pred = stage_train_pred.squeeze(1)
+                if stage_val_pred.shape[1] == 1:
+                    stage_val_pred = stage_val_pred.squeeze(1)
 
-                raw_prediction_train += self.learning_rate * stage_train_pred
+                raw_prediction_val += self.learning_rate * stage_val_pred
 
-                self.train_score_.append(
-                    self.loss_(y_train, raw_prediction_train, sample_weight_train)
-                )
+                cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+                self.validation_score_.append(cost_val)
 
-                self.n_estimators_ += 1
-                self.estimators_.append(trees)
+                if cost_val + self.tol < best_cost:
+                    best_cost = cost_val
+                    n_iter_no_change = 0
+                else:
+                    n_iter_no_change += 1
 
-                pbar.update(1)
-
-                # stopping criterion
-                if do_early_stopping:
-                    stage_val_pred = np.stack(
-                        [tree.predict(x_val) for tree in trees],
-                        axis=1,
+                if n_iter_no_change == self.n_iter_no_change:
+                    logger.warning(
+                        f"Stopping criterion reached. Loss failed to improve for {self.n_iter_no_change} iterations. Stopping the training..."
                     )
+                    break
 
-                    # squeeze in case of regression or binary classification
-                    if stage_val_pred.shape[1] == 1:
-                        stage_val_pred = stage_val_pred.squeeze(1)
+        pbar.close()
 
-                    raw_prediction_val += self.learning_rate * stage_val_pred
+        self.feature_importances_ = np.zeros(n_features, dtype=np.float64)
+        for trees in self.estimators_:
+            for weak_est in trees:
+                self.feature_importances_ += weak_est.feature_importances_
 
-                    cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
-                    self.validation_score_.append(cost_val)
+        self.feature_importances_[:] = safe_divide(
+            self.feature_importances_, self.feature_importances_.sum()
+        )
 
-                    if cost_val + self.tol < best_cost:
-                        best_cost = cost_val
-                        n_iter_no_change = 0
-                    else:
-                        n_iter_no_change += 1
+        # get inferred max_features_ from any one of the trees
+        self.max_features_ = self.estimators_[0][0].max_features_
 
-                    if n_iter_no_change == self.n_iter_no_change:
-                        scope_logger.warning(
-                            f"Stopping criterion reached. Loss failed to improve for {self.n_iter_no_change} iterations. Stopping the training..."
-                        )
-                        break
-
-            pbar.close()
-
-            self.feature_importances_ = np.zeros(n_features, dtype=np.float64)
-            for trees in self.estimators_:
-                for weak_est in trees:
-                    self.feature_importances_ += weak_est.feature_importances_
-
-            self.feature_importances_[:] = safe_divide(
-                self.feature_importances_, self.feature_importances_.sum()
-            )
-
-            # get inferred max_features_ from any one of the trees
-            self.max_features_ = self.estimators_[0][0].max_features_
-
-            if do_oob:
-                self.oob_score_ = self.oob_improvement_[-1]
+        if do_oob:
+            self.oob_score_ = self.oob_improvement_[-1]
 
     @abstractmethod
     def _get_init_prediction(
