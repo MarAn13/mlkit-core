@@ -4,8 +4,10 @@ from mlkit.decomposition import FactorAnalysis
 from tests.utils import check_model_constraints, clamp, get_param_cases
 
 # bound the arguments to achieve balance between good and xfailed
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 TEST_CASES = get_param_cases(
     FactorAnalysis,
+    strategy="3-way",
     grid_overrides={
         "n_components": clamp(None, 3),
         "n_init": clamp(None, 2),
