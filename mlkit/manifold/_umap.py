@@ -55,7 +55,7 @@ class UMAP(BaseProjection):
     """
 
     _parameter_constraints: ClassVar[dict] = {
-        "n_components": (Interval(int, 1, None, "left"), None),
+        "n_components": (Interval(int, 1, None, "left"),),
         "n_neighbors": (Interval(int, 1, None, "left"),),
         "min_dist": (Interval(float, 0.0, None, "left"),),
         "init_lr": (Interval(float, 0.0, None, "neither"),),
