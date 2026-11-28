@@ -1,65 +1,94 @@
+import functools
 import logging
-import sys
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import ContextDecorator
+from contextvars import ContextVar
+from typing import Any, Self
+
+from mlkit.base import BaseModel
 
 from ._typing import VerboseLevel
 
+_LOG_CONTEXT: ContextVar[tuple[str, int] | None] = ContextVar(
+    "_LOG_CONTEXT", default=None
+)
 
-class PrefixFilter(logging.Filter):
-    """Include additional prefix for logging."""
+_VERBOSE_TO_LEVEL = {
+    VerboseLevel.SILENT: logging.ERROR,
+    VerboseLevel.INFO: logging.INFO,
+    VerboseLevel.DEBUG: logging.DEBUG,
+}
 
-    def filter(self, record):
-        if hasattr(record, "prefix"):
-            record.prefix += " "
-        else:
-            # fallback prefix when it's not provided
+
+class ScopedContextFilter(logging.Filter):
+    """Injects the active `[prefix]` and enforces scoped `verbose` filtering."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        ctx = _LOG_CONTEXT.get()
+        if ctx is None:
             record.prefix = ""
+            return True
+
+        prefix, min_level = ctx
+        # filter out the logs that are more verbose than allowed
+        if record.levelno < min_level:
+            return False
+
+        record.prefix = f"[{prefix}] "
         return True
 
 
-def setup_logging():
+def setup_logging(default_level: int = logging.INFO) -> None:
     """Initialize global logging."""
     logging.basicConfig(
-        level=logging.INFO,
+        level=default_level,
         format="%(asctime)s - %(levelname)s - %(prefix)s%(message)s",
         force=True,
     )
+    logging.getLogger("mlkit").setLevel(logging.DEBUG)
+
+    # inject context filter into root handlers
     root_logger = logging.getLogger()
     for handler in root_logger.handlers:
-        # check whether filter is already set
-        if not any(isinstance(f, PrefixFilter) for f in handler.filters):
-            handler.addFilter(PrefixFilter())
+        if not any(isinstance(f, ScopedContextFilter) for f in handler.filters):
+            handler.addFilter(ScopedContextFilter())
 
 
 setup_logging()
 
 
-@contextmanager
-def scope_logger_level(
-    prefix: str, verbose: VerboseLevel
-) -> Generator[logging.LoggerAdapter]:
-    """Context manager for logging usage."""
-    # determine module that invokes the context
-    try:
-        caller_module_name = sys._getframe(1).f_globals.get("__name__", "root")
-    except (AttributeError, ValueError):
-        caller_module_name = "root"
+class ScopeLogger(ContextDecorator):
+    """Context manager and decorator for scoped prefix and verbosity control."""
 
-    logger = logging.getLogger(caller_module_name)
+    def __init__(self, prefix: str, verbose: VerboseLevel) -> None:
+        self.prefix = prefix
+        self.level = _VERBOSE_TO_LEVEL[verbose]
+        self._tokens = []
 
-    level = logger.level
-    match verbose:
-        case VerboseLevel.SILENT:
-            scope_level = logging.ERROR
-        case VerboseLevel.INFO:
-            scope_level = logging.INFO
-        case VerboseLevel.DEBUG:
-            scope_level = logging.DEBUG
+    def __enter__(self) -> Self:
+        self._tokens.append(_LOG_CONTEXT.set((self.prefix, self.level)))
+        return self
 
-    try:
-        logger.setLevel(scope_level)
-        adapter = logging.LoggerAdapter(logger, extra={"prefix": f"[{prefix}]"})
-        yield adapter
-    finally:
-        logger.setLevel(level)
+    def __exit__(self, *exc: Any) -> None:
+        # use stack to handle recursive calls
+        if self._tokens:
+            _LOG_CONTEXT.reset(self._tokens.pop())
+
+
+def log_estimator_scope[**P, R](func: Callable[P, R]) -> Callable[P, R]:
+    """Method decorator for estimators that inherit from `BaseModel`."""
+
+    @functools.wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        if not args or not isinstance(args[0], BaseModel):
+            raise TypeError(
+                f"@log_estimator_scope can only decorate methods of BaseModel estimators, got {func.__qualname__}"
+            )
+
+        self = args[0]
+        prefix = type(self).__name__
+        verbose = getattr(self, "_verbose", VerboseLevel.INFO)
+        with ScopeLogger(prefix, verbose):
+            return func(*args, **kwargs)
+
+    return wrapper
