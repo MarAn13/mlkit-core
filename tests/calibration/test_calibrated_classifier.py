@@ -11,8 +11,10 @@ from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 BASE_ESTIMATORS = [LogisticRegression, SVC]
 METHODS = ["sigmoid", "temperature"]
 
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 TEST_CASES = get_param_cases(
     CalibratedClassifier,
+    strategy="3-way",
     grid_overrides={
         "estimator": BASE_ESTIMATORS,
         "method": METHODS,
