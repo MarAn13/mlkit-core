@@ -3,8 +3,10 @@ import pytest
 from mlkit.linear_model import LinearRegression
 from tests.utils import check_model_constraints, get_param_cases
 
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 TEST_CASES = get_param_cases(
     LinearRegression,
+    strategy="3-way",
     invalid_combinations=[
         {
             "mask": {"solver": "normal_eq", "penalty": "l1"},

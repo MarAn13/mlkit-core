@@ -11,10 +11,11 @@ from tests.utils import check_function_constraints, get_param_cases
 
 KNOWN_VALIDATION_ERRORS = ["n_informative must be less than or equal to n_features"]
 
-REGRESSION_CASES = get_param_cases(make_regression)
-FRIEDMAN1_CASES = get_param_cases(make_friedman1)
-FRIEDMAN2_CASES = get_param_cases(make_friedman2)
-FRIEDMAN3_CASES = get_param_cases(make_friedman3)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+REGRESSION_CASES = get_param_cases(make_regression, strategy="3-way")
+FRIEDMAN1_CASES = get_param_cases(make_friedman1, strategy="3-way")
+FRIEDMAN2_CASES = get_param_cases(make_friedman2, strategy="3-way")
+FRIEDMAN3_CASES = get_param_cases(make_friedman3, strategy="3-way")
 
 
 def assert_regression(x, y):

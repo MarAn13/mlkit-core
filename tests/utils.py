@@ -2,9 +2,11 @@ import inspect
 import itertools
 from collections.abc import Callable
 from functools import lru_cache, partial
-from typing import Any, Literal
+from types import UnionType
+from typing import Any, Literal, TypeAliasType, Union, get_args, get_origin
 
 import pytest
+from allpairspy import AllPairs
 
 from mlkit.base import BaseModel
 from mlkit.utils._validation import Interval
@@ -39,6 +41,82 @@ def extract_constraints(func: Callable[..., Any]) -> dict[str, Any]:
     return {}
 
 
+def _values_from_constraint(constraint: Any) -> list[Any]:
+    """Resolves a single constraint into concrete test values."""
+    match constraint:
+        case None:
+            return [None]
+
+        case TypeAliasType():
+            return _values_from_constraint(constraint.__value__)
+
+        case _ if get_origin(constraint) in (Union, UnionType):
+            return [
+                val
+                for member in get_args(constraint)
+                for val in _values_from_constraint(member)
+            ]
+
+        case _ if get_origin(constraint) is Literal:
+            return list(get_args(constraint))
+
+        case Interval():
+            match constraint.type_:
+                case _ if constraint.type_ is int:
+                    l_bound = (
+                        constraint.left
+                        if constraint.left is not None
+                        else (
+                            -100 if constraint.right is None else constraint.right - 10
+                        )
+                    )
+                    r_bound = (
+                        constraint.right
+                        if constraint.right is not None
+                        else (100 if constraint.left is None else constraint.left + 10)
+                    )
+                    if constraint.closed not in ("left", "both"):
+                        l_bound += 1
+                    if constraint.closed not in ("right", "both"):
+                        r_bound -= 1
+
+                    return [int(l_bound), int(r_bound)]
+
+                case _ if constraint.type_ is float:
+                    l_bound = (
+                        constraint.left
+                        if constraint.left is not None
+                        else (
+                            -1.0 if constraint.right is None else constraint.right - 0.5
+                        )
+                    )
+                    r_bound = (
+                        constraint.right
+                        if constraint.right is not None
+                        else (1.0 if constraint.left is None else constraint.left + 0.5)
+                    )
+                    if constraint.closed not in ("left", "both"):
+                        l_bound += 1e-4
+                    if constraint.closed not in ("right", "both"):
+                        r_bound -= 1e-4
+
+                    return [float(l_bound), float(r_bound)]
+
+                case _:
+                    return []
+
+        case _ if constraint is bool:
+            return [False, True]
+        case _ if constraint is int:
+            return [-5, 5]
+        case _ if constraint is float:
+            return [-10.0, 10.0]
+        case int() | float() | bool() | str():
+            return [constraint]
+        case _:
+            return []
+
+
 def build_valid_param_grid(
     constrained_obj: type[BaseModel] | Callable[..., Any],
 ) -> dict[str, list[Any]]:
@@ -59,67 +137,39 @@ def build_valid_param_grid(
 
     grid = {}
 
-    ignored_params = {"random_state", "verbose", "verbose_interval"}
+    IGNORED_PARAMS = {"random_state", "verbose", "verbose_interval"}
 
     for param_name, constraint_list in constraints.items():
-        if param_name in ignored_params:
+        if param_name in IGNORED_PARAMS:
             continue
 
         valid_values = []
         for constraint in constraint_list:
-            # process known values (custom callables and classes are not supported)
-            if isinstance(constraint, Interval):
-                if constraint.type_ is int:
-                    l_bound = (
-                        constraint.left
-                        if constraint.left is not None
-                        else (
-                            -100 if constraint.right is None else constraint.right - 10
-                        )
-                    )
-                    r_bound = (
-                        constraint.right
-                        if constraint.right is not None
-                        else (100 if constraint.left is None else constraint.left + 10)
-                    )
-                    if constraint.closed not in ("left", "both"):
-                        l_bound += 1
-                    if constraint.closed not in ("right", "both"):
-                        r_bound -= 1
-
-                    l_bound, r_bound = int(l_bound), int(r_bound)
-
-                elif constraint.type_ is float:
-                    l_bound = (
-                        constraint.left
-                        if constraint.left is not None
-                        else (
-                            -1.0 if constraint.right is None else constraint.right - 0.5
-                        )
-                    )
-                    r_bound = (
-                        constraint.right
-                        if constraint.right is not None
-                        else (1.0 if constraint.left is None else constraint.left + 0.5)
-                    )
-                    if constraint.closed not in ("left", "both"):
-                        l_bound += 1e-4
-                    if constraint.closed not in ("right", "both"):
-                        r_bound -= 1e-4
-
-                    l_bound, r_bound = float(l_bound), float(r_bound)
-
-                valid_values.extend([l_bound, r_bound])
-            elif constraint is bool:
-                valid_values.extend([False, True])
-            elif isinstance(constraint, (str, bool)):
-                valid_values.extend([constraint])
+            valid_values.extend(_values_from_constraint(constraint))
 
         # drop duplicates
         if valid_values:
             grid[param_name] = list(dict.fromkeys(valid_values))
 
     return grid
+
+
+def _build_pytest_param(
+    param_dict: dict[str, Any],
+    invalid_combinations: list[dict[str, Any]],
+) -> Any:
+    """Format a parameter dictionary into a `pytest.ParameterSet` with ID and xfail marks."""
+    case_id = "-".join(f"{k}:{_format_param_val(v)}" for k, v in param_dict.items())
+
+    marks = []
+    for invalid_combo in invalid_combinations:
+        mask = invalid_combo["mask"]
+        if all(param_dict.get(k) == v for k, v in mask.items()):
+            marks.append(pytest.mark.xfail(raises=invalid_combo["raises"]))
+            case_id = f"{case_id}-EXPECTED_FAIL"
+            break
+
+    return pytest.param(param_dict, id=case_id, marks=marks)
 
 
 def _format_param_val(val: Any) -> str:
@@ -132,106 +182,46 @@ def _format_param_val(val: Any) -> str:
     return str(val)
 
 
-def generate_cartesian_params(
+def _generate_grid_params(
     grid: dict[str, list[Any]],
     *,
+    strength: int | None = None,
     invalid_combinations: list[dict[str, Any]] | None = None,
     invalid_keys: list[str] | None = None,
 ) -> list[Any]:
-    """Computes the Cartesian product of a hyperparameter grid.
+    """Computes a hyperparameter grid.
 
     Args:
         grid: Mapping of parameter names to lists of candidate values.
-        invalid_combinations: List of rules marking matching parameter combinations as expected failures, each containing `"mask"` and `"raises"` keys.
-        invalid_keys: Parameter names to exclude from the grid before computing the Cartesian product.
-
-    Returns:
-        List containing every combination of parameter values, formatted IDs, and any `xfail` marks.
-    """
-    if invalid_keys is not None:
-        invalid_set = set(invalid_keys)
-        grid_filtered = {k: v for k, v in grid.items() if k not in invalid_set}
-    else:
-        grid_filtered = grid
-
-    if invalid_combinations is None:
-        invalid_combinations = []
-
-    keys = list(grid_filtered.keys())
-    values = list(grid_filtered.values())
-
-    combinations = list(itertools.product(*values))
-
-    cases = []
-    for combo in combinations:
-        param_dict = dict(zip(keys, combo))
-        case_id = "-".join(f"{k}:{_format_param_val(v)}" for k, v in param_dict.items())
-
-        marks = []
-        for invalid_combo in invalid_combinations:
-            mask = invalid_combo["mask"]
-            if all(param_dict.get(k) == v for k, v in mask.items()):
-                marks.append(pytest.mark.xfail(raises=invalid_combo["raises"]))
-                case_id = f"{case_id}-EXPECTED_FAIL"
-                break
-
-        cases.append(pytest.param(param_dict, id=case_id, marks=marks))
-
-    return cases
-
-
-def generate_tway_params(
-    grid: dict[str, list[Any]],
-    *,
-    strength: int = 2,
-    invalid_combinations: list[dict[str, Any]] | None = None,
-    invalid_keys: list[str] | None = None,
-) -> list[Any]:
-    """Greedily select a minimal subset of cases covering all t-way parameter tuples.
-
-    Args:
-        grid: Mapping of parameter names to lists of candidate values.
-        strength: Interaction strength (`t`) specifying how many parameters are combined in every tuple (e.g. 2 for pairwise).
+        strength: Interaction strength (e.g., 2 for pairwise, 3 for 3-way). If `None`, Cartesian product is used.
         invalid_combinations: List of rules marking matching parameter combinations as expected failures, each containing `"mask"` and `"raises"` keys.
         invalid_keys: Parameter names to exclude from the grid before generating combinations.
 
     Returns:
-        A minimal list that covers all unique t-way `(parameter, value)` interactions across the grid.
+        List containing Cartesian or t-way combinations of parameter values, formatted IDs, and any `xfail` marks.
     """
-    all_cases = generate_cartesian_params(
-        grid, invalid_combinations=invalid_combinations, invalid_keys=invalid_keys
-    )
-    if not all_cases:
+    invalid_set = set(invalid_keys or ())
+    grid_filtered = {k: v for k, v in grid.items() if k not in invalid_set}
+    if not grid_filtered:
         return []
 
-    # get all parameter names
-    keys = list(all_cases[0].values[0].keys())
+    invalid_combinations = invalid_combinations or []
+    keys = list(grid_filtered.keys())
+    values = list(grid_filtered.values())
 
-    t = min(strength, len(keys))
-
-    # get all t-combinations for each exhaustive test
-    candidate_tuples = [
-        {
-            tuple((k, p.values[0][k]) for k in combo)
-            for combo in itertools.combinations(keys, t)
-        }
-        for p in all_cases
-    ]
-
-    # unique combinations which must be covered by tests
-    uncovered = set().union(*candidate_tuples)
-
-    selected = []
-    while uncovered:
-        # select a test that covers as many combinations as possible
-        best_idx = max(
-            range(len(all_cases)),
-            key=lambda i: len(candidate_tuples[i] & uncovered),
+    if strength is None or len(keys) <= strength:
+        combos = itertools.product(*values)
+    else:
+        index_ranges = [range(len(param_v)) for param_v in values]
+        combos = (
+            tuple(values[col][idx] for col, idx in enumerate(idx_combo))
+            for idx_combo in AllPairs(index_ranges, n=strength)
         )
-        selected.append(all_cases[best_idx])
-        uncovered -= candidate_tuples[best_idx]
 
-    return selected
+    return [
+        _build_pytest_param(dict(zip(keys, combo)), invalid_combinations)
+        for combo in combos
+    ]
 
 
 def get_param_cases(
@@ -261,18 +251,19 @@ def get_param_cases(
     grid = build_valid_param_grid(obj)
     if grid_overrides is not None:
         for key, override in grid_overrides.items():
-            if callable(override) and key in grid:
-                grid[key] = override(grid[key])
+            if callable(override):
+                if key in grid:
+                    grid[key] = override(grid[key])
             else:
                 grid[key] = override
 
     match strategy:
         case "cartesian":
-            generator = generate_cartesian_params
+            generator = partial(_generate_grid_params, strength=None)
         case "2-way":
-            generator = partial(generate_tway_params, strength=2)
+            generator = partial(_generate_grid_params, strength=2)
         case "3-way":
-            generator = partial(generate_tway_params, strength=3)
+            generator = partial(_generate_grid_params, strength=3)
 
     return generator(
         grid,
@@ -288,13 +279,13 @@ def _has_random_state(obj: type[BaseModel] | Callable[..., Any]) -> bool:
 
 
 def call_with_seed(
-    obj: type[BaseModel] | Callable[..., Any], **kwargs: Any
+    obj: type[BaseModel] | Callable[..., Any], *args: Any, **kwargs: Any
 ) -> BaseModel | Any:
     """Instantiate a model or call a function with `random_state=42` if supported."""
     if "random_state" not in kwargs and _has_random_state(obj):
         kwargs["random_state"] = 42
 
-    return obj(**kwargs)
+    return obj(*args, **kwargs)
 
 
 def check_model_constraints(
@@ -334,6 +325,7 @@ def check_model_constraints(
 def check_function_constraints(
     func: Callable[..., Any],
     params: dict[str, Any],
+    *data: Any,
     known_errors: list[str] | None = None,
 ) -> Any:
     """Calls a function with provided parameters.
@@ -341,13 +333,14 @@ def check_function_constraints(
     Args:
         func: Callable to invoke with `params`.
         params: Argument dictionary passed as keyword arguments to `func`.
+        *data: Positional arguments passed to `func`.
         known_errors: Substrings of expected `ValueError` messages that mark the test case as `pytest.xfail` instead of failing.
 
     Returns:
-        The return value of `func(**params)`.
+        The return value of `func(*data, **params)`.
     """
     try:
-        return call_with_seed(func, **params)
+        return call_with_seed(func, *data, **params)
     except ValueError as e:
         error_msg = str(e)
 

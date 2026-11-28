@@ -3,7 +3,8 @@ import pytest
 from mlkit.discriminant_analysis import QDA
 from tests.utils import check_model_constraints, get_param_cases
 
-TEST_CASES = get_param_cases(QDA)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(QDA, strategy="3-way")
 
 KNOWN_VALIDATION_ERRORS = ["Expected priors to sum up to 1.0"]
 

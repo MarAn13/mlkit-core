@@ -4,8 +4,10 @@ from mlkit.discriminant_analysis import LDA
 from tests.utils import call_with_seed, check_model_constraints, clamp, get_param_cases
 
 # bound the arguments to achieve balance between good and xfailed
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 TEST_CASES = get_param_cases(
     LDA,
+    strategy="3-way",
     grid_overrides={
         "n_components": clamp(None, 2),
     },

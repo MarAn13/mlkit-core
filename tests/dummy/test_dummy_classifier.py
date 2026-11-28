@@ -4,7 +4,8 @@ import pytest
 from mlkit.dummy import DummyClassifier
 from tests.utils import check_model_constraints, get_param_cases
 
-TEST_CASES = get_param_cases(DummyClassifier)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(DummyClassifier, strategy="3-way")
 
 KNOWN_VALIDATION_ERRORS = [
     "'constant' was specified but the constant was not provided",

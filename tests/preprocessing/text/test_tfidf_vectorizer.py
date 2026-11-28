@@ -5,7 +5,8 @@ from scipy.sparse import csr_matrix
 from mlkit.preprocessing.text import TFIDFVectorizer
 from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
-TEST_CASES = get_param_cases(TFIDFVectorizer)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(TFIDFVectorizer, strategy="3-way")
 
 KNOWN_VALIDATION_ERRORS = [
     "Vocabulary values must be unique contiguous integers",

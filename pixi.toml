@@ -30,6 +30,7 @@ ml-algorithms = { path = ".", editable = true }
 [feature.test.dependencies]
 pytest = ">=9.1.1,<10"
 ruff = "*"
+allpairspy = ">=2.5.1,<3"
 
 [feature.test.tasks]
 test = { depends-on = ["test-ruff", "test-pytest"] }

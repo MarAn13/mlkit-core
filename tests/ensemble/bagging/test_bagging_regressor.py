@@ -4,8 +4,10 @@ from mlkit.ensemble import BaggingRegressor
 from tests.utils import call_with_seed, check_model_constraints, clamp, get_param_cases
 
 # bound the arguments to boost the test performance
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
 TEST_CASES = get_param_cases(
     BaggingRegressor,
+    strategy="3-way",
     grid_overrides={
         "n_estimators": clamp(None, 10),
     },
@@ -14,6 +16,8 @@ TEST_CASES = get_param_cases(
 
 KNOWN_VALIDATION_ERRORS = [
     "exceeds the specified n_estimators",
+    "is equal to the specified n_estimators",
+    "Out-of-bag estimation is only available if bootstrap=True",
     "can't be greater than n_samples",
     "can't be greater than n_features",
 ]

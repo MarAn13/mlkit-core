@@ -4,12 +4,16 @@ import types
 import warnings
 from collections.abc import Callable
 from functools import wraps
-from typing import Any, Literal, get_args, get_origin
+from typing import Any, Literal, Sequence, get_args, get_origin
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from ._typing import (
+    ClassLabels1D,
+    ClassLabelsLike,
+    ClusterLabels1D,
+    ClusterLabelsLike,
     Float1D,
     Float2D,
     Int1D,
@@ -266,6 +270,63 @@ def _check_array(x: ArrayLike, ensure_2d: bool = True) -> Float1D | Float2D:
         raise ValueError(msg)
 
     return x_arr
+
+
+def _check_1d_sequence(y: Sequence[Any] | np.ndarray) -> np.ndarray[tuple[int], Any]:
+    """Validates whether the input sequence is 1D container of identical type."""
+    if not isinstance(y, (np.ndarray, list, tuple)):
+        raise TypeError(f"Expected np.ndarray, list, or tuple, got {type(y).__name__}")
+
+    if isinstance(y, (list, tuple)):
+        if len(y) == 0:
+            raise ValueError("Expected non-empty sequence")
+
+        kinds = {"bool" if isinstance(v, bool) else type(v).__name__ for v in y}
+        if len(kinds) > 1:
+            raise TypeError(f"Mixed types are not allowed: {kinds}")
+
+    try:
+        y_arr = np.asarray(y)
+    except ValueError as e:
+        raise ValueError(
+            "Expected 1D sequence that can be coerced to np.ndarray"
+        ) from e
+
+    if y_arr.ndim != 1:
+        raise ValueError(f"Expected 1D coerced np.ndarray, got {y_arr.ndim}D")
+
+    if len(y_arr) == 0:
+        raise ValueError("Expected non-empty array")
+
+    return y_arr
+
+
+def _check_class_labels(y: ClassLabelsLike) -> ClassLabels1D:
+    """Validates whether the input class labels array is 1D `np.ndarray`, `list`, or `tuple` of `int`, `bool`, or `str` type."""
+    y_arr = _check_1d_sequence(y)
+
+    # 'i': signed int, 'u': unsigned int, 'b': bool, 'U': np.str_, 'T': StringDType
+    if y_arr.dtype.kind not in ("i", "u", "b", "U", "T"):
+        raise TypeError(f"Expected int, bool or str, got {y_arr.dtype}")
+
+    return y_arr
+
+
+def _check_cluster_labels(labels: ClusterLabelsLike) -> ClusterLabels1D:
+    """Validates 1D integer cluster labels (non-negative IDs or -1 for noise)."""
+    labels_arr = _check_1d_sequence(labels)
+
+    if labels_arr.dtype.kind not in ("i", "u"):
+        raise TypeError(
+            f"Expected integer-valued cluster labels, got {labels_arr.dtype}"
+        )
+
+    if labels_arr.min() < -1:
+        raise ValueError(
+            f"Cluster labels must be >= -1 (-1 reserved for noise), got min={labels_arr.min()}"
+        )
+
+    return labels_arr
 
 
 def _check_x_y(x: ArrayLike, y: ArrayLike) -> tuple[Float2D, Int1D | Float1D]:

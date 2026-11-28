@@ -169,10 +169,14 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol):
             do_oob = self.subsample < 1.0
 
             if do_early_stopping:
-                val_n_samples = max(1, int(self.validation_fraction * n_samples))
-                # leave at least 2 samples for the actual training
-                val_n_samples = min(val_n_samples, n_samples - 2)
+                val_n_samples = int(self.validation_fraction * n_samples)
                 train_n_samples = n_samples - val_n_samples
+
+                if val_n_samples < 1 or train_n_samples < 2:
+                    raise ValueError(
+                        f"validation_fraction={self.validation_fraction} is too small or too large for {n_samples} samples"
+                    )
+
                 self._rng.shuffle(indices)
                 val_indices = indices[:val_n_samples]
                 train_indices = indices[val_n_samples:]

@@ -5,6 +5,7 @@ import scipy
 from numpy.typing import ArrayLike
 
 from mlkit.base import _EstimatorProtocol
+from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
     Float1D,
@@ -63,7 +64,13 @@ class BaseDecisionTree(_EstimatorProtocol):
     _parameter_constraints: ClassVar[dict] = {
         "splitter": ("best", "random"),
         "max_depth": (Interval(int, 1, None, "left"), None),
-        "max_features": ("sqrt", "log2", int, Interval(float, 0.0, 1.0, "right"), None),
+        "max_features": (
+            "sqrt",
+            "log2",
+            Interval(int, 1, None, "left"),
+            Interval(float, 0.0, 1.0, "right"),
+            None,
+        ),
         "min_samples_split": (
             Interval(int, 2, None, "left"),
             Interval(float, 0.0, 1.0, "right"),
@@ -112,33 +119,41 @@ class BaseDecisionTree(_EstimatorProtocol):
 
     def _init_parameters(self, x: Float2D) -> None:
         """Initialize shared DT parameters."""
-        n_samples, n_features = x.shape
+        with scope_logger_level(self.__class__.__name__, self._verbose) as scope_logger:
+            n_samples, n_features = x.shape
 
-        match self.max_features:
-            case None:
-                self.max_features_ = n_features
-            case "sqrt":
-                self.max_features_ = np.sqrt(n_features)
-            case "log2":
-                self.max_features_ = np.log2(n_features)
-            case int():
-                self.max_features_ = min(n_features, self.max_features)
-            case float():
-                self.max_features_ = int(n_features * self.max_features)
+            match self.max_features:
+                case None:
+                    self.max_features_ = n_features
+                case "sqrt":
+                    self.max_features_ = np.sqrt(n_features)
+                case "log2":
+                    self.max_features_ = np.log2(n_features)
+                case int():
+                    if self.max_features > n_features:
+                        scope_logger.warning(
+                            f"Expected max_features <= n_features with n_features={n_features}, got {self.max_features}"
+                        )
 
-        match self.min_samples_split:
-            case int():
-                self.min_samples_split_ = self.min_samples_split
-            case float():
-                self.min_samples_split_ = int(
-                    np.ceil(self.min_samples_split * n_samples)
-                )
+                    self.max_features_ = min(n_features, self.max_features)
+                case float():
+                    self.max_features_ = max(1, int(n_features * self.max_features))
 
-        match self.min_samples_leaf:
-            case int():
-                self.min_samples_leaf_ = self.min_samples_leaf
-            case float():
-                self.min_samples_leaf_ = int(np.ceil(self.min_samples_leaf * n_samples))
+            match self.min_samples_split:
+                case int():
+                    self.min_samples_split_ = self.min_samples_split
+                case float():
+                    self.min_samples_split_ = int(
+                        np.ceil(self.min_samples_split * n_samples)
+                    )
+
+            match self.min_samples_leaf:
+                case int():
+                    self.min_samples_leaf_ = self.min_samples_leaf
+                case float():
+                    self.min_samples_leaf_ = int(
+                        np.ceil(self.min_samples_leaf * n_samples)
+                    )
 
     def _compute_feature_importance(self, n_features: int) -> None:
         importances = np.zeros(n_features, dtype=np.float64)

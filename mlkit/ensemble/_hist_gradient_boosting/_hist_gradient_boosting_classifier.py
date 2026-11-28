@@ -12,7 +12,7 @@ from mlkit.base import (
 from mlkit.dummy import DummyClassifier
 from mlkit.utils._logging import scope_logger_level
 from mlkit.utils._loss import _LOSSES
-from mlkit.utils._ops import EPS, encode_target
+from mlkit.utils._ops import EPS, encode_class_labels
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -140,7 +140,7 @@ class HistGradientBoostingClassifier(
         if sw_arr is None:
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
-        target_data = encode_target(y_arr)
+        target_data = encode_class_labels(y_arr)
 
         if not is_warm_start:
             self.classes_, self.n_classes_, y_enc = target_data

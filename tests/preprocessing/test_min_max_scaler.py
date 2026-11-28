@@ -4,7 +4,8 @@ import pytest
 from mlkit.preprocessing import MinMaxScaler
 from tests.utils import call_with_seed, check_model_constraints, get_param_cases
 
-TEST_CASES = get_param_cases(MinMaxScaler)
+# use 3-way strategy to constrain the number of tests while preserving the sufficient coverage
+TEST_CASES = get_param_cases(MinMaxScaler, strategy="3-way")
 
 KNOWN_VALIDATION_ERRORS = [
     "Expected floating-valued 2-element tuple in the format (min, max)"

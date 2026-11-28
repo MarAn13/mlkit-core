@@ -13,7 +13,7 @@ from .metrics import (
     accuracy,
     coefficient_of_determination,
 )
-from .utils._ops import encode_target
+from .utils._ops import encode_class_labels
 from .utils._typing import (
     Float1D,
     Float2D,
@@ -278,7 +278,7 @@ class BaseClassifier(_NumericValidationMixin, BaseModel):
         if sw_arr is None:
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
-        self.classes_, self.n_classes_, y_enc = encode_target(y_arr)
+        self.classes_, self.n_classes_, y_enc = encode_class_labels(y_arr)
 
         self._fit(x_arr, y_enc, sw_arr)
         self._is_fitted = True

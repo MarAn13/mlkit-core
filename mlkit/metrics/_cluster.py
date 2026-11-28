@@ -1,249 +1,303 @@
-import logging
 import math
 
 import numpy as np
-import pandas as pd
+from numpy.typing import ArrayLike
 
 from mlkit.utils._ops import dijkstra, safe_divide
 from mlkit.utils._typing import (
-    Float2D,
-    Int1D,
+    ClusterLabels1D,
+    ClusterLabelsLike,
     Int2D,
     MetricType,
+)
+from mlkit.utils._validation import (
+    Interval,
+    _check_array,
+    _check_cluster_labels,
+    validate_params,
 )
 
 from ._pairwise import pairwise_distances
 
-logger = logging.getLogger(__name__)
+
+def _check_cluster_targets(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+) -> tuple[ClusterLabels1D, ClusterLabels1D]:
+    """Validates and aligns ground-truth and predicted classification targets."""
+    labels_true_arr = _check_cluster_labels(labels_true)
+    labels_pred_arr = _check_cluster_labels(labels_pred)
+
+    if len(labels_true_arr) != len(labels_pred_arr):
+        raise ValueError(
+            f"Expected same length for labels_true and labels_pred, got {len(labels_true_arr)} and {len(labels_pred_arr)} respectively"
+        )
+
+    return labels_true_arr, labels_pred_arr
 
 
-def contingency(labels_true: Int1D, labels_pred: Int1D) -> Int2D:
-    """
-    Make the contingency table.
-    """
-    clusters_true, cluster_idx_true = np.unique(labels_true, return_inverse=True)
-    clusters_pred, cluster_idx_pred = np.unique(labels_pred, return_inverse=True)
-
-    contingency = np.zeros((len(clusters_true), len(clusters_pred)), dtype=np.int64)
-    for t_idx, p_idx in zip(cluster_idx_true, cluster_idx_pred):
-        contingency[t_idx, p_idx] += 1
-
-    return contingency
-
-
-def rand_index(labels_true: Int1D, labels_pred: Int1D) -> float:
-    """
-    Computes Rand Index (RI) with value range [0.0, 1.0].
-    RI = agreeing_pairs / total_pairs
-    """
-    n = len(labels_true)
-    if n <= 1:
-        return 1.0
-
-    comb2 = lambda x: x * (x - 1) // 2
-
-    cm = contingency(labels_true, labels_pred)
-    sums_true, sums_pred = cm.sum(axis=1), cm.sum(axis=0)
-    comb_true = comb2(sums_true).sum()
-    comb_pred = comb2(sums_pred).sum()
-    total_pairs = comb2(n)
-
-    # number of pairs in the same cluster in both clusterings
-    a = comb2(cm).sum()
-    # number of pairs in different clusters in both clusterings
-    b = total_pairs - (comb_true + comb_pred - a)
-    ri = float((a + b) / total_pairs)
-    return ri
-
-
-def adjusted_rand_index(labels_true: Int1D, labels_pred: Int1D) -> float:
-    """
-    Computes Adjusted Rand Index (ARI) using the Hubert and Arabie formula.
-    Using the https://en.wikipedia.org/wiki/Rand_index#Definition_2
-
-    Value range is [-0.5, 1.0]:
-        0.0: random labeling
-        1.0: clusterings are identical
-        -0.5: especially discordant clusterings
-    """
-    n = len(labels_true)
-    if n <= 1:
-        return 0.0
-
-    comb2 = lambda x: x * (x - 1) // 2
-
-    ri = rand_index(labels_true, labels_pred)
-
-    cm = contingency(labels_true, labels_pred)
-    sums_true = cm.sum(axis=1)
-    sums_pred = cm.sum(axis=0)
-
-    comb_true = comb2(sums_true).sum()
-    comb_pred = comb2(sums_pred).sum()
-    total_pairs = comb2(n)
-
-    props_true = comb_true / total_pairs
-    props_pred = comb_pred / total_pairs
-
-    expected_ri = 1.0 + 2.0 * props_true * props_pred - (props_true + props_pred)
-    max_ri = 1.0
-
-    # all points inside one giant cluster
-    if abs(max_ri - expected_ri) < 1e-12:
-        return 0.0
-
-    ari = (ri - expected_ri) / (max_ri - expected_ri)
-    return float(ari)
-
-
-def mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float:
-    """
-    Mutual Information (MI).
-    Using the https://en.wikipedia.org/wiki/Adjusted_mutual_information#Mutual_information_of_two_partitions
-
-    Value range is [0.0, min(H(U), H(V))]:
-         ~0.0: the two partitionings are completely independent
-        >>0.0: the clusterings share information (higher values indicate greater similarity)
+def contingency_table(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+) -> Int2D:
+    """Build a contingency table describing the relationship between two clusterings.
 
     Args:
-        labels_true: ground truth class labels (hard labels)
-        labels_pred: clusters predicted by a clustering algorithm (hard labels)
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
 
     Returns:
-        The mutual information score
+        Contingency table of shape `(n_clusters_true, n_clusters_pred)` where `table[i, j]` is the number of samples belonging to both the `i`-th encoded label in `labels_true` and the `j`-th encoded label in `labels_pred`.
     """
-    n = len(labels_true)
-    if n == 0:
-        return 0.0
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
+    clusters_true, labels_true_enc = np.unique(labels_true_arr, return_inverse=True)
+    clusters_pred, labels_pred_enc = np.unique(labels_pred_arr, return_inverse=True)
 
-    cm = contingency(labels_true, labels_pred)
-    a, b = cm.sum(axis=1), cm.sum(axis=0)
-    R, C = cm.shape
+    ct = np.zeros((len(clusters_true), len(clusters_pred)), dtype=np.int64)
+    np.add.at(ct, (labels_true_enc, labels_pred_enc), 1)
+
+    return ct
+
+
+def rand_index(labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike) -> float:
+    """Compute the Rand Index (RI) between two clusterings.
+
+    Args:
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
+
+    Returns:
+        Rand Index score in range `[0.0, 1.0]`, where `1.0` indicates perfect agreement between the two clusterings.
+
+    References:
+        Rand Index. (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Rand_index&oldid=1378385540#Definition
+    """
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
+
+    n_samples = len(labels_true_arr)
+    if n_samples <= 1:
+        return 1.0
+
+    ct = contingency_table(labels_true_arr, labels_pred_arr)
+    sums_true = ct.sum(axis=1)
+    sums_pred = ct.sum(axis=0)
+
+    _comb2 = lambda x: x * (x - 1) // 2
+
+    comb_true = _comb2(sums_true).sum()
+    comb_pred = _comb2(sums_pred).sum()
+    total_pairs = _comb2(n_samples)
+
+    # number of pairs in the same cluster in both clusterings
+    a = _comb2(ct).sum()
+    # number of pairs in different clusters in both clusterings
+    b = total_pairs - (comb_true + comb_pred - a)
+
+    return float((a + b) / total_pairs)
+
+
+def adjusted_rand_index(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+) -> float:
+    """Compute the Adjusted Rand Index (ARI) between two clusterings.
+
+    Args:
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
+
+    Returns:
+        Adjusted Rand Index score in range `[-0.5, 1.0]`, where `1.0` indicates identical clusterings, `0.0` indicates random labeling, and negative values indicate especially discordant clusterings.
+
+    References:
+        Adjusted Rand Index using the Hubert and Arabie permutation model formula. (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Rand_index&oldid=1378385540#Definition_2
+    """
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
+
+    n_samples = len(labels_true_arr)
+    if n_samples <= 1:
+        return 1.0
+
+    ct = contingency_table(labels_true_arr, labels_pred_arr)
+    a = ct.sum(axis=1)
+    b = ct.sum(axis=0)
+
+    _comb2 = lambda x: x * (x - 1) // 2
+
+    sum_comb_n = _comb2(ct).sum()
+    sum_comb_a = _comb2(a).sum()
+    sum_comb_b = _comb2(b).sum()
+    total_pairs = _comb2(n_samples)
+
+    expected = sum_comb_a * sum_comb_b / total_pairs
+    numerator = sum_comb_n - expected
+    denominator = 0.5 * (sum_comb_a + sum_comb_b) - expected
+
+    return float(safe_divide(numerator, denominator, fill_val=1.0, atol=1e-12))
+
+
+def _mi_from_contingency(ct: Int2D, n_samples: int) -> float:
+    """Helper function to compute MI from contingency table."""
+    a, b = ct.sum(axis=1), ct.sum(axis=0)
+    R, C = ct.shape
 
     mi = 0.0
     for i in range(R):
         for j in range(C):
-            n_ij = cm[i, j]
+            n_ij = ct[i, j]
             # zero influence on mi
             if n_ij == 0:
                 continue
 
-            p_tp = n_ij / n
-            p_t = a[i] / n
-            p_p = b[j] / n
+            p_tp = n_ij / n_samples
+            p_t = a[i] / n_samples
+            p_p = b[j] / n_samples
             mi += p_tp * np.log(p_tp / (p_t * p_p))
+
     return mi
 
 
-def adjusted_mutual_information(labels_true: Int1D, labels_pred: Int1D) -> float:
-    """
-    Adjusted Mutual Information (AMI).
-    Using the https://en.wikipedia.org/wiki/Adjusted_mutual_information#Adjustment_for_chance
-
-    Value range is [-1.0, 1.0]:
-        1.0: the two partitionings are identical (perfect match)
-        0.0: the similarity is exactly what is expected by pure chance
-       <0.0: the clusterings agree even less than expected by chance
-
-    Args:
-        labels_true: ground truth class labels (hard labels)
-        labels_pred: clusters predicted by a clustering algorithm (hard labels)
-
-    Returns:
-        The adjusted mutual information (AMI) score
-    """
-    n = len(labels_true)
-    if n == 0:
-        return 0.0
-
-    cm = contingency(labels_true, labels_pred)
-    a, b = cm.sum(axis=1), cm.sum(axis=0)
-    R, C = cm.shape
-
-    # fast factorial computation
-    # ln(n!) = math.lgamma(n+1)
-    ln_fact = lambda x: math.lgamma(x + 1)
-    emi = 0.0
-    for i in range(R):
-        for j in range(C):
-            start = max(0, a[i] + b[j] - n)
-            end = min(a[i], b[j])
-
-            for n_ij in range(start, end + 1):
-                # zero influence on emi
-                if n_ij == 0:
-                    continue
-
-                fact_part = (
-                    ln_fact(a[i])
-                    + ln_fact(b[j])
-                    + ln_fact(n - a[i])
-                    + ln_fact(n - b[j])
-                    - (
-                        ln_fact(n)
-                        + ln_fact(n_ij)
-                        + ln_fact(a[i] - n_ij)
-                        + ln_fact(b[j] - n_ij)
-                        + ln_fact(n - a[i] - b[j] + n_ij)
-                    )
-                )
-
-                non_fact_part = (n_ij / n) * np.log((n * n_ij) / (a[i] * b[j]))
-                emi += np.exp(fact_part) * non_fact_part
-
-    p_a = a[a > 0] / n
-    h_t = -(p_a * np.log(p_a)).sum()
-    p_b = b[b > 0] / n
-    h_p = -(p_b * np.log(p_b)).sum()
-    max_h = max(h_t, h_p)
-
-    mi = mutual_information(labels_true, labels_pred)
-    ami = safe_divide(mi - emi, max_h - emi, fill_val=1e-15)
-    return float(ami)
-
-
-def silhouette_score(
-    x: Float2D,
-    labels: Int1D,
-    metric: MetricType = "euclidean",
+def mutual_information(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
 ) -> float:
-    """
-    Compute the silhouette score over all points (mean).
-    Using the https://en.wikipedia.org/wiki/Silhouette_(clustering)#Definition
-
-    Value range is [-1.0, 1.0]:
-        >>0: clusters are logically separated (the closer to 1.0, the better)
-         ~0: data is a continuous cloud; no clear underlying cluster structure
-        <<0: the algorithm is confused (points are assigned to the wrong clusters)
+    """Compute the Mutual Information (MI) between two clusterings.
 
     Args:
-        x: features or distance matrix (when metric="precomputed")
-        labels: predicted clusters (hard labels)
-        metric: the distance metric to use for computation
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
 
     Returns:
-        The mean silhouette coefficient of all samples
+        Mutual Information score in nats in range `[0.0, min(H(U), H(V))]`, where `~0.0` indicates independent partitionings and higher values indicate greater shared information.
+
+    References:
+        Mutual information. (2024). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Adjusted_mutual_information&oldid=1211840087#Mutual_information_of_two_partitions
     """
-    n_samples = len(labels)
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
+
+    n_samples = len(labels_true_arr)
     if n_samples <= 1:
         return 0.0
 
-    distance = pairwise_distances(x, metric=metric)
+    ct = contingency_table(labels_true_arr, labels_pred_arr)
+    return _mi_from_contingency(ct, n_samples)
 
-    clusters, cluster_idx = np.unique(labels, return_inverse=True)
-    n_clusters = len(clusters)
 
-    # all points in one cluster
-    if n_clusters <= 1:
+def adjusted_mutual_information(
+    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+) -> float:
+    """Compute Adjusted Mutual Information (AMI) between two clusterings.
+
+    Args:
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
+
+    Returns:
+        Adjusted Mutual Information score in range `(-1.0, 1.0]`, where `1.0` indicates identical clusterings, `0.0` indicates agreement expected by chance, and negative values indicate discordant clusterings.
+
+    References:
+        Mutual information. (2024). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Adjusted_mutual_information&oldid=1211840087#Adjustment_for_chance
+    """
+    labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
+
+    n_samples = len(labels_true_arr)
+    if n_samples <= 1:
+        return 1.0
+
+    ct = contingency_table(labels_true_arr, labels_pred_arr)
+    a, b = ct.sum(axis=1), ct.sum(axis=0)
+    R, C = ct.shape
+
+    # fast log-factorial computation
+    # ln(n!) = math.lgamma(n+1)
+    ln_fact = lambda x: math.lgamma(x + 1)
+
+    emi = 0.0
+    for i in range(R):
+        a_i = int(a[i])
+
+        for j in range(C):
+            b_j = int(b[j])
+
+            start = max(1, a_i + b_j - n_samples)
+            end = min(a_i, b_j)
+
+            for n_ij in range(start, end + 1):
+                fact_part = (
+                    ln_fact(a[i])
+                    + ln_fact(b[j])
+                    + ln_fact(n_samples - a[i])
+                    + ln_fact(n_samples - b[j])
+                    - (
+                        ln_fact(n_samples)
+                        + ln_fact(n_ij)
+                        + ln_fact(a[i] - n_ij)
+                        + ln_fact(b[j] - n_ij)
+                        + ln_fact(n_samples - a[i] - b[j] + n_ij)
+                    )
+                )
+
+                non_fact_part = (n_ij / n_samples) * math.log(
+                    (n_samples * n_ij) / (a_i * b_j)
+                )
+                emi += math.exp(fact_part) * non_fact_part
+
+    mi = _mi_from_contingency(ct, n_samples)
+
+    p_a = a[a > 0] / n_samples
+    h_t = -(p_a * np.log(p_a)).sum()
+    p_b = b[b > 0] / n_samples
+    h_p = -(p_b * np.log(p_b)).sum()
+    max_h = max(h_t, h_p)
+
+    ami = safe_divide(mi - emi, max_h - emi, fill_val=1.0, atol=1e-12)
+    return float(ami)
+
+
+@validate_params({"metric": (MetricType,)})
+def silhouette_score(
+    x: ArrayLike,
+    labels: ClusterLabelsLike,
+    metric: MetricType = "euclidean",
+) -> float:
+    """Compute the Silhouette score (mean Silhouette coefficient).
+
+    Args:
+        x: Feature matrix of shape `(n_samples, n_features)` or precomputed pairwise distance matrix of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        labels: Estimated cluster labels of shape `(n_samples,)`.
+        metric: Distance metric used to compute pairwise distances.
+
+    Returns:
+        Silhouette score in range `[-1.0, 1.0]`, where `1.0` indicates well-separated clusters, `0.0` indicates overlapping clusters, and negative values indicate potential misassignments.
+
+    References:
+        Silhouette (clustering). (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Silhouette_%28clustering%29&oldid=1335669403#Definition
+    """
+    x_arr = _check_array(x, ensure_2d=True)
+    labels_arr = _check_cluster_labels(labels)
+
+    n_samples = len(labels_arr)
+
+    if len(x_arr) != n_samples:
+        raise ValueError(
+            f"Expected x and labels to have the same number of samples, got {len(x_arr)} and {n_samples} respectively"
+        )
+
+    if n_samples <= 1:
         return 0.0
 
+    clusters, labels_enc = np.unique(labels_arr, return_inverse=True)
+    n_clusters = len(clusters)
+
+    # all points in one cluster or each point in a different cluster
+    if n_clusters <= 1 or n_clusters == n_samples:
+        return 0.0
+
+    distance = pairwise_distances(x_arr, metric=metric)
+
     indices = np.arange(n_samples)
-    clusters_indices = [indices[cluster_idx == i] for i in range(n_clusters)]
+    clusters_indices = [indices[labels_enc == i] for i in range(n_clusters)]
     cluster_sizes = np.array([len(c_idx) for c_idx in clusters_indices])
     s = np.zeros(n_samples, dtype=np.float64)
 
     for i in range(n_samples):
-        curr_cluster = cluster_idx[i]
+        curr_cluster = labels_enc[i]
         curr_cluster_size = cluster_sizes[curr_cluster]
 
         # single point inside cluster
@@ -264,36 +318,51 @@ def silhouette_score(
             mean_dist_to_c = np.sum(distance_i[clusters_indices[c]]) / cluster_sizes[c]
             b_i = min(b_i, mean_dist_to_c)
 
-        s[i] = (b_i - a_i) / max(a_i, b_i)
+        # safely process nan when both are zero
+        s[i] = safe_divide(b_i - a_i, max(a_i, b_i), fill_val=0.0)
 
     return float(np.mean(s))
 
 
-def geodesic_silhouette_score(x: Float2D, labels: Int1D) -> float:
-    """
-    Compute the non-linear geodesic silhouette score over all points (mean).
-
-    Value range is [-1.0, 1.0]:
-        >>0: non-linear clusters are logically separated along the manifold structure
-         ~0: data forms a continuous manifold cloud with no clear cluster boundaries
-        <<0: points are assigned to the wrong non-linear manifold structures
+@validate_params(
+    {"metric": (MetricType,), "n_neighbors": (Interval(int, 1, None, "left"),)}
+)
+def geodesic_silhouette_score(
+    x: ArrayLike,
+    labels: ClusterLabelsLike,
+    metric: MetricType = "euclidean",
+    n_neighbors: int = 10,
+) -> float:
+    """Compute the non-linear geodesic Silhouette score (mean Silhouette coefficient).
 
     Args:
-        x: features
-        labels: predicted clusters (hard labels)
+        x: Feature matrix of shape `(n_samples, n_features)` or precomputed pairwise distance matrix of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        labels: Estimated cluster labels of shape `(n_samples,)`.
+        metric: Distance metric used to compute local neighbor distances.
+        n_neighbors: Number of nearest neighbors used to build the manifold graph.
 
     Returns:
-        The mean non-linear silhouette coefficient of all samples
+        Geodesic Silhouette score in range `[-1.0, 1.0]`, where `>>0` indicates well-separated non-linear clusters along the manifold, `~0` indicates a continuous manifold cloud, and `<<0` indicates potential misassignments.
     """
-    n_samples = x.shape[0]
-    n_neighbors = 10
+    x_arr = _check_array(x, ensure_2d=True)
+    labels_arr = _check_cluster_labels(labels)
+
+    n_samples = len(labels_arr)
+
+    if len(x_arr) != n_samples:
+        raise ValueError(
+            f"Expected x and labels to have the same number of samples, got {len(x_arr)} and {n_samples} respectively"
+        )
+
+    if n_samples <= 1:
+        return 0.0
+
+    distances = pairwise_distances(x_arr, metric=metric)
 
     graph = np.full((n_samples, n_samples), fill_value=np.inf)
-    adj_list = {i: [] for i in range(n_samples)}
     for i in range(n_samples):
-        distance = np.linalg.norm(x[i][np.newaxis, :] - x, axis=1)
-        nearest_indices = np.argsort(distance)[: n_neighbors + 1]
-        graph[i, nearest_indices] = distance[nearest_indices]
+        nearest_indices = np.argsort(distances[i])[: n_neighbors + 1]
+        graph[i, nearest_indices] = distances[i, nearest_indices]
 
     # make the graph undirected
     graph = np.minimum(graph, graph.T)
@@ -314,65 +383,126 @@ def geodesic_silhouette_score(x: Float2D, labels: Int1D) -> float:
 
     # handle graph disconnection (disconnected components)
     # replace inf distances with a penalty value to formally separate isolated clusters
-    finite_distances = geodesic_distance[np.isfinite(geodesic_distance)]
+    finite_distances = geodesic_distance[
+        np.isfinite(geodesic_distance) & (geodesic_distance > 0)
+    ]
     if finite_distances.size > 0:
         max_finite_dist = np.max(finite_distances)
         geodesic_distance[np.isinf(geodesic_distance)] = max_finite_dist * 2.0
     else:
-        return 0.0
+        geodesic_distance[np.isinf(geodesic_distance)] = 1.0
 
-    return silhouette_score(geodesic_distance, labels, metric="precomputed")
-
-
-def _get_clustering_metrics(
-    labels_pred: Int1D,
-    labels_true: Int1D | None = None,
-    x: Float2D | None = None,
-) -> tuple[float, float, float, float, float, float]:
-    ri = ari = mi = ami = np.nan
-    if labels_true is not None:
-        ri = rand_index(labels_true, labels_pred)
-        ari = adjusted_rand_index(labels_true, labels_pred)
-        mi = mutual_information(labels_true, labels_pred)
-        ami = adjusted_mutual_information(labels_true, labels_pred)
-
-    # filter noise points (without a cluster)
-    valid_mask = labels_pred != -1
-    if x is not None and len(np.unique(labels_pred[valid_mask])) > 1:
-        x_valid = x[valid_mask]
-        labels_pred_valid = labels_pred[valid_mask]
-        s_score = silhouette_score(x_valid, labels_pred_valid)
-        geodesic_score = geodesic_silhouette_score(x_valid, labels_pred_valid)
-    else:
-        s_score = 0.0
-        geodesic_score = 0.0
-    return ri, ari, mi, ami, s_score, geodesic_score
+    return silhouette_score(geodesic_distance, labels_arr, metric="precomputed")
 
 
-def clustering_report(
-    labels_pred: Int1D,
-    labels_true: Int1D | None = None,
-    x: Float2D | None = None,
-    return_dataframe: bool = False,
-) -> pd.DataFrame | str:
-    ri, ari, mi, ami, s_score, geodesic_score = _get_clustering_metrics(
-        labels_pred, labels_true, x
-    )
-
-    metrics = {
-        "Rand Index": ri,
-        "Adjusted Rand Index": ari,
-        "Mutual Information": mi,
-        "Adjusted Mutual Information": ami,
-        "Silhouette Score": s_score,
-        "Geodesic Silhouette Score": geodesic_score,
+@validate_params(
+    {
+        "metric": (MetricType,),
+        "n_neighbors": (Interval(int, 1, None, "left"),),
+        "digits": (Interval(int, 0, None, "left"),),
     }
-    if return_dataframe:
-        return pd.DataFrame.from_dict(metrics, orient="index", columns=["Value"])
+)
+def clustering_report(
+    x: ArrayLike,
+    labels_pred: ClusterLabelsLike,
+    labels_true: ClusterLabelsLike | None = None,
+    *,
+    metric: MetricType = "euclidean",
+    n_neighbors: int = 10,
+    digits: int = 2,
+) -> str:
+    """Build a text report showing the main clustering metrics.
 
-    fmt_name = max([len(m_name) for m_name in metrics.keys()])
-    fmt_val, fmt_prec = 8, 4
-    report = ""
-    for metric_name, metric_val in metrics.items():
-        report += f"{metric_name:>{fmt_name}}:{metric_val:>{fmt_val}.{fmt_prec}f}\n"
-    return report
+    Args:
+        x: Feature matrix of shape `(n_samples, n_features)` or precomputed pairwise distance matrix of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        labels_pred: Estimated cluster labels of shape `(n_samples,)`.
+        labels_true: Ground truth cluster labels of shape `(n_samples,)`. If provided, supervised clustering metrics are included in the report.
+        metric: Distance metric used to compute pairwise distances for internal metrics.
+        n_neighbors: Number of nearest neighbors used for the geodesic Silhouette score.
+        digits: Number of digits for formatting output floating point values.
+
+    Returns:
+        Text summary of cluster proportions and support for each predicted cluster, internal cohesion/separation metrics.
+    """
+    x_arr = _check_array(x, ensure_2d=True)
+    labels_pred_arr = _check_cluster_labels(labels_pred)
+
+    n_samples = len(labels_pred_arr)
+    if len(x_arr) != n_samples:
+        raise ValueError(
+            f"Expected x and labels_pred to have the same number of samples, got {len(x_arr)} and {n_samples} respectively"
+        )
+
+    if labels_true is not None:
+        labels_true_arr, labels_pred_arr = _check_cluster_targets(
+            labels_true, labels_pred_arr
+        )
+    else:
+        labels_true_arr = None
+
+    clusters, counts = np.unique(labels_pred_arr, return_counts=True)
+    proportions = counts / n_samples
+    cluster_names = [str(label) for label in clusters]
+
+    summary_metrics = [
+        ("silhouette", silhouette_score(x_arr, labels_pred_arr, metric=metric)),
+        (
+            "geodesic silhouette",
+            geodesic_silhouette_score(
+                x_arr,
+                labels_pred_arr,
+                metric=metric,
+                n_neighbors=n_neighbors,
+            ),
+        ),
+    ]
+
+    if labels_true_arr is not None:
+        summary_metrics.extend(
+            [
+                ("rand index", rand_index(labels_true_arr, labels_pred_arr)),
+                (
+                    "adjusted rand index",
+                    adjusted_rand_index(labels_true_arr, labels_pred_arr),
+                ),
+                (
+                    "mutual info",
+                    mutual_information(labels_true_arr, labels_pred_arr),
+                ),
+                (
+                    "adjusted mutual info",
+                    adjusted_mutual_information(labels_true_arr, labels_pred_arr),
+                ),
+            ]
+        )
+
+    headers = ["proportion", "support"]
+    row_labels = [*cluster_names, "total", *(name for name, _ in summary_metrics)]
+
+    name_width = max(len(label) for label in row_labels)
+    col_width = max(max(len(h) for h in headers), digits + 2, len(str(n_samples))) + 2
+
+    def _fmt_cluster_row(name: str, prop: float, sup: int) -> str:
+        return f"{name:>{name_width}}{prop:>{col_width}.{digits}f}{sup:>{col_width}}"
+
+    def _fmt_metric_row(name: str, score: float) -> str:
+        return (
+            f"{name:>{name_width}}"
+            f"{score:>{col_width}.{digits}f}"
+            f"{n_samples:>{col_width}}"
+        )
+
+    lines = [
+        f"{'':>{name_width}}" + "".join(f"{h:>{col_width}}" for h in headers),
+        "",
+        *[
+            _fmt_cluster_row(name, float(proportions[i]), int(counts[i]))
+            for i, name in enumerate(cluster_names)
+        ],
+        "",
+        _fmt_cluster_row("total", 1.0, n_samples),
+        "",
+        *[_fmt_metric_row(name, score) for name, score in summary_metrics],
+    ]
+
+    return "\n".join(lines) + "\n"

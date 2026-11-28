@@ -15,7 +15,7 @@ from mlkit.utils._loss import BCELoss, CrossEntropyLoss
 from mlkit.utils._ops import (
     EPS,
     compute_class_weight,
-    encode_target,
+    encode_class_labels,
     expit,
     log_expit,
     log_softmax,
@@ -130,7 +130,7 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
         if sw_arr is None:
             sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
-        _, _, y_enc = encode_target(y_arr, self.classes_)
+        _, _, y_enc = encode_class_labels(y_arr, self.classes_)
 
         self._fit(x_arr, y_enc, sw_arr)
 

@@ -6,7 +6,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._typing import Float1D, FloatND, Int1D
+from ._typing import ClassLabels1D, Float1D, FloatND, Int1D
 
 
 @dataclass(slots=True, frozen=True)
@@ -126,19 +126,28 @@ def weighted_median(x: Float1D, sample_weight: Float1D) -> float:
     return float(x_sorted[median_idx])
 
 
-def safe_divide(numer: ArrayLike, denom: ArrayLike, fill_val: float = 0.0) -> FloatND:
-    """
-    Safely process zero division case (if any).
+def safe_divide(
+    numer: ArrayLike, denom: ArrayLike, fill_val: float = 0.0, atol: float = 0.0
+) -> FloatND:
+    """Safely divide arrays or scalars, replacing near-zero denominators.
+
+    Args:
+        numer: Numerator array or scalar.
+        denom: Denominator array or scalar, broadcast-compatible with `numer`.
+        fill_val: Value used where `denom` is zero (or within `atol` of zero).
+        atol: Absolute tolerance for treating `denom` elements as zero.
+
+    Returns:
+        Divided array of shape `np.broadcast_shapes(numer.shape, denom.shape)`.
     """
     numer_ = np.asarray(numer, dtype=np.float64)
     denom_ = np.asarray(denom, dtype=np.float64)
     shape_ = np.broadcast_shapes(numer_.shape, denom_.shape)
 
+    is_zero = np.isclose(denom_, 0.0, rtol=0.0, atol=atol)
+
     return np.divide(
-        numer_,
-        denom_,
-        out=np.full(shape_, fill_val, dtype=np.float64),
-        where=denom_ != 0,
+        numer_, denom_, out=np.full(shape_, fill_val, dtype=np.float64), where=~is_zero
     )
 
 
@@ -174,20 +183,29 @@ def dijkstra(
     return min_distance
 
 
-def encode_target(
-    y: Int1D, expected_classes: Int1D | None = None
-) -> tuple[Int1D, int, Int1D]:
-    """Encode arbitrary targets into 0-indexed contiguous integers.
+def encode_class_labels(
+    y: ClassLabels1D, expected_classes: ClassLabels1D | None = None
+) -> tuple[ClassLabels1D, int, Int1D]:
+    """Encode arbitrary class labels into 0-indexed contiguous integers.
 
     Args:
-        y: The target labels to encode of shape (n_samples,)
-        expected_classes: Pre-defined classes from the previous training iteration. If provided, `y` will be encoded using these classes.
+        y: Class labels to encode of shape `(n_samples,)`.
+        expected_classes: Unique class labels. If provided, `y` is validated and encoded against these labels.
+
+    Returns:
+        Unique sorted class labels of shape `(n_classes)`.
+        The number of classes.
+        Encoded class labels of shape `(n_samples,)`.
     """
     if expected_classes is not None:
-        if not np.all(np.isin(y, expected_classes)):
-            raise ValueError("Expected no new labels in the target")
+        mask_unknown = ~np.isin(y, expected_classes)
+        if np.any(mask_unknown):
+            raise ValueError(
+                f"Found unknown class labels {y[mask_unknown]!r}, expected {expected_classes!r}"
+            )
 
-        y_enc = np.searchsorted(expected_classes, y)
+        sorter = np.argsort(expected_classes)
+        y_enc = sorter[np.searchsorted(expected_classes, y, sorter=sorter)]
         return expected_classes, len(expected_classes), y_enc
 
     classes, y_enc = np.unique(y, return_inverse=True)

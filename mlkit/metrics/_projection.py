@@ -1,50 +1,74 @@
-import logging
-
 import numpy as np
-import pandas as pd
+from numpy.typing import ArrayLike
 from scipy.stats import spearmanr
 
 from mlkit.utils._typing import (
     Float2D,
     MetricType,
 )
+from mlkit.utils._validation import Interval, _check_array, validate_params
 
 from ._pairwise import pairwise_distances
 
-logger = logging.getLogger(__name__)
+
+def _check_embeddings(x: ArrayLike, x_emb: ArrayLike) -> tuple[Float2D, Float2D]:
+    """Validates feature matrix in input and embedding space."""
+    x_arr = _check_array(x, ensure_2d=True)
+    x_emb_arr = _check_array(x_emb, ensure_2d=True)
+
+    if len(x_arr) != len(x_emb_arr):
+        raise ValueError(
+            f"Expected same length for x and x_emb, got {len(x_arr)} and {len(x_emb_arr)} respectively"
+        )
+
+    return x_arr, x_emb_arr
 
 
+@validate_params(
+    {"n_neighbors": (Interval(int, 1, None, "left"),), "metric": (MetricType,)}
+)
 def trustworthiness(
-    x: Float2D,
-    x_emb: Float2D,
+    x: ArrayLike,
+    x_emb: ArrayLike,
     n_neighbors: int = 5,
     metric: MetricType = "euclidean",
 ) -> float:
-    """
-    Indicate to what extent the local structure is retained.
-    The trustworthiness is within [0, 1].
+    """Compute trustworthiness score.
 
-    Source: https://scikit-learn.org/stable/modules/generated/sklearn.manifold.trustworthiness.html
+    Indicates to what extent the local structure is retained after dimensionality reduction.
+    Penalizes unexpected nearest neighbors in the embedded space in proportion to their rank in the original space.
 
     Args:
-        x: features; shape (n_samples, n_features)
-        x_emb: projected features; shape (n_samples, n_components)
-        n_neighbors: nearest neighbors
-        metric: the distance metric to apply
-    """
-    n_samples = x.shape[0]
+        x: Feature matrix of shape `(n_samples, n_features)`, or precomputed pairwise distances of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        x_emb: Embedded feature matrix of shape `(n_samples, n_components)`.
+        n_neighbors: Number of nearest neighbors to consider.
+        metric: Distance metric used to compute pairwise distances in the input space.
 
-    distance = pairwise_distances(x, metric=metric)
-    np.fill_diagonal(distance, np.inf)
-    distance_emb = pairwise_distances(x_emb, metric=metric)
-    np.fill_diagonal(distance_emb, np.inf)
+    Returns:
+        Trustworthiness score in range `[0.0, 1.0]`, with `0.0` being the worst and `1.0` being the best.
+    """
+    x_arr, x_emb_arr = _check_embeddings(x, x_emb)
+
+    if metric == "precomputed":
+        if x_arr.shape[0] != x_arr.shape[1]:
+            raise ValueError(
+                f"Expected square distance matrix for metric='precomputed', got {x_arr.shape} shape"
+            )
+
+    n_samples = len(x_arr)
+
+    distances = pairwise_distances(x, metric=metric)
+    np.fill_diagonal(distances, np.inf)
+
+    distances_emb = pairwise_distances(x_emb, metric=metric)
+    np.fill_diagonal(distances_emb, np.inf)
 
     penalty = 0.0
     for i in range(n_samples):
-        neighbor_emb_indices = np.argpartition(distance_emb[i], n_neighbors)[
+        neighbor_emb_indices = np.argpartition(distances_emb[i], n_neighbors)[
             :n_neighbors
         ]
-        rank = np.argsort(np.argsort(distance[i])) + 1
+        rank = np.argsort(np.argsort(distances[i])) + 1
 
         for j in neighbor_emb_indices:
             penalty += max(0, rank[j] - n_neighbors)
@@ -57,44 +81,55 @@ def trustworthiness(
     )
 
 
+@validate_params(
+    {"n_neighbors": (Interval(int, 1, None, "left"),), "metric": (MetricType,)}
+)
 def continuity(
-    x: Float2D,
-    x_emb: Float2D,
+    x: ArrayLike,
+    x_emb: ArrayLike,
     n_neighbors: int = 5,
     metric: MetricType = "euclidean",
 ) -> float:
-    """
-    Measures how well original high-dimensional neighbors are retained in the
-    low-dimensional space, penalizing instances where true neighbors are separated.
-    The continuity is within [0, 1].
+    """Compute continuity score.
 
-    Source: https://pmc.ncbi.nlm.nih.gov/articles/PMC7887408/#sec3
+    Indicates to what extent original nearest neighbors are preserved in the embedded space.
+    Penalizes true nearest neighbors from the input space that are pushed far apart in the embedded space.
 
     Args:
-        x: features; shape (n_samples, n_features)
-        x_emb: projected features; shape (n_samples, n_components)
-        n_neighbors: nearest neighbors
-        metric: the distance metric to apply
-    """
-    n_samples = x.shape[0]
+        x: Feature matrix of shape `(n_samples, n_features)`, or precomputed pairwise distances of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        x_emb: Embedded feature matrix of shape `(n_samples, n_components)`.
+        n_neighbors: Number of nearest neighbors to consider.
+        metric: Distance metric used to compute pairwise distances in the input space.
 
-    distance = pairwise_distances(x, metric=metric)
-    distance_emb = pairwise_distances(x_emb, metric=metric)
+    Returns:
+        Continuity score in range `[0.0, 1.0]`, with `0.0` being the worst and `1.0` being the best.
+
+    References:
+        Zhang, Y., Shang, Q., & Zhang, G. (2021). pyDRMetrics - a python toolkit for dimensionality reduction quality assessment. Heliyon, 7(2), e06199. PubMed Central. https://pmc.ncbi.nlm.nih.gov/articles/PMC7887408/#sec3
+    """
+    x_arr, x_emb_arr = _check_embeddings(x, x_emb)
+
+    if metric == "precomputed":
+        if x_arr.shape[0] != x_arr.shape[1]:
+            raise ValueError(
+                f"Expected square distance matrix for metric='precomputed', got {x_arr.shape} shape"
+            )
+
+    n_samples = len(x_arr)
+
+    distances = pairwise_distances(x_arr, metric=metric)
+    np.fill_diagonal(distances, np.inf)
+
+    distances_emb = pairwise_distances(x_emb_arr, metric="euclidean")
+    np.fill_diagonal(distances_emb, np.inf)
 
     penalty = 0.0
     for i in range(n_samples):
-        neighbor_indices = np.argpartition(distance[i], n_neighbors + 1)[
-            : n_neighbors + 1
-        ]
-        neighbor_indices = neighbor_indices[neighbor_indices != i]
-        i_emb_sort_indices = np.argsort(distance_emb[i])
-        neighbor_emb_indices = i_emb_sort_indices[1 : n_neighbors + 1]
-        rank_emb = np.argsort(i_emb_sort_indices) + 1
+        neighbor_indices = np.argpartition(distances[i], n_neighbors)[:n_neighbors]
+        rank_emb = np.argsort(np.argsort(distances_emb[i])) + 1
 
-        lost_neighbor_mask = ~np.isin(neighbor_indices, neighbor_emb_indices)
-
-        for j in neighbor_indices[lost_neighbor_mask]:
-            penalty += rank_emb[j] - n_neighbors
+        for j in neighbor_indices:
+            penalty += max(0, rank_emb[j] - n_neighbors)
 
     return float(
         1.0
@@ -104,115 +139,182 @@ def continuity(
     )
 
 
+@validate_params({"metric": (MetricType,), "scale": (bool,)})
 def stress(
-    x: Float2D,
-    x_emb: Float2D,
+    x: ArrayLike,
+    x_emb: ArrayLike,
     metric: MetricType = "euclidean",
     scale: bool = True,
 ) -> float:
-    """
-    Kruskal's Stress-1 metric with optional scale normalization.
+    """Compute Kruskal's Stress-1 metric with optional scale normalization.
 
-    Stress measures how well pairwise distances between objects are preserved
-    after compressing high-dimensional data into a lower-dimensional space.
+    Measures how well pairwise distances between samples are preserved after compressing high-dimensional data into a lower-dimensional space.
 
-    Source: https://www.fon.hum.uva.nl/praat/manual/Dissimilarity__To_Configuration__kruskal____.html
-
-    Interpretation of results (when scale=True):
-        - 0.00: Perfect fit
-        - < 0.05: Excellent layout quality
-        - 0.05 - 0.10: Good layout quality
-        - > 0.20: Poor/misleading layout quality
+    Interpretation of results (when `scale=True`):
+        - `0.00`: Perfect fit
+        - `< 0.05`: Excellent layout quality
+        - `0.05 - 0.10`: Good layout quality
+        - `> 0.20`: Poor or misleading layout quality
 
     Args:
-        x: features; shape (n_samples, n_features)
-        x_emb: projected features; shape (n_samples, n_components)
-        metric: the distance metric to apply
-        scale: whether to apply scaling or not
-    """
-    distance = pairwise_distances(x, metric=metric)
-    distance_emb = pairwise_distances(x_emb, metric=metric)
+        x: Feature matrix of shape `(n_samples, n_features)`, or precomputed pairwise distances of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        x_emb: Embedded feature matrix of shape `(n_samples, n_components)`.
+        metric: Distance metric used to compute pairwise distances in the input space.
+        scale: Whether to apply optimal linear scale normalization before computing stress.
 
-    mask_factor = np.triu(np.ones_like(distance, dtype=bool), k=1)
-    d_high = distance[mask_factor]
-    d_low = distance_emb[mask_factor]
+    Returns:
+        Normalized stress score in range `[0.0, 1.0]` when `scale=True` (or `[0.0, inf)` when `scale=False`), with `0.0` being the best.
+
+    References:
+        djmw. (2023, August 1). Dissimilarity: To configuration (Kruskal)... Hum.Uva.Nl. https://www.fon.hum.uva.nl/praat/manual/Dissimilarity__To_Configuration__kruskal____.html
+    """
+    x_arr, x_emb_arr = _check_embeddings(x, x_emb)
+
+    if metric == "precomputed":
+        if x_arr.shape[0] != x_arr.shape[1]:
+            raise ValueError(
+                f"Expected square distance matrix for metric='precomputed', got {x_arr.shape} shape"
+            )
+
+    distance = pairwise_distances(x_arr, metric=metric)
+    distance_emb = pairwise_distances(x_emb_arr, metric="euclidean")
+
+    triu_idx = np.triu_indices_from(distance, k=1)
+    d_high = distance[triu_idx]
+    d_low = distance_emb[triu_idx]
+
+    denominator = np.sum(d_high**2)
+    if denominator == 0.0:
+        return 0.0
 
     # calculate the optimal scaling factor
     if scale:
         denominator_c = np.sum(d_low**2)
         if denominator_c == 0.0:
-            return 0.0
+            return 1.0
 
         c = np.sum(d_high * d_low) / denominator_c
         d_low = c * d_low
 
     numerator = np.sum((d_high - d_low) ** 2)
-    denominator = np.sum(d_high**2)
-
-    if denominator == 0.0:
-        return 0.0
 
     return np.sqrt(numerator / denominator)
 
 
+@validate_params({"metric": (MetricType,)})
 def shepard_correlation(
-    x: Float2D,
-    x_emb: Float2D,
+    x: ArrayLike,
+    x_emb: ArrayLike,
     metric: MetricType = "euclidean",
 ) -> float:
-    """
-    Calculates the Spearman rank correlation between pairwise distances (Shepard correlation).
-    The correlation is within [-1, 1], where 1 means perfect monotonic preservation.
+    """Compute Shepard correlation score.
+
+    Calculates the Spearman rank correlation between pairwise distances (Shepard correlation) in the input and embedded spaces.
+    Measures how well the monotonic ordering of pairwise distances is preserved after dimensionality reduction.
 
     Args:
-        x: features; shape (n_samples, n_features)
-        x_emb: projected features; shape (n_samples, n_components)
-        metric: the distance metric to apply to the original space
+        x: Feature matrix of shape `(n_samples, n_features)`, or precomputed pairwise distances of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        x_emb: Embedded feature matrix of shape `(n_samples, n_components)`.
+        metric: Distance metric used to compute pairwise distances in the input space.
+
+    Returns:
+        Shepard correlation score in range `[-1.0, 1.0]`, with `1.0` indicating perfect monotonic preservation.
     """
-    d_high = pairwise_distances(x, metric=metric)
-    d_low = pairwise_distances(x_emb, metric="euclidean")
+    x_arr, x_emb_arr = _check_embeddings(x, x_emb)
 
-    mask = np.triu(np.ones_like(d_high, dtype=bool), k=1)
-    corr, _ = spearmanr(d_high[mask], d_low[mask])
+    if metric == "precomputed":
+        if x_arr.shape[0] != x_arr.shape[1]:
+            raise ValueError(
+                f"Expected square distance matrix for metric='precomputed', got {x_arr.shape} shape"
+            )
 
+    distances = pairwise_distances(x_arr, metric=metric)
+    distances_emb = pairwise_distances(x_emb_arr, metric="euclidean")
+
+    triu_idx = np.triu_indices_from(distances, k=1)
+    d_high = distances[triu_idx]
+    d_low = distances_emb[triu_idx]
+
+    corr, _ = spearmanr(d_high, d_low)
     return float(corr)
 
 
-def _get_projection_metrics(
-    x1: Float2D,
-    x2: Float2D,
-    metric: MetricType = "euclidean",
-) -> tuple[float, float, float, float]:
-    return (
-        trustworthiness(x1, x2, metric=metric),
-        continuity(x1, x2, metric=metric),
-        stress(x1, x2, metric=metric),
-        shepard_correlation(x1, x2, metric=metric),
-    )
-
-
-def projection_report(
-    x1: Float2D,
-    x2: Float2D,
-    metric: MetricType = "euclidean",
-    return_dataframe: bool = False,
-) -> pd.DataFrame | str:
-    _trustworthiness, _continuity, _stress, _shep_corr = _get_projection_metrics(
-        x1, x2, metric
-    )
-
-    metrics = {
-        "Trustworthiness": _trustworthiness,
-        "Continuity": _continuity,
-        "Stress": _stress,
-        "Shepard Correlation": _shep_corr,
+@validate_params(
+    {
+        "n_neighbors": (Interval(int, 1, None, "left"),),
+        "metric": (MetricType,),
+        "scale": (bool,),
+        "digits": (Interval(int, 0, None, "left"),),
     }
-    if return_dataframe:
-        return pd.DataFrame.from_dict(metrics, orient="index", columns=["Value"])
+)
+def projection_report(
+    x: ArrayLike,
+    x_emb: ArrayLike,
+    *,
+    n_neighbors: int = 5,
+    metric: MetricType = "euclidean",
+    scale: bool = True,
+    digits: int = 2,
+) -> str:
+    """Build a text report showing the main dimensionality reduction quality metrics.
 
-    fmt_name = max([len(m_name) for m_name in metrics.keys()])
-    fmt_val, fmt_prec = 8, 4
-    report = ""
-    for metric_name, metric_val in metrics.items():
-        report += f"{metric_name:>{fmt_name}}:{metric_val:>{fmt_val}.{fmt_prec}f}\n"
-    return report
+    Args:
+        x: Feature matrix of shape `(n_samples, n_features)`, or precomputed pairwise distances of shape `(n_samples, n_samples)` when `metric="precomputed"`.
+        x_emb: Embedded feature matrix of shape `(n_samples, n_components)`.
+        n_neighbors: Number of nearest neighbors used for `trustworthiness` and `continuity`.
+        metric: Distance metric used to compute pairwise distances in the input space.
+        scale: Whether to apply optimal linear scale normalization when computing `stress`.
+        digits: Number of digits for formatting output floating point values.
+
+    Returns:
+        Text summary of local neighborhood preservation (`trustworthiness`, `continuity`) and global distance preservation (`stress`, `shepard correlation`) metrics alongside sample support.
+    """
+    x_arr, x_emb_arr = _check_embeddings(x, x_emb)
+
+    if metric == "precomputed":
+        if x_arr.shape[0] != x_arr.shape[1]:
+            raise ValueError(
+                f"Expected square distance matrix for metric='precomputed', got {x_arr.shape} shape"
+            )
+
+    n_samples = len(x_arr)
+
+    summary_metrics = [
+        (
+            "trustworthiness",
+            trustworthiness(x_arr, x_emb_arr, n_neighbors=n_neighbors, metric=metric),
+        ),
+        (
+            "continuity",
+            continuity(x_arr, x_emb_arr, n_neighbors=n_neighbors, metric=metric),
+        ),
+        (
+            "stress",
+            stress(x_arr, x_emb_arr, metric=metric, scale=scale),
+        ),
+        (
+            "shepard correlation",
+            shepard_correlation(x_arr, x_emb_arr, metric=metric),
+        ),
+    ]
+
+    headers = ["score", "support"]
+    row_labels = [name for name, _ in summary_metrics]
+
+    name_width = max(len(label) for label in row_labels)
+    col_width = max(max(len(h) for h in headers), digits + 3, len(str(n_samples))) + 2
+
+    def _fmt_metric_row(name: str, score: float) -> str:
+        return (
+            f"{name:>{name_width}}"
+            f"{score:>{col_width}.{digits}f}"
+            f"{n_samples:>{col_width}}"
+        )
+
+    lines = [
+        f"{'':>{name_width}}" + "".join(f"{h:>{col_width}}" for h in headers),
+        "",
+        *[_fmt_metric_row(name, score) for name, score in summary_metrics],
+    ]
+
+    return "\n".join(lines) + "\n"
