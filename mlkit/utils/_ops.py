@@ -1,6 +1,6 @@
 import heapq
 from collections.abc import Hashable
-from typing import Literal
+from typing import Literal, Never
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -33,9 +33,9 @@ class NumericalConstants:
     # optimization tolerence
     OPT_TOL = 1e-4
 
-    def __init__(self) -> None:
+    def __new__(cls) -> Never:
         raise TypeError(
-            f"{self.__class__.__name__} is a static namespace and can't be instantiated"
+            f"{cls.__name__} is a static namespace and can't be instantiated"
         )
 
 
