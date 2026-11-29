@@ -160,8 +160,6 @@ class GradientBoostingClassifier(
             return super().fit(x, y, sample_weight)
 
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=False)
-        if sw_arr is None:
-            sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
         self._fit_ensemble(x_arr, y_arr, sw_arr)
 

@@ -130,9 +130,6 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
             return super().fit(x, y, sample_weight)
 
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=False)
-        if sw_arr is None:
-            sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
-
         _, _, y_enc = encode_class_labels(y_arr, self.classes_)
 
         self._fit(x_arr, y_enc, sw_arr)

@@ -160,10 +160,6 @@ def confusion_matrix(
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
     n_samples = len(y_true_arr)
-
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples, dtype=np.float64)
-
     sw_arr = _check_sample_weight(sample_weight, n_samples)
 
     if labels is None:
@@ -211,10 +207,6 @@ def accuracy(
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
     n_samples = len(y_true_arr)
-
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples, dtype=np.float64)
-
     sw_arr = _check_sample_weight(sample_weight, n_samples)
 
     numerator = (sw_arr * (y_true_arr == y_pred_arr)).sum()
@@ -252,10 +244,6 @@ def balanced_accuracy(
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
     n_samples = len(y_true_arr)
-
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples, dtype=np.float64)
-
     sw_arr = _check_sample_weight(sample_weight, n_samples)
 
     _, n_classes, y_true_enc = encode_class_labels(y_true_arr)

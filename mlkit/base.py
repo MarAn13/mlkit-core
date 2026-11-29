@@ -133,10 +133,7 @@ class _NumericValidationMixin(ABC):
             y_arr = None
 
         n_samples, n_features = x_arr.shape
-        if sample_weight is not None:
-            sw_arr = _check_sample_weight(sample_weight, n_samples)
-        else:
-            sw_arr = None
+        sw_arr = _check_sample_weight(sample_weight, n_samples)
 
         if reset:
             self.n_features_in_ = n_features
@@ -275,9 +272,6 @@ class BaseClassifier(_NumericValidationMixin, BaseModel):
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
-        if sw_arr is None:
-            sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
-
         self.classes_, self.n_classes_, y_enc = encode_class_labels(y_arr)
 
         self._fit(x_arr, y_enc, sw_arr)
@@ -415,8 +409,6 @@ class BaseRegressor(_NumericValidationMixin, BaseModel):
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
-        if sw_arr is None:
-            sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
         self._fit(x_arr, y_arr, sw_arr)
         self._is_fitted = True
@@ -482,8 +474,6 @@ class BaseClusterer(_NumericValidationMixin, BaseModel):
         sample_weight: ArrayLike | None = None,
     ) -> Self:
         x_arr, _, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
-        if sw_arr is None:
-            sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
         self._fit(x_arr, sw_arr)
         self._is_fitted = True
