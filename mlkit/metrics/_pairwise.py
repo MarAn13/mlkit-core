@@ -40,7 +40,20 @@ def pairwise_distances(
         )
 
     if callable(metric):
-        return metric(x_arr, x_arr if y_arr is None else y_arr)
+        distances = metric(x_arr, y_arr, **kwargs)
+
+        if y_arr is None:
+            if distances.shape != (len(x_arr), len(x_arr)):
+                raise ValueError(
+                    f"Expected distance matrix with shape (n_samples_x, n_samples_x) to be returned for custom metric callable with y=None, got {distances.shape} shape"
+                )
+        else:
+            if distances.shape != (len(x_arr), len(y_arr)):
+                raise ValueError(
+                    f"Expected distance matrix with shape (n_samples_x, n_samples_y) to be returned for custom metric callable, got {distances.shape} shape"
+                )
+
+        return distances
 
     match metric:
         case "manhattan":
