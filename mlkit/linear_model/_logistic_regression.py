@@ -146,7 +146,6 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
             class_weight_meta=self.class_weight,
             y=self.classes_[y],
             classes=self.classes_,
-            return_sample_weight=True,
         )
 
         is_warm_start = self._is_fitted and self.warm_start

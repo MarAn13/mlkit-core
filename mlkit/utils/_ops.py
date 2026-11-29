@@ -84,6 +84,7 @@ def softmax(x: FloatND, axis: int = -1) -> FloatND:
 
     Args:
         x: Continuous values in range `(-inf, inf)`.
+        axis: Dimension along which the function operates.
 
     Returns:
         Continuous values in range `[0.0, 1.0]`.
@@ -98,6 +99,7 @@ def log_softmax(x: FloatND, axis: int = -1) -> FloatND:
 
     Args:
         x: Continuous values in range `(-inf, inf)`.
+        axis: Dimension along which the function operates.
 
     Returns:
         Continuous values in range `(-inf, 0.0]`.
@@ -109,8 +111,14 @@ def log_softmax(x: FloatND, axis: int = -1) -> FloatND:
 
 
 def weighted_median(x: Float1D, sample_weight: Float1D) -> float:
-    """
-    Computes the weighted median.
+    """Compute the weighted median of a 1D array.
+
+    Args:
+        x: Continuous values in shape `(n_samples,)`.
+        sample_weight: Sample weights of shape `(n_samples,)`.
+
+    Returns:
+        Weighted median value.
     """
     sort_idx = np.argsort(x)
     x_sorted = x[sort_idx]
@@ -146,18 +154,17 @@ def safe_divide(
     )
 
 
-def dijkstra(
-    root: Hashable, adj_list: dict[Hashable, list[tuple[float, Hashable]]]
-) -> dict[Hashable, float]:
-    """
-    Computes the shortest paths from a single source node using Dijkstra's algorithm.
+def dijkstra[Node: Hashable](
+    root: Node, adj_list: dict[Node, list[tuple[float, Node]]]
+) -> dict[Node, float]:
+    """Compute shortest-path distances from a source node using Dijkstra's algorithm.
 
     Args:
-        root : The starting node for the pathfinding.
-        adj_list : An adjacency list representing the graph.
+        root: Starting node in the graph.
+        adj_list: Adjacency mapping where each key is a node and its value is a sequence of `(edge_weight, neighbor)` pairs with non-negative weights.
 
     Returns:
-        A dictionary mapping each reachable node to its minimum distance from the root.
+        Mapping from each reachable node to its minimum distance from `root`.
     """
     min_distance = {}
     min_heap = [(0.0, root)]
@@ -188,7 +195,7 @@ def encode_class_labels(
         expected_classes: Unique class labels. If provided, `y` is validated and encoded against these labels.
 
     Returns:
-        Unique sorted class labels of shape `(n_classes)`.
+        Unique sorted class labels of shape `(n_classes,)`.
         The number of classes.
         Encoded class labels of shape `(n_samples,)`.
     """
@@ -208,42 +215,39 @@ def encode_class_labels(
 
 
 def compute_class_weight(
-    class_weight_meta: dict[int, float] | Literal["balanced"] | None,
-    y: Int1D,
-    classes: Int1D,
-    return_sample_weight: bool = True,
+    class_weight_meta: dict[Hashable, float] | Literal["balanced"] | None,
+    y: ClassLabels1D,
+    classes: ClassLabels1D,
 ) -> Float1D:
-    """Compute class weights or mapped sample weights.
+    """Compute mapped sample weights from class weight specifications.
 
     Args:
         class_weight_meta: Weights associated with classes.
-            - if `dict`, `{class_label: weight}`
-            - if `None`, all classes are supposed to have weight one
-            - if `"balanced"`, uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`
+            - `None`: All classes have weight `1.0`
+            - `dict`: `{class_label: weight}` with unlisted classes defaulting to `1.0`
+            - `"balanced"`: Uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`
         y: Original (unencoded) target labels of shape `(n_samples,)`.
-        classes: Unique sorted class labels.
-        return_sample_weight: If `True`, returns an array of shape `(n_samples,)` mapped to each sample. If `False`, returns an array of shape `(n_classes,)`.
+        classes: Unique sorted unencoded class labels of shape `(n_classes,)`.
 
     Returns:
-        Weights of shape `(n_samples,)` or `(n_classes,)`.
+        Per-sample weights of shape `(n_samples,)`.
     """
     n_samples = len(y)
     n_classes = len(classes)
 
+    if class_weight_meta is None:
+        return np.ones(n_samples, dtype=np.float64)
+
+    y_enc = np.searchsorted(classes, y)
+
     match class_weight_meta:
-        case None:
-            weights = np.ones(n_classes, dtype=np.float64)
         case "balanced":
-            bincount = np.bincount(y)
-            weights = n_samples / (n_classes * bincount[classes])
+            counts = np.bincount(y_enc, minlength=n_classes)
+            class_weights = safe_divide(n_samples, n_classes * counts, fill_val=0.0)
         case dict():
-            weights = np.array(
-                [class_weight_meta.get(cls_name, 1.0) for cls_name in classes],
+            class_weights = np.array(
+                [class_weight_meta.get(c, 1.0) for c in classes],
                 dtype=np.float64,
             )
 
-    if not return_sample_weight:
-        return weights
-
-    class_to_weight_map = dict(zip(classes, weights))
-    return np.array([class_to_weight_map[val] for val in y], dtype=np.float64)
+    return class_weights[y_enc]
