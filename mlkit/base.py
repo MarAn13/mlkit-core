@@ -129,7 +129,7 @@ class _NumericValidationMixin(ABC):
                             f"Expected integer-valued labels, got {y_arr.dtype}"
                         )
         else:
-            x_arr = _check_array(x, ensure_2d=True)
+            x_arr = _check_array(x, ndim=2)
             y_arr = None
 
         n_samples, n_features = x_arr.shape

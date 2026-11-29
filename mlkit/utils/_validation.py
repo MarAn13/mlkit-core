@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any, Literal, Sequence, get_args, get_origin
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, DTypeLike
 
 from ._ops import NumericalConstants
 from ._typing import (
@@ -250,23 +250,86 @@ def _check_sample_weight(sample_weight: ArrayLike | None, n_samples: int) -> Flo
     return sw_arr
 
 
-def _check_array(x: ArrayLike, ensure_2d: bool = True) -> Float1D | Float2D:
-    """Validates whether the input array is floating-valued and of appropriate shape."""
+def _check_array(
+    x: ArrayLike, *, ndim: int | tuple[int, ...] | None = 2
+) -> np.ndarray[Any, Any]:
+    """Validate that the input is coercible to `np.ndarray` and has expected dimensionality.
+
+    Args:
+        x: Input array-like object to validate.
+        ndim: Expected number of dimensions (or tuple of allowed dimensions). If `None`, any dimensionality is accepted.
+
+    Returns:
+        Converted `np.ndarray`.
+    """
     try:
-        x_arr = np.asarray(x, dtype=np.float64)
+        x_arr = np.asarray(x)
     except (ValueError, TypeError) as e:
-        msg = "Expected numeric array (convertible to float64)"
-        raise TypeError(msg) from e
+        raise ValueError(
+            f"Expected array-like coercible to np.ndarray, got {type(x).__name__}"
+        ) from e
 
-    if not np.isfinite(x_arr).all():
-        msg = "Array contains 'nan' or 'inf'"
-        raise ValueError(msg)
-
-    if ensure_2d and x_arr.ndim != 2:
-        msg = f"Expected 2D array, got {x_arr.ndim}D"
-        raise ValueError(msg)
+    if ndim is not None:
+        allowed_dims = (ndim,) if isinstance(ndim, int) else ndim
+        if x_arr.ndim not in allowed_dims:
+            expected_str = " or ".join(f"{d}D" for d in allowed_dims)
+            raise ValueError(f"Expected {expected_str} array, got {x_arr.ndim}D")
 
     return x_arr
+
+
+def _check_array_dtype(
+    x: np.ndarray[Any, Any],
+    *,
+    dtype: DTypeLike | tuple[DTypeLike, ...] | None = np.float64,
+    finiteness: Literal["finite", "allow_nan", "allow_any"] = "finite",
+) -> np.ndarray[Any, Any]:
+    """Validate or cast `np.ndarray` dtype and check element finiteness.
+
+    Args:
+        x: Input `np.ndarray`.
+        dtype: Concrete target dtype to cast to (e.g. `np.float64`), a tuple of allowed dtypes (e.g. `(np.floating, np.integer)`), or `None` to preserve the existing dtype.
+        finiteness: Finiteness constraint for floating arrays:
+            - `"finite"`: Reject both `nan` and `inf`
+            - `"allow_nan"`: Allow `nan` while still rejecting `inf`
+            - `"allow_any"`: Skip finiteness checks
+
+    Returns:
+        Validated (and optionally cast) `np.ndarray`.
+    """
+    if dtype is None:
+        x_out = x
+    elif isinstance(dtype, tuple):
+        if not any(np.issubdtype(x.dtype, allowed) for allowed in dtype):
+            allowed_names = ", ".join(
+                d.__name__ if isinstance(d, type) else np.dtype(d).name for d in dtype
+            )
+            raise ValueError(
+                f"Expected np.ndarray with dtype matching ({allowed_names}), got {x.dtype.name}"
+            )
+
+        x_out = x
+    else:
+        target_dtype = np.dtype(dtype)
+        if x.dtype == np.bool_ and np.issubdtype(target_dtype, np.number):
+            raise ValueError(
+                f"Expected numeric np.ndarray coercible to {target_dtype.name}, got boolean np.ndarray"
+            )
+
+        try:
+            x_out = x.astype(target_dtype, copy=False)
+        except (ValueError, TypeError) as e:
+            raise ValueError(
+                f"Expected np.ndarray coercible to {target_dtype.name}, got {x.dtype.name}"
+            ) from e
+
+    if finiteness != "allow_any" and np.issubdtype(x_out.dtype, np.floating):
+        if finiteness == "finite" and not np.isfinite(x_out).all():
+            raise ValueError("np.ndarray contains nan or inf")
+        if finiteness == "allow_nan" and np.isinf(x_out).any():
+            raise ValueError("np.ndarray contains inf")
+
+    return x_out
 
 
 def _check_1d_sequence(y: Sequence[Any] | np.ndarray) -> np.ndarray[tuple[int], Any]:
@@ -328,7 +391,7 @@ def _check_cluster_labels(labels: ClusterLabelsLike) -> ClusterLabels1D:
 
 def _check_x_y(x: ArrayLike, y: ArrayLike) -> tuple[Float2D, Int1D | Float1D]:
     """Validate input."""
-    x_arr = _check_array(x, ensure_2d=True)
+    x_arr = _check_array(x, ndim=2)
     try:
         y_arr = np.asarray(y)
 
