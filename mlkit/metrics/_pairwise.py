@@ -3,7 +3,7 @@ from numba import njit, prange
 from numpy.typing import ArrayLike
 
 from mlkit.utils._typing import Float1D, Float2D, MetricType
-from mlkit.utils._validation import _check_array, _check_array_dtype, validate_params
+from mlkit.utils._validation import _validate_array, validate_params
 
 
 @validate_params({"metric": (MetricType,)})
@@ -24,12 +24,8 @@ def pairwise_distances(
     Returns:
         Distance matrix of shape `(n_samples_x, n_samples_x)` if `y is None` or `(n_samples_x, n_samples_y)` otherwise.
     """
-    x_arr = _check_array_dtype(_check_array(x, ndim=2), dtype=np.float64)
-    y_arr = (
-        _check_array_dtype(_check_array(y, ndim=2), dtype=np.float64)
-        if y is not None
-        else None
-    )
+    x_arr = _validate_array(x, ndim=2, dtype=np.float64)
+    y_arr = _validate_array(y, ndim=2, dtype=np.float64) if y is not None else None
 
     if metric == "precomputed":
         if x_arr.shape[0] != x_arr.shape[1]:

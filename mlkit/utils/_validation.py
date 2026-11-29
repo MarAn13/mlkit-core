@@ -253,7 +253,7 @@ def _check_sample_weight(sample_weight: ArrayLike | None, n_samples: int) -> Flo
 def _check_array(
     x: ArrayLike, *, ndim: int | tuple[int, ...] | None = 2
 ) -> np.ndarray[Any, Any]:
-    """Validate that the input is coercible to `np.ndarray` and has expected dimensionality.
+    """Validate that the input is coercible to `np.ndarray`, non-empty, and of expected dimensionality.
 
     Args:
         x: Input array-like object to validate.
@@ -275,6 +275,9 @@ def _check_array(
             expected_str = " or ".join(f"{d}D" for d in allowed_dims)
             raise ValueError(f"Expected {expected_str} array, got {x_arr.ndim}D")
 
+    if x_arr.size == 0:
+        raise ValueError(f"Expected non-empty array, got {x_arr.shape} shape")
+
     return x_arr
 
 
@@ -282,24 +285,20 @@ def _check_array_dtype(
     x: np.ndarray[Any, Any],
     *,
     dtype: DTypeLike | tuple[DTypeLike, ...] | None = np.float64,
-    finiteness: Literal["finite", "allow_nan", "allow_any"] = "finite",
 ) -> np.ndarray[Any, Any]:
-    """Validate or cast `np.ndarray` dtype and check element finiteness.
+    """Validate or cast `np.ndarray` dtype.
 
     Args:
         x: Input `np.ndarray`.
         dtype: Concrete target dtype to cast to (e.g. `np.float64`), a tuple of allowed dtypes (e.g. `(np.floating, np.integer)`), or `None` to preserve the existing dtype.
-        finiteness: Finiteness constraint for floating arrays:
-            - `"finite"`: Reject both `nan` and `inf`
-            - `"allow_nan"`: Allow `nan` while still rejecting `inf`
-            - `"allow_any"`: Skip finiteness checks
 
     Returns:
         Validated (and optionally cast) `np.ndarray`.
     """
     if dtype is None:
-        x_out = x
-    elif isinstance(dtype, tuple):
+        return x
+
+    if isinstance(dtype, tuple):
         if not any(np.issubdtype(x.dtype, allowed) for allowed in dtype):
             allowed_names = ", ".join(
                 d.__name__ if isinstance(d, type) else np.dtype(d).name for d in dtype
@@ -308,60 +307,69 @@ def _check_array_dtype(
                 f"Expected np.ndarray with dtype matching ({allowed_names}), got {x.dtype.name}"
             )
 
-        x_out = x
-    else:
-        target_dtype = np.dtype(dtype)
-        if x.dtype == np.bool_ and np.issubdtype(target_dtype, np.number):
-            raise ValueError(
-                f"Expected numeric np.ndarray coercible to {target_dtype.name}, got boolean np.ndarray"
-            )
+        return x
 
-        try:
-            x_out = x.astype(target_dtype, copy=False)
-        except (ValueError, TypeError) as e:
-            raise ValueError(
-                f"Expected np.ndarray coercible to {target_dtype.name}, got {x.dtype.name}"
-            ) from e
+    target_dtype = np.dtype(dtype)
+    if x.dtype == np.bool_ and np.issubdtype(target_dtype, np.number):
+        raise ValueError(
+            f"Expected numeric np.ndarray coercible to {target_dtype.name}, got boolean np.ndarray"
+        )
 
-    if finiteness != "allow_any" and np.issubdtype(x_out.dtype, np.floating):
-        if finiteness == "finite" and not np.isfinite(x_out).all():
-            raise ValueError("np.ndarray contains nan or inf")
-        if finiteness == "allow_nan" and np.isinf(x_out).any():
+    try:
+        return x.astype(target_dtype, copy=False)
+    except (ValueError, TypeError) as e:
+        raise ValueError(
+            f"Expected np.ndarray coercible to {target_dtype.name}, got {x.dtype.name}"
+        ) from e
+
+
+def _check_array_finiteness(
+    x: np.ndarray[Any, Any], *, allow_nan: bool = False
+) -> None:
+    """Validate that a floating-valued `np.ndarray` contains no `inf` (and optionally `nan`).
+
+    Args:
+        x: Input `np.ndarray`. Non-floating `np.ndarrays` are ignored.
+        allow_nan: Whether to allow `nan` values while still rejecting `inf`.
+    """
+    if not np.issubdtype(x.dtype, np.floating):
+        return
+
+    if allow_nan:
+        if np.isinf(x).any():
             raise ValueError("np.ndarray contains inf")
+    elif not np.isfinite(x).all():
+        raise ValueError("np.ndarray contains nan or inf")
 
-    return x_out
+
+def _validate_array(
+    x: ArrayLike,
+    *,
+    ndim: int | tuple[int, ...] | None = 2,
+    dtype: DTypeLike | tuple[DTypeLike, ...] | None = np.float64,
+    allow_nan: bool = False,
+) -> np.ndarray[Any, Any]:
+    """Validate array coercibility, dimensionality, dtype, and finiteness."""
+    x_arr = _check_array(x, ndim=ndim)
+    x_arr = _check_array_dtype(x_arr, dtype=dtype)
+    _check_array_finiteness(x_arr, allow_nan=allow_nan)
+    return x_arr
 
 
-def _check_1d_sequence(y: Sequence[Any] | np.ndarray) -> np.ndarray[tuple[int], Any]:
-    """Validates whether the input sequence is 1D container of identical type."""
+def _check_1d_sequence(y: ArrayLike) -> np.ndarray[tuple[int], Any]:
+    """Validate that the input is a non-empty 1D container of homogeneous element types."""
     if not isinstance(y, (np.ndarray, list, tuple)):
         raise TypeError(f"Expected np.ndarray, list, or tuple, got {type(y).__name__}")
 
     if isinstance(y, (list, tuple)):
-        if len(y) == 0:
-            raise ValueError("Expected non-empty sequence")
-
         kinds = {"bool" if isinstance(v, bool) else type(v).__name__ for v in y}
         if len(kinds) > 1:
             raise TypeError(f"Mixed types are not allowed: {kinds}")
 
-    try:
-        y_arr = np.asarray(y)
-    except ValueError as e:
-        raise ValueError(
-            "Expected 1D sequence that can be coerced to np.ndarray"
-        ) from e
-
-    if y_arr.ndim != 1:
-        raise ValueError(f"Expected 1D coerced np.ndarray, got {y_arr.ndim}D")
-
-    if len(y_arr) == 0:
-        raise ValueError("Expected non-empty array")
-
-    return y_arr
+    return _check_array(y, ndim=1)
 
 
-def _check_class_labels(y: ClassLabelsLike) -> ClassLabels1D:
+def _check_class_labels(y: ArrayLike) -> ClassLabels1D:
     """Validates whether the input class labels array is 1D `np.ndarray`, `list`, or `tuple` of `int`, `bool`, or `str` type."""
     y_arr = _check_1d_sequence(y)
 
@@ -372,7 +380,7 @@ def _check_class_labels(y: ClassLabelsLike) -> ClassLabels1D:
     return y_arr
 
 
-def _check_cluster_labels(labels: ClusterLabelsLike) -> ClusterLabels1D:
+def _check_cluster_labels(labels: ArrayLike) -> ClusterLabels1D:
     """Validates 1D integer cluster labels (non-negative IDs or -1 for noise)."""
     labels_arr = _check_1d_sequence(labels)
 
@@ -387,42 +395,6 @@ def _check_cluster_labels(labels: ClusterLabelsLike) -> ClusterLabels1D:
         )
 
     return labels_arr
-
-
-def _check_x_y(x: ArrayLike, y: ArrayLike) -> tuple[Float2D, Int1D | Float1D]:
-    """Validate input."""
-    x_arr = _check_array(x, ndim=2)
-    try:
-        y_arr = np.asarray(y)
-
-        if not np.issubdtype(y_arr.dtype, np.integer):
-            y_arr = y_arr.astype(np.float64)
-
-    except (ValueError, TypeError) as e:
-        msg = "Expected numeric array target variable"
-        raise TypeError(msg) from e
-
-    if y_arr.ndim == 2 and y_arr.shape[1] == 1:
-        y_arr = y_arr.ravel()
-        warnings.warn(
-            "Expected a 1D array, got a column-vector 'y'. Converting to 1D array...",
-            stacklevel=2,
-        )
-
-    if y_arr.ndim != 1:
-        raise ValueError(f"Expected a 1D array, got {y_arr.ndim}D")
-
-    if not np.isfinite(y_arr).all():
-        msg = "Target variable array contains 'nan' or 'inf'"
-        raise ValueError(msg)
-
-    if len(x_arr) != len(y_arr):
-        msg = (
-            f"Object number missmatch between 'x' ({len(x_arr)}) and 'y' ({len(y_arr)})"
-        )
-        raise ValueError(msg)
-
-    return x_arr, y_arr
 
 
 class _AvailableIf:

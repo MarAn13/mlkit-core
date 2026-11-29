@@ -7,17 +7,16 @@ from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import Float1D
 from mlkit.utils._validation import (
     Interval,
-    _check_array,
-    _check_array_dtype,
     _check_sample_weight,
+    _validate_array,
     validate_params,
 )
 
 
 def _check_targets(y_true: ArrayLike, y_pred: ArrayLike) -> tuple[Float1D, Float1D]:
     """Validates and aligns ground-truth and predicted regression targets."""
-    y_true_arr = _check_array_dtype(_check_array(y_true, ndim=1), dtype=np.float64)
-    y_pred_arr = _check_array_dtype(_check_array(y_pred, ndim=1), dtype=np.float64)
+    y_true_arr = _validate_array(y_true, ndim=1, dtype=np.float64)
+    y_pred_arr = _validate_array(y_pred, ndim=1, dtype=np.float64)
 
     if len(y_true_arr) != len(y_pred_arr):
         raise ValueError(

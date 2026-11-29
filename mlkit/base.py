@@ -15,6 +15,8 @@ from .metrics import (
 )
 from .utils._ops import encode_class_labels
 from .utils._typing import (
+    ClassLabels1D,
+    ClusterLabels1D,
     Float1D,
     Float2D,
     Int1D,
@@ -24,9 +26,10 @@ from .utils._typing import (
     VerboseType,
 )
 from .utils._validation import (
-    _check_array,
+    _check_class_labels,
+    _check_cluster_labels,
     _check_sample_weight,
-    _check_x_y,
+    _validate_array,
     validate_params,
 )
 
@@ -90,7 +93,7 @@ class _EstimatorProtocol(Protocol):
 
 
 class _NumericValidationMixin(ABC):
-    """Mixin that provides numerical data validation."""
+    """Mixin that provides numerical data validation and feature-count tracking."""
 
     def _validate_data(
         self: _EstimatorProtocol,
@@ -99,40 +102,49 @@ class _NumericValidationMixin(ABC):
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
         skip_feature_check: bool = False,
-    ) -> tuple[Float2D, Int1D | Float1D | None, Float1D | None]:
-        """Validate input data.
+    ) -> tuple[Float2D, ClassLabels1D | ClusterLabels1D | Float1D | None, Float1D]:
+        """Validate input data, target labels, sample weights, and feature count.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
-            y: Target of shape `(n_samples,)`.
-            sample_weight: Weights of shape `(n_samples,)`.
-            reset: Whether to reset `n_features_in_` or validate them.
-            skip_feature_check: Whether to skip the n_features check when `reset=False`.
-        """
-        if y is not None:
-            x_arr, y_arr = _check_x_y(x, y)
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Targets of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
+            reset: Whether to set `n_features_in_` or validate against the existing `n_features_in_`.
+            skip_feature_check: Whether to skip the `n_features_in_` check when `reset=False`.
 
+        Returns:
+            Tuple of validated `(x_arr, y_arr, sw_arr)` arrays.
+        """
+        x_arr = _validate_array(x, ndim=2, dtype=np.float64, allow_nan=False)
+        n_samples, n_features = x_arr.shape
+
+        if y is not None:
             estimator_type = getattr(self, "_estimator_type", None)
             match estimator_type:
                 case None:
                     raise RuntimeError(
-                        "_estimator_type variable is not defined. Check whether the correct estimator is used"
+                        "_estimator_type variable is not defined. Check whether estimator is correctly implemented"
                     )
                 case "regressor":
-                    if not np.issubdtype(y_arr.dtype, np.floating):
-                        raise TypeError(
-                            f"Expected floating-valued target, got {y_arr.dtype}"
-                        )
-                case "classifier" | "clusterer":
-                    if not np.issubdtype(y_arr.dtype, np.integer):
-                        raise TypeError(
-                            f"Expected integer-valued labels, got {y_arr.dtype}"
-                        )
+                    y_arr = _validate_array(
+                        y, ndim=1, dtype=np.float64, allow_nan=False
+                    )
+                case "classifier":
+                    y_arr = _check_class_labels(y)
+                case "clusterer":
+                    y_arr = _check_cluster_labels(y)
+                case _:
+                    y_arr = _validate_array(
+                        y, ndim=1, dtype=np.float64, allow_nan=False
+                    )
+
+            if len(x_arr) != len(y_arr):
+                raise ValueError(
+                    f"Expected the same length for x and y, got {len(x_arr)} and {len(y_arr)} respectively"
+                )
         else:
-            x_arr = _check_array(x, ndim=2)
             y_arr = None
 
-        n_samples, n_features = x_arr.shape
         sw_arr = _check_sample_weight(sample_weight, n_samples)
 
         if reset:
@@ -140,7 +152,7 @@ class _NumericValidationMixin(ABC):
         elif not skip_feature_check:
             if n_features != self.n_features_in_:
                 raise ValueError(
-                    f"Expected {self.n_features_in_} features, got {n_features}"
+                    f"Expected {self.n_features_in_} features in x, got {n_features}"
                 )
 
         return x_arr, y_arr, sw_arr

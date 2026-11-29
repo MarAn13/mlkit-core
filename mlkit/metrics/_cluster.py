@@ -12,9 +12,8 @@ from mlkit.utils._typing import (
 )
 from mlkit.utils._validation import (
     Interval,
-    _check_array,
-    _check_array_dtype,
     _check_cluster_labels,
+    _validate_array,
     validate_params,
 )
 
@@ -270,9 +269,8 @@ def silhouette_score(
     References:
         Silhouette (clustering). (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Silhouette_%28clustering%29&oldid=1335669403#Definition
     """
-    x_arr = _check_array_dtype(_check_array(x, ndim=2), dtype=np.float64)
+    x_arr = _validate_array(x, ndim=2, dtype=np.float64, allow_nan=False)
     labels_arr = _check_cluster_labels(labels)
-
     n_samples = len(labels_arr)
 
     if len(x_arr) != n_samples:
@@ -345,9 +343,8 @@ def geodesic_silhouette_score(
     Returns:
         Geodesic Silhouette score in range `[-1.0, 1.0]`, where `>>0` indicates well-separated non-linear clusters along the manifold, `~0` indicates a continuous manifold cloud, and `<<0` indicates potential misassignments.
     """
-    x_arr = _check_array_dtype(_check_array(x, ndim=2), dtype=np.float64)
+    x_arr = _validate_array(x, ndim=2, dtype=np.float64)
     labels_arr = _check_cluster_labels(labels)
-
     n_samples = len(labels_arr)
 
     if len(x_arr) != n_samples:
@@ -425,10 +422,10 @@ def clustering_report(
     Returns:
         Text summary of cluster proportions and support for each predicted cluster, internal cohesion/separation metrics.
     """
-    x_arr = _check_array_dtype(_check_array(x, ndim=2), dtype=np.float64)
+    x_arr = _validate_array(x, ndim=2, dtype=np.float64)
     labels_pred_arr = _check_cluster_labels(labels_pred)
-
     n_samples = len(labels_pred_arr)
+
     if len(x_arr) != n_samples:
         raise ValueError(
             f"Expected x and labels_pred to have the same number of samples, got {len(x_arr)} and {n_samples} respectively"
