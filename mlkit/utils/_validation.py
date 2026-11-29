@@ -3,12 +3,12 @@ import inspect
 import types
 import warnings
 from collections.abc import Callable
-from functools import wraps
 from typing import Any, Literal, Sequence, get_args, get_origin
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from ._ops import NumericalConstants
 from ._typing import (
     ClassLabels1D,
     ClassLabelsLike,
@@ -73,23 +73,19 @@ def _check_array_type(val: Any, alias: Any) -> bool:
     if not isinstance(val, np.ndarray):
         return False
 
-    # 1D float
     if alias in [
         Float1D,
     ]:
         return val.ndim == 1 and np.issubdtype(val.dtype, np.floating)
 
-    # 2D float
     if alias in [
         Float2D,
     ]:
         return val.ndim == 2 and np.issubdtype(val.dtype, np.floating)
 
-    # 1D int
     if alias in [Int1D]:
         return val.ndim == 1 and np.issubdtype(val.dtype, np.integer)
 
-    # 2D int
     if alias in [Int2D]:
         return val.ndim == 2 and np.issubdtype(val.dtype, np.integer)
 
@@ -97,7 +93,7 @@ def _check_array_type(val: Any, alias: Any) -> bool:
 
 
 def _check_type_alias(val: Any, alias: Any) -> bool:
-    """Type alias expansion and check for complex types (e.g. MetricType)."""
+    """Type alias expansion and check."""
     if alias is Any:
         return True
 
@@ -157,7 +153,7 @@ def validate_params(constraints: dict[str, Any]) -> Callable:
     def decorator(func: Callable) -> Callable:
         sig = inspect.signature(func)
 
-        @wraps(func)
+        @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             # bind and apply defaults to passed arguments
             bound_args = sig.bind(*args, **kwargs)
@@ -222,33 +218,34 @@ def _is_value_valid(val: Any, valid_options: list | tuple) -> bool:
     return False
 
 
-def _check_sample_weight(sample_weight: ArrayLike, n_samples: int) -> Float1D:
+def _check_sample_weight(sample_weight: ArrayLike | None, n_samples: int) -> Float1D:
     """Validates sample weights against the number of samples."""
+    if sample_weight is None:
+        return np.ones(n_samples, dtype=np.float64)
+
     try:
         sw_arr = np.asarray(sample_weight, dtype=np.float64)
     except (ValueError, TypeError) as e:
-        msg = "Expected numeric array for sample weights"
-        raise TypeError(msg) from e
-
-    if not np.isfinite(sw_arr).all():
-        msg = "Sample weights contain 'nan' or 'inf'"
-        raise ValueError(msg)
+        raise ValueError(
+            f"Expected numeric array-like coercible to np.floating for sample_weight, got {type(sample_weight).__name__}"
+        ) from e
 
     if sw_arr.ndim != 1:
-        msg = f"Expected 1D sample weight array, got {sw_arr.ndim}D"
-        raise ValueError(msg)
+        raise ValueError(f"Expected 1D array for sample_weight, got {sw_arr.ndim}D")
 
     if len(sw_arr) != n_samples:
-        msg = f"Sample weight length mismatch: data has {n_samples} samples, weights have {len(sw_arr)}"
-        raise ValueError(msg)
+        raise ValueError(
+            f"Expected n_samples={n_samples} size for sample_weight, got {len(sw_arr)}"
+        )
+
+    if not np.isfinite(sw_arr).all():
+        raise ValueError("Expected finite values in sample_weight, got nan or inf")
 
     if np.any(sw_arr < 0):
-        msg = "Sample weights cannot contain negative values"
-        raise ValueError(msg)
+        raise ValueError("Expected non-negative values for sample_weight")
 
-    if np.sum(sw_arr) == 0:
-        msg = "The sum of sample weights cannot be zero"
-        raise ValueError(msg)
+    if sw_arr.sum() <= NumericalConstants.EPS_64:
+        raise ValueError(f"Expected non-zero sum for sample_weight, got {sw_arr.sum()}")
 
     return sw_arr
 
