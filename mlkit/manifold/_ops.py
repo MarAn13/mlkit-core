@@ -5,7 +5,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import ArpackNoConvergence, eigsh
 
 from mlkit.decomposition._pca import PCA
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import Float2D, VerboseLevel
 
 
@@ -77,12 +77,13 @@ def init_spectral(
     n_samples = p_ij.shape[0]
 
     w_ij = p_ij.copy()
-    w_ij[w_ij < EPS.LINALG_REG] = 0.0
+    # boost eigensolver performance
+    w_ij[w_ij < NumericalConstants.JITTER_STRONG] = 0.0
     W_sparse = coo_matrix(w_ij).tocsr()
 
     I_sparse = scipy.sparse.eye(n_samples, format="csr")
     d = np.sum(w_ij, axis=1)
-    d_safe = np.maximum(d, EPS.REG)
+    d_safe = np.maximum(d, NumericalConstants.EPS_64)
     d_inv_sqrt = 1.0 / np.sqrt(d_safe)
     D_inv_sparse = scipy.sparse.diags(d_inv_sqrt)
     L_sparse = I_sparse - (D_inv_sparse @ W_sparse @ D_inv_sparse)
@@ -103,8 +104,8 @@ def init_spectral(
     eig_val = eig_val[idx]
     eig_vec = eig_vec[:, idx]
 
-    nonzero = eig_val > EPS.LINALG_REG
-
+    # filter out trivial zero eigenvalues
+    nonzero = eig_val > NumericalConstants.JITTER_STRONG
     if nonzero.sum() < n_components:
         return None
 
@@ -113,7 +114,7 @@ def init_spectral(
     # expansion to prevent small gradients
     expansion = 10.0
     max_val = np.max(np.abs(y))
-    if max_val > EPS.REG:
+    if max_val > NumericalConstants.EPS_64:
         y = (y / max_val) * expansion
 
     return y

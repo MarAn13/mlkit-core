@@ -3,7 +3,7 @@ from typing import ClassVar, Literal
 import numpy as np
 
 from mlkit.base import BaseClassifier, ProbabilityMixin
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -105,5 +105,5 @@ class DummyClassifier(BaseClassifier, ProbabilityMixin):
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         proba = self.predict_proba(x)
-        proba_clip = np.clip(proba, EPS.SMOOTH, None)
+        proba_clip = np.clip(proba, NumericalConstants.EPS_64, None)
         return np.log(proba_clip)

@@ -14,7 +14,7 @@ from mlkit.base import (
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import BCELoss, CrossEntropyLoss
 from mlkit.utils._ops import (
-    EPS,
+    NumericalConstants,
     compute_class_weight,
     encode_class_labels,
     expit,
@@ -285,7 +285,9 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
                 H_k[:] = (X.T * raw_hessian[:, k]) @ X
                 H_k[:] = safe_divide(H_k, sw_sum)
                 # numerical stability
-                H_k[np.arange(n_features_X), np.arange(n_features_X)] += EPS.LINALG_REG
+                H_k[np.arange(n_features_X), np.arange(n_features_X)] += (
+                    NumericalConstants.JITTER_STRONG
+                )
 
                 if self.fit_intercept:
                     H_k[np.arange(1, n_features_X), np.arange(1, n_features_X)] += (

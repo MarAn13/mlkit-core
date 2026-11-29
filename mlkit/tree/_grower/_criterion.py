@@ -3,7 +3,7 @@ from typing import Literal
 
 import numpy as np
 
-from mlkit.utils._ops import EPS, safe_divide, weighted_median
+from mlkit.utils._ops import NumericalConstants, safe_divide, weighted_median
 from mlkit.utils._typing import Float1D
 
 
@@ -215,9 +215,9 @@ class PoissonCriterion(BaseRegressionCriterion):
         value: float,
         sample_weight: Float1D,
     ) -> float:
-        error_scale = safe_divide(y, value, fill_val=EPS.SMOOTH)
+        error_scale = safe_divide(y, value, fill_val=NumericalConstants.EPS_64)
         # to avoid log(0)
-        error_scale = np.clip(error_scale, EPS.SMOOTH, None)
+        error_scale = np.clip(error_scale, NumericalConstants.EPS_64, None)
         mpd_error = y * np.log(error_scale) + value - y
         impurity = float(
             safe_divide((sample_weight * mpd_error).sum(), sample_weight.sum())

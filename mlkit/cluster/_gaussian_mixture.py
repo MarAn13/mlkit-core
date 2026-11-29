@@ -10,7 +10,7 @@ from numpy.typing import ArrayLike
 from mlkit.base import BaseClusterer, _fit_context
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import log_estimator_scope
-from mlkit.utils._ops import EPS, safe_divide
+from mlkit.utils._ops import NumericalConstants, safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -209,7 +209,7 @@ class GaussianMixture(BaseClusterer):
                 # E-step
                 log_gaussians = self._get_log_gaussian(x, means, precisions_cholesky)
                 ## use logs and clipping for numerical stability
-                weights_clip = np.clip(weights, a_min=EPS.SMOOTH, a_max=None)
+                weights_clip = np.clip(weights, NumericalConstants.EPS_64, None)
                 log_joint = log_gaussians + np.log(weights_clip[np.newaxis, :])
                 log_marginal = np.logaddexp.reduce(log_joint, axis=1)
                 log_posterior = log_joint - log_marginal[:, np.newaxis]
@@ -548,7 +548,7 @@ class GaussianMixture(BaseClusterer):
             x, self.means_, self.precisions_cholesky_
         )
         # numerical stability
-        weights_clip = np.clip(self.weights_, a_min=EPS.SMOOTH, a_max=None)
+        weights_clip = np.clip(self.weights_, NumericalConstants.EPS_64, None)
         log_weights = np.log(weights_clip)
         log_joint = log_gaussians + log_weights[np.newaxis, :]
 
@@ -589,7 +589,7 @@ class GaussianMixture(BaseClusterer):
             x, self.means_, self.precisions_cholesky_
         )
         # numerical stability
-        weights_clip = np.clip(self.weights_, a_min=EPS.SMOOTH, a_max=None)
+        weights_clip = np.clip(self.weights_, NumericalConstants.EPS_64, None)
         log_joint = log_gaussians + np.log(weights_clip[np.newaxis, :])
         log_marginal = np.logaddexp.reduce(log_joint, axis=1)
         log_likelihood = log_marginal.sum() / n_samples

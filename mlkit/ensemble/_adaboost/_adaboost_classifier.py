@@ -8,7 +8,7 @@ from tqdm.auto import tqdm
 from mlkit.base import BaseClassifier, ProbabilityMixin
 from mlkit.tree import DecisionTreeClassifier
 from mlkit.utils._logging import log_estimator_scope
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -106,7 +106,9 @@ class AdaBoostClassifier(BaseClassifier, ProbabilityMixin, BaseAdaBoost):
             preds = weak_est.predict(x)
 
             error = (sample_weight * (y != preds)).sum() / sample_weight.sum()
-            error = np.clip(error, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
+            error = np.clip(
+                error, NumericalConstants.EPS_64, 1.0 - NumericalConstants.EPS_64
+            )
 
             alphas = self.learning_rate * (
                 np.log((1.0 - error) / error) + np.log(self.n_classes_ - 1.0)
@@ -158,6 +160,6 @@ class AdaBoostClassifier(BaseClassifier, ProbabilityMixin, BaseAdaBoost):
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         proba = self._predict_proba(x)
-        proba = np.clip(proba, EPS.SMOOTH, None)
+        proba = np.clip(proba, NumericalConstants.EPS_64, None)
         log_proba = np.log(proba)
         return log_proba

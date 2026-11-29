@@ -2,7 +2,7 @@ from typing import ClassVar
 
 import numpy as np
 
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -36,7 +36,7 @@ class BernoulliNB(BaseNB):
         class_log_prior_: Smoothed empirical log probability for each class. Has shape `(n_classes,)`.
         feature_count_: Number of samples encountered for each (class, feature) during fitting. This value is weighted by the sample weight when provided. Has shape `(n_classes, n_features)`.
         feature_log_prob_: Empirical log probability of features given a class, `P(x_i|y)`. Has shape `(n_classes, n_features)`.
-    
+
     References:
         - Mitchell, T. M. (2020). Machine learning (additional chapter Generative and Discriminative Classifiers: Naive Bayes and Logistic Regression, pp. 3–7). McGraw Hill.
           https://www.cs.cmu.edu/~tom/mlbook/NBayesLogReg.pdf
@@ -133,7 +133,7 @@ class BernoulliNB(BaseNB):
             theta[k] = (N_k + self.alpha_) / (self.class_count_[k] + 2.0 * self.alpha_)
 
         # numerical stability
-        prior = np.clip(prior, EPS.SMOOTH, None)
+        prior = np.clip(prior, NumericalConstants.EPS_64, None)
         self.class_log_prior_ = np.log(prior)
         self.feature_log_prob_ = np.log(theta)
 

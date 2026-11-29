@@ -1,6 +1,5 @@
 import heapq
 from collections.abc import Hashable
-from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
@@ -9,39 +8,35 @@ from numpy.typing import ArrayLike
 from ._typing import ClassLabels1D, Float1D, FloatND, Int1D
 
 
-@dataclass(slots=True, frozen=True)
-class EPSILON:
+class NumericalConstants:
     """Numerical stability constants and optimization tolerances."""
 
-    # float64 machine epsilon
-    # best used for zero division
-    SMOOTH: float = 1e-15
+    # zero-division and clipping guards
+    EPS_32 = 1e-7
+    EPS_64 = 1e-15
 
-    # often used to prevent matrix singularity
-    # hence use for regularization
-    REG: float = 1e-12
+    # prevent singularity
+    JITTER_32 = 1e-6
+    JITTER_64 = 1e-12
+    JITTER_STRONG = 1e-6
 
-    # numerical stability for linalg solvers
-    # used in inversion, solve
-    LINALG_REG: float = 1e-6
-
-    # numerically stable computations involving exponent
-    # for float32 and float64
-    EXP_MIN_32: float = -88.0
+    # exponentiation bounds to prevent underflow/overflow
+    EXP_MIN_32: float = -87.0
     EXP_MAX_32: float = 88.0
     EXP_MIN_64: float = -700.0
     EXP_MAX_64: float = 700.0
 
-    # common convergence tolerance
-    # used in optimization stopping criteria
-    CONVERGE: float = 1e-4
+    # absolute tolerance for floating-point equality checks
+    ATOL_32 = 1e-6
+    ATOL_64 = 1e-12
 
-    # safety margin for floating-point comparisons
-    FLOAT_64: float = 1e-12
-    FLOAT_32: float = 1e-7
+    # optimization tolerence
+    OPT_TOL = 1e-4
 
-
-EPS = EPSILON()
+    def __init__(self) -> None:
+        raise TypeError(
+            f"{self.__class__.__name__} is a static namespace and can't be instantiated"
+        )
 
 
 def logit(x: FloatND) -> FloatND:
@@ -53,7 +48,7 @@ def logit(x: FloatND) -> FloatND:
     Returns:
         Continuous values in range `(-inf, inf)`.
     """
-    x_clip = np.clip(x, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
+    x_clip = np.clip(x, NumericalConstants.EPS_64, 1.0 - NumericalConstants.EPS_64)
     return np.log(x_clip / (1.0 - x_clip))
 
 
@@ -67,7 +62,7 @@ def expit(x: FloatND) -> FloatND:
         Continuous values in range `[0.0, 1.0]`.
     """
     # guard against positive overflow (-x_clip)
-    x_clip = np.clip(x, EPS.EXP_MIN_64, None)
+    x_clip = np.clip(x, NumericalConstants.EXP_MIN_64, None)
     return 1.0 / (1.0 + np.exp(-x_clip))
 
 

@@ -2,7 +2,7 @@ from typing import ClassVar
 
 import numpy as np
 
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -117,7 +117,7 @@ class MultinomialNB(BaseNB):
             theta[k] = (N_k + self.alpha_) / (N_k.sum() + self.alpha_.sum())
 
         # numerical stability
-        prior = np.clip(prior, EPS.SMOOTH, None)
+        prior = np.clip(prior, NumericalConstants.EPS_64, None)
         self.class_log_prior_ = np.log(prior)
         self.feature_log_prob_ = np.log(theta)
 

@@ -7,7 +7,7 @@ from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection, InverseTransformerMixin, TransformerMixin
 from mlkit.utils._logging import log_estimator_scope
-from mlkit.utils._ops import EPS, safe_divide
+from mlkit.utils._ops import NumericalConstants, safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -321,7 +321,7 @@ class FastICA(
             Decorrelated unmixing matrix of shape `(n_components, n_components)`.
         """
         EVec, EVal = self._get_eigen(W @ W.T, method="eigh", use_cov=False)
-        EVal_safe = np.clip(EVal, EPS.SMOOTH, None)
+        EVal_safe = np.clip(EVal, NumericalConstants.EPS_64, None)
         # inverse of diagonal
         scale = safe_divide(1.0, np.sqrt(EVal_safe))
         W = (EVec * scale[:, np.newaxis] @ EVec.T) @ W

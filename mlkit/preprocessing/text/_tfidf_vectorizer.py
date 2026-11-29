@@ -8,7 +8,7 @@ from mlkit.base import (
     BaseModel,
     _fit_context,
 )
-from mlkit.utils._ops import EPS, safe_divide
+from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import Float1D, VerboseLevel
 from mlkit.utils._validation import Interval
 

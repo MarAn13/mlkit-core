@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 
-from ._ops import EPS, expit, logit, safe_divide, softmax
+from ._ops import NumericalConstants, expit, logit, safe_divide, softmax
 from ._typing import (
     Bool1D,
     Float1D,
@@ -91,7 +91,9 @@ class MultinomialLogit(BaseLink):
 
     def link(self, y_pred: FloatND) -> FloatND:
         y_pred_nd = np.atleast_2d(y_pred)
-        y_pred_clip = np.clip(y_pred_nd, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
+        y_pred_clip = np.clip(
+            y_pred_nd, NumericalConstants.EPS_64, 1.0 - NumericalConstants.EPS_64
+        )
         # geometric mean using exp(mean(log(.))) trick
         log_gm = np.mean(np.log(y_pred_clip), axis=-1, keepdims=True)
         return np.log(y_pred_clip) - log_gm
@@ -727,7 +729,9 @@ class BCELoss(BaseLoss):
         loss_out: Float1D,
     ) -> Float1D:
         y_proba = self.link.inverse(raw_prediction)
-        y_proba_clip = np.clip(y_proba, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
+        y_proba_clip = np.clip(
+            y_proba, NumericalConstants.EPS_64, 1.0 - NumericalConstants.EPS_64
+        )
         loss_out[:] = -(
             y_true * np.log(y_proba_clip) + (1.0 - y_true) * np.log(1.0 - y_proba_clip)
         )
@@ -754,8 +758,8 @@ class BCELoss(BaseLoss):
         hessian_out: Float1D,
     ) -> Float1D:
         y_proba = self.link.inverse(raw_prediction)
-        hessian_out[:] = y_proba * (1.0 - y_proba) + EPS.REG
-        hessian_out *= sample_weight
+        hessian_out[:] = y_proba * (1.0 - y_proba) * sample_weight
+        np.maximum(hessian_out, NumericalConstants.EPS_64, out=hessian_out)
         return hessian_out
 
 
@@ -829,7 +833,9 @@ class CrossEntropyLoss(BaseLoss):
         loss_out: Float1D,
     ) -> Float1D:
         y_proba = self.link.inverse(raw_prediction)
-        y_proba_clip = np.clip(y_proba, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
+        y_proba_clip = np.clip(
+            y_proba, NumericalConstants.EPS_64, 1.0 - NumericalConstants.EPS_64
+        )
 
         y_true_int = y_true.astype(np.intp, copy=False)
         y_true_proba = y_proba_clip[np.arange(len(y_true_int)), y_true_int]
@@ -860,8 +866,8 @@ class CrossEntropyLoss(BaseLoss):
         hessian_out: Float2D,
     ) -> Float2D:
         y_proba = self.link.inverse(raw_prediction)
-        hessian_out[:] = y_proba * (1.0 - y_proba) + EPS.REG
-        hessian_out *= sample_weight[:, np.newaxis]
+        hessian_out[:] = y_proba * (1.0 - y_proba) * sample_weight[:, np.newaxis]
+        np.maximum(hessian_out, NumericalConstants.EPS_64, out=hessian_out)
         return hessian_out
 
 
@@ -938,7 +944,9 @@ class ExponentialLoss(BaseLoss):
         sample_weight: Float1D,
         loss_out: Float1D,
     ) -> Float1D:
-        raw_prediction_clip = np.clip(raw_prediction, EPS.EXP_MIN_64, EPS.EXP_MAX_64)
+        raw_prediction_clip = np.clip(
+            raw_prediction, NumericalConstants.EXP_MIN_64, NumericalConstants.EXP_MAX_64
+        )
         loss_out[:] = y_true * np.exp(-raw_prediction_clip) + (1.0 - y_true) * np.exp(
             raw_prediction_clip
         )
@@ -952,7 +960,9 @@ class ExponentialLoss(BaseLoss):
         sample_weight: Float1D,
         gradient_out: Float1D,
     ) -> Float1D:
-        raw_prediction_clip = np.clip(raw_prediction, EPS.EXP_MIN_64, EPS.EXP_MAX_64)
+        raw_prediction_clip = np.clip(
+            raw_prediction, NumericalConstants.EXP_MIN_64, NumericalConstants.EXP_MAX_64
+        )
         gradient_out[:] = -y_true * np.exp(-raw_prediction_clip) + (
             1.0 - y_true
         ) * np.exp(raw_prediction_clip)
@@ -966,7 +976,9 @@ class ExponentialLoss(BaseLoss):
         sample_weight: Float1D,
         hessian_out: Float1D,
     ) -> Float1D:
-        raw_prediction_clip = np.clip(raw_prediction, EPS.EXP_MIN_64, EPS.EXP_MAX_64)
+        raw_prediction_clip = np.clip(
+            raw_prediction, NumericalConstants.EXP_MIN_64, NumericalConstants.EXP_MAX_64
+        )
         hessian_out[:] = y_true * np.exp(-raw_prediction_clip) + (
             1.0 - y_true
         ) * np.exp(raw_prediction_clip)

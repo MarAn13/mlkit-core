@@ -12,7 +12,7 @@ from mlkit.base import (
 )
 from mlkit.metrics import accuracy
 from mlkit.tree import DecisionTreeClassifier
-from mlkit.utils._ops import EPS, safe_divide
+from mlkit.utils._ops import NumericalConstants, safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -279,5 +279,5 @@ class BaggingClassifier(
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         proba = self._predict_proba(x)
-        proba_clip = np.clip(proba, EPS.SMOOTH, None)
+        proba_clip = np.clip(proba, NumericalConstants.EPS_64, None)
         return np.log(proba_clip)

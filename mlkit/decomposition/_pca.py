@@ -4,7 +4,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection, InverseTransformerMixin, TransformerMixin
-from mlkit.utils._ops import EPS, safe_divide
+from mlkit.utils._ops import NumericalConstants, safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -221,7 +221,7 @@ class PCA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Flo
 
         Cholesky decomposition can be used instead.
         """
-        matrix = matrix + np.eye(*matrix.shape) * EPS.LINALG_REG
+        matrix = matrix + np.eye(*matrix.shape) * NumericalConstants.JITTER_STRONG
         return matrix
 
     def score(self, x: ArrayLike, y: None = None) -> float:

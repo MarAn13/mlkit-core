@@ -7,7 +7,7 @@ from numpy.typing import ArrayLike
 
 from mlkit.base import BaseProjection, TransformerMixin
 from mlkit.utils._logging import log_estimator_scope
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -269,7 +269,7 @@ class FactorAnalysis(BaseProjection, TransformerMixin[Float2D]):
             # add noise to try to overcome local maxima
             # and enforce positive variance bound for numerical stability
             psi += eps * self._rng.standard_normal(size=n_features)
-            psi = np.clip(psi, EPS.REG, None)
+            psi = np.clip(psi, NumericalConstants.JITTER_64, None)
 
         return means, psi, Lambda
 
@@ -298,7 +298,7 @@ class FactorAnalysis(BaseProjection, TransformerMixin[Float2D]):
 
         Cholesky decomposition can be used instead.
         """
-        matrix = matrix + np.eye(*matrix.shape) * EPS.LINALG_REG
+        matrix = matrix + np.eye(*matrix.shape) * NumericalConstants.JITTER_STRONG
         return matrix
 
     @log_estimator_scope
