@@ -122,7 +122,7 @@ def _match_type(val: Any, expected: Any) -> bool:
         return any((val == arg and type(val) is type(arg)) for arg in args)
 
     if origin is np.ndarray:
-        return len(args) == 2 and _check_numpy_generic(val, args, args)
+        return len(args) == 2 and _check_numpy_generic(val, args[0], args[1])
 
     if origin is list:
         if not isinstance(val, list):
@@ -154,6 +154,9 @@ def _match_type(val: Any, expected: Any) -> bool:
             return False
 
         return isinstance(val, expected)
+
+    if isinstance(expected, (str, int, float, bool, types.NoneType)):
+        return val == expected and type(val) is type(expected)
 
     return False
 
