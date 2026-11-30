@@ -1,9 +1,8 @@
 import functools
 import inspect
 import types
-import warnings
 from collections.abc import Callable
-from typing import Any, Literal, Sequence, get_args, get_origin
+from typing import Any, Literal, get_args, get_origin
 
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
@@ -11,9 +10,7 @@ from numpy.typing import ArrayLike, DTypeLike
 from ._ops import NumericalConstants
 from ._typing import (
     ClassLabels1D,
-    ClassLabelsLike,
     ClusterLabels1D,
-    ClusterLabelsLike,
     Float1D,
     Float2D,
     Int1D,
