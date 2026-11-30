@@ -1,5 +1,5 @@
+import functools
 from abc import ABC, abstractmethod
-from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, ClassVar, Literal, Protocol, Self
 
@@ -7,7 +7,7 @@ import joblib
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.utils._validation import _is_value_valid
+from mlkit.utils._validation import _match_type
 
 from .metrics import (
     accuracy,
@@ -47,7 +47,7 @@ def _fit_context(func: Callable) -> Callable:
         Wrapped `fit` method that enforces class-level constraints prior to execution.
     """
 
-    @wraps(func)
+    @functools.wraps(func)
     def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
         # fallback if _parameter_constraints is not defined
         active_constraints = getattr(self, "_parameter_constraints", {})
@@ -57,13 +57,13 @@ def _fit_context(func: Callable) -> Callable:
         for param_name, valid_options in active_constraints.items():
             if not hasattr(self, param_name):
                 raise AttributeError(
-                    f"{self.__class__.__name__} is missing the {param_name!r} attribute defined in _parameter_constraints"
+                    f"{context_name} is missing the {param_name!r} attribute defined in _parameter_constraints"
                 )
 
             val = getattr(self, param_name)
 
             # validate instance attribute against class constraints
-            if not _is_value_valid(val, valid_options):
+            if not any(_match_type(val, opt) for opt in valid_options):
                 raise ValueError(
                     f"Parameter {param_name!r} of {context_name!r} has unsupported value {val!r}"
                 )

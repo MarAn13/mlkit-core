@@ -2,20 +2,13 @@ import functools
 import inspect
 import types
 from collections.abc import Callable
-from typing import Any, Literal, get_args, get_origin
+from typing import Any, Literal, TypeAliasType, Union, get_args, get_origin
 
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
 
 from ._ops import NumericalConstants
-from ._typing import (
-    ClassLabels1D,
-    ClusterLabels1D,
-    Float1D,
-    Float2D,
-    Int1D,
-    Int2D,
-)
+from ._typing import ClassLabels1D, ClusterLabels1D, Float1D
 
 
 class Interval:
@@ -45,7 +38,7 @@ class Interval:
         self.closed = closed
 
     def __contains__(self, val: Any) -> bool:
-        if not isinstance(val, self.type_):
+        if isinstance(val, bool) or not isinstance(val, self.type_):
             return False
 
         # check left bound
@@ -65,77 +58,107 @@ class Interval:
         return True
 
 
-def _check_array_type(val: Any, alias: Any) -> bool:
-    """NumPy arrays validation."""
+def _check_numpy_generic(val: Any, shape_arg: Any, dtype_arg: Any) -> bool:
+    "Validate generic `np.ndarray` shape and dtypes."
     if not isinstance(val, np.ndarray):
         return False
 
-    if alias in [
-        Float1D,
-    ]:
-        return val.ndim == 1 and np.issubdtype(val.dtype, np.floating)
+    # validate shape
+    if get_origin(shape_arg) is tuple:
+        shape_elems = get_args(shape_arg)
+        if Ellipsis not in shape_elems and val.ndim != len(shape_elems):
+            return False
 
-    if alias in [
-        Float2D,
-    ]:
-        return val.ndim == 2 and np.issubdtype(val.dtype, np.floating)
+    # validate dtype
+    if get_origin(dtype_arg) is np.dtype:
+        inner_dtype = get_args(dtype_arg)[0]
 
-    if alias in [Int1D]:
-        return val.ndim == 1 and np.issubdtype(val.dtype, np.integer)
+        # handle Union dtypes
+        dtype_options = (
+            get_args(inner_dtype)
+            if get_origin(inner_dtype) in (Union, types.UnionType)
+            else (inner_dtype,)
+        )
 
-    if alias in [Int2D]:
-        return val.ndim == 2 and np.issubdtype(val.dtype, np.integer)
+        valid_dtype = False
+        for dt in dtype_options:
+            if dt is np.dtypes.StringDType:
+                valid_dtype = isinstance(val.dtype, np.dtypes.StringDType)
+            elif isinstance(val.dtype, np.dtypes.StringDType):
+                valid_dtype = False
+            else:
+                # strip type params if present (e.g. np.floating[Any] -> np.floating)
+                base_dt = get_origin(dt) or dt
+                valid_dtype = np.issubdtype(val.dtype, base_dt)
+
+            if valid_dtype:
+                break
+
+        if not valid_dtype:
+            return False
+
+    return True
+
+
+def _match_type(val: Any, expected: Any) -> bool:
+    """Recursively validate a value against types, aliases, and containers."""
+    # unwrap type aliases
+    while isinstance(expected, TypeAliasType):
+        expected = expected.__value__
+
+    if expected is Any:
+        return True
+
+    if isinstance(expected, Interval):
+        return val in expected
+
+    origin = get_origin(expected)
+    args = get_args(expected)
+
+    if origin in (Union, types.UnionType):
+        return any(_match_type(val, arg) for arg in args)
+
+    if origin is Literal:
+        return any((val == arg and type(val) is type(arg)) for arg in args)
+
+    if origin is np.ndarray:
+        return len(args) == 2 and _check_numpy_generic(val, args, args)
+
+    if origin is list:
+        if not isinstance(val, list):
+            return False
+
+        return not args or all(_match_type(item, args[0]) for item in val)
+
+    if origin is tuple:
+        if not isinstance(val, tuple):
+            return False
+
+        if not args:
+            return True
+
+        # N-dimensional tuple check
+        if len(args) == 2 and args[1] is Ellipsis:
+            return all(_match_type(item, args[0]) for item in val)
+
+        # by-type tuple check
+        return len(val) == len(args) and all(
+            _match_type(v, t) for v, t in zip(val, args)
+        )
+
+    if origin is Callable or expected is Callable:
+        return callable(val)
+
+    if isinstance(expected, type):
+        if expected is int and isinstance(val, bool):
+            return False
+
+        return isinstance(val, expected)
 
     return False
 
 
-def _check_type_alias(val: Any, alias: Any) -> bool:
-    """Type alias expansion and check."""
-    if alias is Any:
-        return True
-
-    if get_origin(alias) is Literal:
-        allowed_values = get_args(alias)
-        if val in allowed_values:
-            return True
-
-        return hasattr(val, "value") and val.value in allowed_values
-
-    actual_type = getattr(alias, "__value__", alias)
-    origin = get_origin(actual_type)
-
-    # if the alias is NumPy array variant but val is a list, reject
-    is_array_alias = (
-        origin is np.ndarray or getattr(actual_type, "__name__", "") == "ndarray"
-    )
-    if is_array_alias and not isinstance(val, np.ndarray):
-        return False
-
-    # complex alias
-    if origin is not None or hasattr(alias, "__value__"):
-        args = get_args(actual_type) if origin else get_args(alias)
-
-        # clean type alias without Unions
-        if not args and hasattr(alias, "__value__"):
-            return _check_type_alias(val, alias.__value__)
-
-        # check Unions
-        for sub_arg in args:
-            if _check_type_alias(val, sub_arg):
-                return True
-
-        return False
-
-    if alias is Callable and callable(val):
-        return True
-
-    if isinstance(alias, type) and isinstance(val, alias):
-        return True
-
-    return not isinstance(val, np.ndarray) and val == alias
-
-
-def validate_params(constraints: dict[str, Any]) -> Callable:
+def validate_params(constraints: dict[str, list[Any] | tuple[Any, ...]]) -> Callable:
     """Decorator to validate arguments passed to a function or method signature.
 
     This decorator inspects the runtime arguments passed to the decorated function or method, and validates them using the provided constraints dictionary.
@@ -153,20 +176,17 @@ def validate_params(constraints: dict[str, Any]) -> Callable:
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             # bind and apply defaults to passed arguments
-            bound_args = sig.bind(*args, **kwargs)
-            bound_args.apply_defaults()
-            source_args = bound_args.arguments
-
-            context_name = func.__qualname__
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
 
             for param_name, valid_options in constraints.items():
-                if param_name not in source_args:
+                if param_name not in bound.arguments:
                     continue
 
-                val = source_args[param_name]
-                if not _is_value_valid(val, valid_options):
+                val = bound.arguments[param_name]
+                if not any(_match_type(val, opt) for opt in valid_options):
                     raise ValueError(
-                        f"Parameter {param_name!r} of {context_name!r} has unsupported value {val!r}"
+                        f"Parameter {param_name!r} of {func.__qualname__!r} has unsupported value {val!r}"
                     )
 
             return func(*args, **kwargs)
@@ -174,77 +194,6 @@ def validate_params(constraints: dict[str, Any]) -> Callable:
         return wrapper
 
     return decorator
-
-
-def _is_value_valid(val: Any, valid_options: list | tuple) -> bool:
-    """Validation helper to verify if a value satisfies any of the given constraints.
-
-    Args:
-        val: The parameter value to validate.
-        valid_options: Collection of acceptable types, instances, intervals, or helper structures.
-
-    Returns:
-        `True` if the value satisfies at least one constraint option, `False` otherwise.
-    """
-    for option in valid_options:
-        # tuple validation
-        if isinstance(option, types.GenericAlias) and option.__origin__ is tuple:
-            # validate inner constraints of the tuple and rebind the option to tuple to validate the type itself later on
-            if not (
-                isinstance(val, tuple)
-                and len(val) == len(option.__args__)
-                and all(isinstance(v, t) for v, t in zip(val, option.__args__))
-            ):
-                continue
-
-            option = tuple
-
-        # custom Numpy arrays check
-        if hasattr(option, "__value__") and _check_array_type(val, option):
-            return True
-        # other types check (Callable, python types, etc.)
-        elif _check_type_alias(val, option):
-            return True
-        # Interval specific check
-        elif isinstance(option, Interval) and val in option:
-            return True
-        # class inheritance check
-        elif isinstance(option, type) and isinstance(val, option):
-            return True
-
-    return False
-
-
-def _check_sample_weight(sample_weight: ArrayLike | None, n_samples: int) -> Float1D:
-    """Validates sample weights against the number of samples."""
-    if sample_weight is None:
-        return np.ones(n_samples, dtype=np.float64)
-
-    try:
-        sw_arr = np.asarray(sample_weight, dtype=np.float64)
-    except (ValueError, TypeError) as e:
-        raise ValueError(
-            f"Expected numeric array-like coercible to np.floating for sample_weight, got {type(sample_weight).__name__}"
-        ) from e
-
-    if sw_arr.ndim != 1:
-        raise ValueError(f"Expected 1D array for sample_weight, got {sw_arr.ndim}D")
-
-    if len(sw_arr) != n_samples:
-        raise ValueError(
-            f"Expected n_samples={n_samples} size for sample_weight, got {len(sw_arr)}"
-        )
-
-    if not np.isfinite(sw_arr).all():
-        raise ValueError("Expected finite values in sample_weight, got nan or inf")
-
-    if np.any(sw_arr < 0):
-        raise ValueError("Expected non-negative values for sample_weight")
-
-    if sw_arr.sum() <= NumericalConstants.EPS_64:
-        raise ValueError(f"Expected non-zero sum for sample_weight, got {sw_arr.sum()}")
-
-    return sw_arr
 
 
 def _check_array(
@@ -351,6 +300,27 @@ def _validate_array(
     x_arr = _check_array_dtype(x_arr, dtype=dtype)
     _check_array_finiteness(x_arr, allow_nan=allow_nan)
     return x_arr
+
+
+def _check_sample_weight(sample_weight: ArrayLike | None, n_samples: int) -> Float1D:
+    """Validates sample weights against the number of samples."""
+    if sample_weight is None:
+        return np.ones(n_samples, dtype=np.float64)
+
+    sw_arr = _validate_array(sample_weight, ndim=1, dtype=np.float64, allow_nan=False)
+
+    if len(sw_arr) != n_samples:
+        raise ValueError(
+            f"Expected n_samples={n_samples} size for sample_weight, got {len(sw_arr)}"
+        )
+
+    if np.any(sw_arr < 0):
+        raise ValueError("Expected non-negative values for sample_weight")
+
+    if sw_arr.sum() <= NumericalConstants.EPS_64:
+        raise ValueError(f"Expected non-zero sum for sample_weight, got {sw_arr.sum()}")
+
+    return sw_arr
 
 
 def _check_1d_sequence(y: ArrayLike) -> np.ndarray[tuple[int], Any]:
