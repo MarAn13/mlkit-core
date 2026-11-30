@@ -29,6 +29,7 @@ from .utils._validation import (
     _check_class_labels,
     _check_cluster_labels,
     _check_sample_weight,
+    _format_options,
     _validate_array,
     validate_params,
 )
@@ -65,7 +66,7 @@ def _fit_context(func: Callable) -> Callable:
             # validate instance attribute against class constraints
             if not any(_match_type(val, opt) for opt in valid_options):
                 raise ValueError(
-                    f"Parameter {param_name!r} of {context_name!r} has unsupported value {val!r}"
+                    f"The {param_name!r} parameter of {context_name!r} must be one of {{{_format_options(valid_options)}}}. Got {val!r} instead"
                 )
 
         return func(self, *args, **kwargs)

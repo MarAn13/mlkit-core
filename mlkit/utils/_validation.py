@@ -57,6 +57,70 @@ class Interval:
 
         return True
 
+    def __repr__(self) -> str:
+        left_bracket = "[" if self.closed in ("both", "left") else "("
+        right_bracket = "]" if self.closed in ("both", "right") else ")"
+        left_val = "-inf" if self.left is None else self.left
+        right_val = "inf" if self.right is None else self.right
+        return f"{self.type_.__name__} in {left_bracket}{left_val}, {right_val}{right_bracket}"
+
+
+def _format_type(opt: Any) -> list[str]:
+    """Format a type, alias, or constraint into human-readable option strings."""
+    # keep named array aliases concise (e.g. 'Float2D' instead of 'np.ndarray[...]')
+    if isinstance(opt, TypeAliasType):
+        inner = opt.__value__
+        if get_origin(inner) is np.ndarray:
+            return [opt.__name__]
+
+        return _format_type(inner)
+
+    if isinstance(opt, Interval):
+        return [repr(opt)]
+
+    origin = get_origin(opt)
+    args = get_args(opt)
+
+    if origin in (Union, types.UnionType):
+        parts = []
+        for arg in args:
+            parts.extend(_format_type(arg))
+        return parts
+
+    if origin is Literal:
+        return [repr(arg) for arg in args]
+
+    # simplify Callable[[...], ...] -> 'Callable'
+    if origin is Callable or opt is Callable:
+        return ["Callable"]
+
+    if origin in (list, tuple):
+        if not args:
+            return [origin.__name__]
+
+        inner_str = ", ".join(", ".join(_format_type(a)) for a in args)
+        return [f"{origin.__name__}[{inner_str}]"]
+
+    if opt is Ellipsis:
+        return ["..."]
+
+    if opt is types.NoneType or opt is None:
+        return ["None"]
+
+    if isinstance(opt, type):
+        return [opt.__name__]
+
+    return [repr(opt)]
+
+
+def _format_options(valid_options: list[Any] | tuple[Any, ...]) -> str:
+    formatted = []
+    for opt in valid_options:
+        formatted.extend(_format_type(opt))
+
+    # deduplicate while preserving order
+    return ", ".join(dict.fromkeys(formatted))
+
 
 def _check_numpy_generic(val: Any, shape_arg: Any, dtype_arg: Any) -> bool:
     "Validate generic `np.ndarray` shape and dtypes."
@@ -189,7 +253,7 @@ def validate_params(constraints: dict[str, list[Any] | tuple[Any, ...]]) -> Call
                 val = bound.arguments[param_name]
                 if not any(_match_type(val, opt) for opt in valid_options):
                     raise ValueError(
-                        f"Parameter {param_name!r} of {func.__qualname__!r} has unsupported value {val!r}"
+                        f"The {param_name!r} parameter of {func.__qualname__!r} must be one of {{{_format_options(valid_options)}}}. Got {val!r} instead"
                     )
 
             return func(*args, **kwargs)
