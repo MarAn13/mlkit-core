@@ -5,12 +5,12 @@ from typing import Any
 import numpy as np
 import pytest
 
-from mlkit.base import BaseModel, _fit_context
+from mlkit.base import BaseEstimator, _fit_context
 from mlkit.utils._typing import Float2D, Int1D, MetricType, RandomStateType
 from mlkit.utils._validation import Interval, validate_params
 
 
-class MockEstimator(BaseModel):
+class MockEstimator(BaseEstimator):
     """Dummy estimator to test `_fit_context` validation."""
 
     _parameter_constraints = {
@@ -158,7 +158,7 @@ def test_fit_context_invalid_params(param_name, invalid_value):
 
 
 def test_fit_context_missing_attribute():
-    class BrokenEstimator(BaseModel):
+    class BrokenEstimator(BaseEstimator):
         _parameter_constraints = {"missing_param": (int,)}
 
         @_fit_context
@@ -169,7 +169,7 @@ def test_fit_context_missing_attribute():
 
 
 def test_fit_context_no_constraints():
-    class UnconstrainedEstimator(BaseModel):
+    class UnconstrainedEstimator(BaseEstimator):
         @_fit_context
         def fit(self):
             return "fitted"

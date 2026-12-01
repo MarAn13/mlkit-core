@@ -4,20 +4,20 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import (
-    BaseModel,
+    BaseEstimator,
     InverseTransformerMixin,
     TransformerMixin,
     _fit_context,
     _NumericValidationMixin,
 )
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import Float1D, Float2D, Int1D, Int2D, VerboseLevel
+from mlkit.utils._typing import Float1D, Float2D, Int1D, Int2D
 from mlkit.utils._validation import Interval
 
 
 class Binner(
     _NumericValidationMixin,
-    BaseModel,
+    BaseEstimator,
     TransformerMixin[Int2D],
     InverseTransformerMixin[Int2D],
 ):
@@ -49,7 +49,7 @@ class Binner(
     def __init__(
         self, max_bins: int = 255, method: Literal["linear", "quantile"] = "quantile"
     ) -> None:
-        BaseModel.__init__(self, random_state=None, verbose=VerboseLevel.SILENT)
+        super().__init__()
 
         self.max_bins = max_bins
         self.method = method

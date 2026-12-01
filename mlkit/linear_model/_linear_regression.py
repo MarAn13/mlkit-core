@@ -4,7 +4,7 @@ from typing import ClassVar, Literal
 import numpy as np
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseRegressor
+from mlkit.base import BaseRegressor, _RandomStateMixin, _VerboseMixin
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import HalfSquaredError
 from mlkit.utils._ops import safe_divide
@@ -22,7 +22,7 @@ from ._ops import init_batch_size
 logger = logging.getLogger(__name__)
 
 
-class LinearRegression(BaseRegressor):
+class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
     """Linear regression (least squares) implementation.
 
     Args:
@@ -80,7 +80,7 @@ class LinearRegression(BaseRegressor):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose=verbose, random_state=random_state)
+        super().__init__()
 
         self.penalty = penalty
         self.solver = solver
@@ -292,9 +292,7 @@ class LinearRegression(BaseRegressor):
                         grad[1:] + penalty_grad(self.theta_) / n_batches
                     )
                 else:
-                    self.theta_ -= eta * (
-                        grad + penalty_grad(self.theta_) / n_batches
-                    )
+                    self.theta_ -= eta * (grad + penalty_grad(self.theta_) / n_batches)
 
                 # proximal step for L1, identity otherwise
                 self.theta_[:] = penalty_proximal_step(

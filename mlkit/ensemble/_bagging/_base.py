@@ -11,6 +11,8 @@ from mlkit.base import (
     BaseClassifier,
     BaseRegressor,
     _EstimatorProtocol,
+    _RandomStateMixin,
+    _VerboseMixin,
 )
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._typing import (
@@ -27,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 class BaseBagging[T: (BaseRegressor, BaseClassifier), YType: (Float1D, Int1D)](
-    ABC, _EstimatorProtocol
+    ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
 ):
     """Abstract class for bagging wrappers.
 

@@ -6,7 +6,7 @@ from typing import ClassVar, Literal
 import numpy as np
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseRegressor
+from mlkit.base import BaseRegressor, _RandomStateMixin, _VerboseMixin
 from mlkit.tree import DecisionTreeRegressor
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import NumericalConstants, safe_divide, weighted_median
@@ -23,7 +23,7 @@ from ._base import BaseAdaBoost
 logger = logging.getLogger(__name__)
 
 
-class AdaBoostRegressor(BaseRegressor, BaseAdaBoost):
+class AdaBoostRegressor(BaseRegressor, BaseAdaBoost, _RandomStateMixin, _VerboseMixin):
     """Adaptive Boosting (AdaBoost) regressor implementation.
 
     An ensemble technique that fits a sequence of weak learners (e.g. decision trees) on iteratively modified versions of the data.
@@ -72,7 +72,7 @@ class AdaBoostRegressor(BaseRegressor, BaseAdaBoost):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseRegressor.__init__(self, random_state=random_state, verbose=verbose)
+        BaseRegressor.__init__(self)
         BaseAdaBoost.__init__(
             self,
             n_estimators=n_estimators,

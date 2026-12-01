@@ -4,7 +4,13 @@ from typing import ClassVar
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseProjection, InverseTransformerMixin, TransformerMixin
+from mlkit.base import (
+    BaseProjection,
+    InverseTransformerMixin,
+    TransformerMixin,
+    _RandomStateMixin,
+    _VerboseMixin,
+)
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import expit
 from mlkit.utils._typing import (
@@ -19,7 +25,13 @@ from mlkit.utils._validation import Interval
 logger = logging.getLogger(__name__)
 
 
-class ICA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Float2D]):
+class ICA(
+    BaseProjection,
+    TransformerMixin[Float2D],
+    InverseTransformerMixin[Float2D],
+    _RandomStateMixin,
+    _VerboseMixin,
+):
     """ICA (gradient ascent via sigmoid function) implementation according to Andrew Ng 2018 CS229.
 
     Args:
@@ -65,7 +77,7 @@ class ICA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Flo
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.n_components = n_components
         self.max_iter = max_iter

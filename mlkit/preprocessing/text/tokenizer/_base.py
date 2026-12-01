@@ -7,11 +7,10 @@ import numpy as np
 import pandas as pd
 
 from mlkit.base import (
-    BaseModel,
+    BaseEstimator,
     _EstimatorProtocol,
     _fit_context,
 )
-from mlkit.utils._typing import VerboseLevel
 from mlkit.utils._validation import Interval
 
 type TextSeq = Sequence[str] | pd.Series
@@ -68,7 +67,7 @@ class _TextValidationMixin(ABC):
             return x_list
 
 
-class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
+class BaseTokenizer(_TextValidationMixin, BaseEstimator, ABC):
     """Base abstraction for tokenization classes.
 
     Args:
@@ -100,7 +99,7 @@ class BaseTokenizer(_TextValidationMixin, BaseModel, ABC):
         stop_words: Literal["english"] | list["str"] | None = None,
         max_len: int = 128,
     ) -> None:
-        BaseModel.__init__(self, random_state=None, verbose=VerboseLevel.SILENT)
+        super().__init__()
 
         self.stop_words = stop_words
         self.max_len = max_len

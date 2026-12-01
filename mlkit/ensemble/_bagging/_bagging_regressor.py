@@ -4,7 +4,7 @@ import numpy as np
 from joblib import Parallel, delayed
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseRegressor, _fit_context
+from mlkit.base import BaseRegressor, _fit_context, _RandomStateMixin, _VerboseMixin
 from mlkit.metrics import coefficient_of_determination
 from mlkit.tree import DecisionTreeRegressor
 from mlkit.utils._ops import safe_divide
@@ -19,7 +19,9 @@ from mlkit.utils._typing import (
 from ._base import BaseBagging
 
 
-class BaggingRegressor(BaseRegressor, BaseBagging[BaseRegressor, Float1D]):
+class BaggingRegressor(
+    BaseRegressor, BaseBagging[BaseRegressor, Float1D], _RandomStateMixin, _VerboseMixin
+):
     """Bagging wrapper around regressors.
 
     An ensemble technique that fits independent base learners in parallel on random subsets of samples and features.
@@ -76,7 +78,7 @@ class BaggingRegressor(BaseRegressor, BaseBagging[BaseRegressor, Float1D]):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        BaseRegressor.__init__(self, random_state=random_state, verbose=verbose)
+        BaseRegressor.__init__(self)
         BaseBagging.__init__(
             self,
             n_estimators=n_estimators,

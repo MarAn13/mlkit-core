@@ -5,7 +5,7 @@ from typing import ClassVar, Literal
 import numpy as np
 from tqdm.auto import tqdm
 
-from mlkit.base import _EstimatorProtocol
+from mlkit.base import _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
 from mlkit.dummy import DummyClassifier, DummyRegressor
 from mlkit.preprocessing import Binner
 from mlkit.tree._grower._grower_hist_tree import HistTreeGrower
@@ -24,7 +24,9 @@ from mlkit.utils._validation import Interval
 logger = logging.getLogger(__name__)
 
 
-class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
+class BaseHistGradientBoosting(
+    ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
+):
     """Abstract Histogram Gradient Boosting implementation.
 
     Args:
@@ -43,8 +45,8 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
         validation_fraction: Proportion (or absolute size) of training data to set aside as validation data for early stopping. If `None`, early stopping is done on the training data. The value is ignored if either early stopping is not performed, e.g. `early_stopping=False`, or if `x_val` and `y_val` are passed to `fit`.
         n_iter_no_change: Used to determine when to "early stop". The fitting process is stopped when none of the last `n_iter_no_change` scores are better than the `n_iter_no_change - 1` -th-to-last one, up to some tolerance. Only used if early stopping is performed.
         tol: The absolute tolerance to use when comparing scores during early stopping. The higher the tolerance, the more likely we are to early stop: higher tolerance means that it will be harder for subsequent iterations to be considered an improvement upon the reference score.
-        verbose: Verbosity level.
         random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
 
     Attributes:
         estimators_: Collection of fitted ensemble trees. Outer list has length `n_iter_`; inner list has length `n_trees_per_iteration_`.
@@ -187,7 +189,7 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
 
         self.binner_ = Binner(self.max_bins, method="quantile")
         self.binner_.fit(x_train)
-        n_bins = max(self.binner_.n_bins_per_feature_)
+        n_bins = int(max(self.binner_.n_bins_per_feature_))
         x_train_binned = self.binner_.transform(x_train)
         x_val_binned = self.binner_.transform(x_val) if x_val is not None else None
 
@@ -278,8 +280,7 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
                     min_samples_leaf=self.min_samples_leaf,
                     l2_regularization=self.l2_regularization,
                     n_bins=n_bins,
-                    rng=self._rng,
-                    verbose=VerboseLevel.SILENT,
+                    random_state=self._rng,
                 )
 
                 if self.n_trees_per_iteration_ == 1:

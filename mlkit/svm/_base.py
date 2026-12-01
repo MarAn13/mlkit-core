@@ -1,16 +1,18 @@
+from abc import ABC
 from collections.abc import Callable
 from functools import partial
 from typing import ClassVar, Literal
 
 import numpy as np
 
-from mlkit.base import _EstimatorProtocol
+from mlkit.base import _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
 from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
     Int1D,
     RandomStateType,
+    VerboseLevel,
     VerboseType,
 )
 from mlkit.utils._validation import Interval
@@ -18,7 +20,7 @@ from mlkit.utils._validation import Interval
 from ._kernels import kernel_linear, kernel_poly, kernel_rbf, kernel_sigmoid
 
 
-class BaseSVM(_EstimatorProtocol):
+class BaseSVM(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin):
     """Abstract class for shared functionality between SVM models (SVR, SVC binary).
 
     Args:
@@ -65,12 +67,16 @@ class BaseSVM(_EstimatorProtocol):
         degree: int,
         coef0: float,
         gamma: Literal["scale", "auto"] | float,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
         self.kernel = kernel
         self.C = C
         self.degree = degree
         self.coef0 = coef0
         self.gamma = gamma
+        self.random_state = random_state
+        self.verbose = verbose
 
     def _init_parameters(self, x: Float2D) -> None:
         """Initialize shared SVM parameters."""

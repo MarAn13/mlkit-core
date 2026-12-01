@@ -4,19 +4,19 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import (
-    BaseModel,
+    BaseEstimator,
     InverseTransformerMixin,
     TransformerMixin,
     _fit_context,
     _NumericValidationMixin,
 )
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import Float1D, Float2D, VerboseLevel
+from mlkit.utils._typing import Float1D, Float2D
 
 
 class MinMaxScaler(
     _NumericValidationMixin,
-    BaseModel,
+    BaseEstimator,
     TransformerMixin[Float2D],
     InverseTransformerMixin[Float2D],
 ):
@@ -44,7 +44,7 @@ class MinMaxScaler(
     def __init__(
         self, feature_range: tuple[float, float] = (0.0, 1.0), clip: bool = False
     ) -> None:
-        BaseModel.__init__(self, random_state=None, verbose=VerboseLevel.SILENT)
+        super().__init__()
 
         self.feature_range = feature_range
         self.clip = clip

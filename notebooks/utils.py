@@ -20,7 +20,7 @@ from sklearn.preprocessing import (
 )
 
 from mlkit import data
-from mlkit.base import BaseModel
+from mlkit.base import BaseEstimator
 from mlkit.metrics import (
     classification_report,
     clustering_report,
@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 
 def _fit_and_predict(
-    model: BaseModel,
+    model: BaseEstimator,
     problem: Literal["regression", "classification", "clustering", "projection"],
     x: np.ndarray,
     y: np.ndarray | None = None,
@@ -105,7 +105,7 @@ def get_results(
     problem: Literal["regression", "classification", "clustering", "projection"],
     arr_x: list[Float2D],
     arr_y: list[Int1D | Float1D],
-    models: list[BaseModel],
+    models: list[BaseEstimator],
     model_names: list[str] | None = None,
 ) -> dict:
     if model_names is None:

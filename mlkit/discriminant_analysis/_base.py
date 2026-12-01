@@ -1,4 +1,4 @@
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 from typing import ClassVar
 
 import numpy as np
@@ -14,7 +14,7 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
+class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin, ABC):
     """Abstract Gaussian discriminant analysis implementation.
 
     Args:

@@ -51,8 +51,8 @@ class HistGradientBoostingClassifier(
         n_iter_no_change: Used to determine when to "early stop". The fitting process is stopped when none of the last `n_iter_no_change` scores are better than the `n_iter_no_change - 1` -th-to-last one, up to some tolerance. Only used if early stopping is performed.
         tol: The absolute tolerance to use when comparing scores during early stopping. The higher the tolerance, the more likely we are to early stop: higher tolerance means that it will be harder for subsequent iterations to be considered an improvement upon the reference score.
         class_weight: Weights associated with classes in the form `{class_label: weight}`. If not given, all classes are supposed to have weight one. The `"balanced"` mode uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`. Note that these weights will be multiplied with `sample_weight` (passed through the `fit` method) if `sample_weight` is specified.
-        verbose: Verbosity level.
         random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
 
     Attributes:
         estimators_: Collection of fitted ensemble trees. Outer list has length `n_iter_`; inner list has length `n_trees_per_iteration_`.
@@ -93,7 +93,7 @@ class HistGradientBoostingClassifier(
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        BaseClassifier.__init__(self, random_state=random_state, verbose=verbose)
+        BaseClassifier.__init__(self)
         BaseHistGradientBoosting.__init__(
             self,
             learning_rate=learning_rate,

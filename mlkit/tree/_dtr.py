@@ -76,10 +76,9 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseRegressor.__init__(self, random_state=random_state, verbose=verbose)
+        BaseRegressor.__init__(self)
         BaseDecisionTree.__init__(
             self,
-            criterion=criterion,
             splitter=splitter,
             max_depth=max_depth,
             max_features=max_features,
@@ -90,6 +89,8 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
             random_state=random_state,
             verbose=verbose,
         )
+
+        self.criterion = criterion
 
     def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
         n_features = x.shape[1]
@@ -106,8 +107,7 @@ class DecisionTreeRegressor(BaseRegressor, BaseDecisionTree):
             min_samples_leaf=self.min_samples_leaf_,
             min_weight_fraction_leaf=self.min_weight_fraction_leaf,
             min_impurity_decrease=self.min_impurity_decrease,
-            rng=self._rng,
-            verbose=self._verbose,
+            random_state=self._rng,
         )
         self.tree_.grow(x, y, sample_weight)
 

@@ -36,7 +36,7 @@ from .utils._validation import (
 
 
 def _fit_context(func: Callable) -> Callable:
-    """Decorator for estimator 'fit' methods to validate bound state.
+    """Decorator for estimator `fit` methods to validate bound state.
 
     Validates attributes stored in the instance (`self`) against the class-level `_parameter_constraints`.
     Should only be used to validate arguments originally passed during `__init__`.
@@ -74,14 +74,15 @@ def _fit_context(func: Callable) -> Callable:
     return wrapper
 
 
-class _EstimatorProtocol(Protocol):
-    """Protocol that describes BaseModel functionality.
+# --- Protocols ---
 
-    Expected to be used with Mixin classes or inherited by other protocols.
+
+class _EstimatorProtocol(Protocol):
+    """Protocol that describes `BaseEstimator` functionality.
+
+    Expected to be used with classes that are based on the `BaseEstimator` functionality (including mixins) and inherited by other protocols.
     """
 
-    _rng: np.random.Generator
-    _verbose: VerboseLevel
     _is_fitted: bool
 
     n_features_in_: int
@@ -93,7 +94,227 @@ class _EstimatorProtocol(Protocol):
     def load(self, filepath: str) -> None: ...
 
 
-class _NumericValidationMixin(ABC):
+class _NumericValidationProtocol(Protocol):
+    def _validate_data(
+        self,
+        x: ArrayLike,
+        y: ArrayLike | None = None,
+        sample_weight: ArrayLike | None = None,
+        reset: bool = False,
+        skip_feature_check: bool = False,
+    ) -> tuple[Float2D, ClassLabels1D | ClusterLabels1D | Float1D | None, Float1D]: ...
+
+
+class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protocol):
+    """Protocol that describes `BaseClassifier` functionality.
+
+    Expected to be used with Mixin classes or inherited by other protocols.
+    """
+
+    _estimator_type: ClassVar[Literal["classifier"]] = "classifier"
+
+    classes_: Int1D
+    n_classes_: int
+
+    def fit(
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+    ) -> Self: ...
+
+    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None: ...
+
+    def fit_predict(
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+    ) -> Int1D: ...
+
+    def predict(self, x: ArrayLike) -> Int1D: ...
+
+    def _predict(self, x: Float2D) -> Int1D: ...
+
+    def score(
+        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+    ) -> float: ...
+
+    def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float: ...
+
+
+class _ProbabilityMixinProtocol(_ClassifierProtocol, Protocol):
+    def predict_proba(self, x: ArrayLike) -> Float2D: ...
+    def _predict_proba(self, x: Float2D) -> Float2D: ...
+    def predict_log_proba(self, x: ArrayLike) -> Float2D: ...
+    def _predict_log_proba(self, x: Float2D) -> Float2D: ...
+
+
+class _DecisionFunctionMixinProtocol(_ClassifierProtocol, Protocol):
+    def decision_function(self, x: ArrayLike) -> Float1D | Float2D: ...
+    def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
+
+
+class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
+    _EstimatorProtocol, _NumericValidationProtocol, Protocol
+):
+    def transform(self, x: ArrayLike) -> ReturnType: ...
+    def _transform(self, x: Float2D) -> ReturnType: ...
+
+
+class _InverseTransformerMixinProtocol[XType: (Float2D, Int2D)](
+    _EstimatorProtocol, _NumericValidationProtocol, Protocol
+):
+    def inverse_transform(self, x: ArrayLike) -> Float2D: ...
+    def _inverse_transform(self, x: XType) -> Float2D: ...
+
+
+# --- Core Estimator ---
+
+
+class BaseEstimator(ABC):
+    """Base abstraction for all estimator classes.
+
+    Attributes:
+        _is_fitted: Flag that indicates the estimator's training state.
+        n_features_in_: The number of features the estimator is originally fitted with. Used in the input data validation.
+    """
+
+    n_features_in_: int
+
+    def __init__(self) -> None:
+        self._is_fitted = False
+
+    def _check_is_fitted(self) -> None:
+        """Check whether the model is fitted."""
+        if not self._is_fitted:
+            msg = "Operation was not successfull. The model is not fitted yet"
+            raise RuntimeError(msg)
+
+    @validate_params({"filepath": [str]})
+    def save(self, filepath: str) -> None:
+        """Save the model state.
+
+        Args:
+            filepath: Absolute/relative path to the created file with `.joblib` file extension.
+        """
+        self._check_is_fitted()
+        if not filepath.endswith(".joblib"):
+            msg = f"Expected a path with '.joblib' extension, got {filepath}"
+            raise RuntimeError(msg)
+
+        state_dict = {k: v for k, v in self.__dict__.items()}
+        joblib.dump(state_dict, filepath, compress=3)
+
+    @validate_params({"filepath": [str]})
+    def load(self, filepath: str) -> None:
+        """Load the model state.
+
+        Args:
+            filepath: Absolute/relative path to the existing file with `.joblib` file extension.
+        """
+        if not Path(filepath).exists():
+            msg = "The specified file doesn't exist"
+            raise RuntimeError(msg)
+
+        if not filepath.endswith(".joblib"):
+            msg = f"Expected a path with '.joblib' extension, got {filepath}"
+            raise RuntimeError(msg)
+
+        state_dict = joblib.load(filepath)
+        for attr, val in state_dict.items():
+            setattr(self, attr, val)
+
+
+# --- Public Mixins ---
+
+
+class ProbabilityMixin(ABC):
+    """Mixin for classifiers that can estimate class probabilities."""
+
+    def predict_proba(self: _ProbabilityMixinProtocol, x: ArrayLike) -> Float2D:
+        """Probability estimates for each class.
+
+        Args:
+            x: Features of shape `(n_samples, n_features)`.
+
+        Returns:
+            Probabilities of shape `(n_samples, n_classes)`.
+        """
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x)
+        return self._predict_proba(x_arr)
+
+    @abstractmethod
+    def _predict_proba(self, x: Float2D) -> Float2D: ...
+
+    def predict_log_proba(self: _ProbabilityMixinProtocol, x: ArrayLike) -> Float2D:
+        """Log of probability estimates for each class.
+
+        Args:
+            x: Features of shape `(n_samples, n_features)`.
+
+        Returns:
+            Log-probabilities of shape `(n_samples, n_classes)`.
+        """
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x)
+        return self._predict_log_proba(x_arr)
+
+    @abstractmethod
+    def _predict_log_proba(self, x: Float2D) -> Float2D: ...
+
+
+class DecisionFunctionMixin(ABC):
+    """Mixin for classifiers that can compute confidence scores.
+
+    The confidence score for a sample is proportional to the signed distance of that sample to the hyperplane.
+    """
+
+    def decision_function(
+        self: _DecisionFunctionMixinProtocol, x: ArrayLike
+    ) -> Float1D | Float2D:
+        """Evaluate the decision function for the samples in `x`.
+
+        Args:
+            x: Features of shape `(n_samples, n_features)`.
+
+        Returns:
+            Scores of shape `(n_samples,)` in binary case and `(n_samples, n_classes)` in multiclass.
+        """
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x)
+
+        return self._decision_function(x_arr)
+
+    @abstractmethod
+    def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
+
+
+class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
+    """Mixin for estimators that can transform new data."""
+
+    def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> ReturnType:
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x)
+        return self._transform(x_arr)
+
+    @abstractmethod
+    def _transform(self, x: Float2D) -> ReturnType: ...
+
+
+class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
+    """Mixin for estimators that can invert a transformation."""
+
+    def inverse_transform(
+        self: _InverseTransformerMixinProtocol, x: ArrayLike
+    ) -> Float2D:
+        self._check_is_fitted()
+        x_arr, _, _ = self._validate_data(x, skip_feature_check=True)
+        return self._inverse_transform(x_arr)
+
+    @abstractmethod
+    def _inverse_transform(self, x: XType) -> Float2D: ...
+
+
+# --- Private Mixins ---
+
+
+class _NumericValidationMixin:
     """Mixin that provides numerical data validation and feature-count tracking."""
 
     def _validate_data(
@@ -159,111 +380,45 @@ class _NumericValidationMixin(ABC):
         return x_arr, y_arr, sw_arr
 
 
-class BaseModel(ABC):
-    """Base abstraction for all estimator classes.
-
-    Args:
-        random_state: Controls the randomness of the estimator.
-        verbose: Verbosity level.
+class _RandomStateMixin:
+    """Mixin for estimators that require random number generation.
 
     Attributes:
-        _is_fitted: Flag that indicates the estimator's training state.
-        n_features_in_: The number of features the estimator is originally fitted with. Used in the input data validation.
-    """
-
-    n_features_in_: int
-
-    def __init__(
-        self,
-        *,
-        random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.SILENT,
-    ) -> None:
-        self.random_state = random_state
-        self.verbose = verbose
-        self._rng = np.random.default_rng(random_state)
-        self._verbose = VerboseLevel(verbose)
-        self._is_fitted = False
-
-    def _check_is_fitted(self) -> None:
-        """Check whether the model is fitted."""
-        if not self._is_fitted:
-            msg = "Operation was not successfull. The model is not fitted yet"
-            raise RuntimeError(msg)
-
-    @validate_params({"filepath": [str]})
-    def save(self, filepath: str) -> None:
-        """Save the model state.
-
-        Args:
-            filepath: Absolute/relative path to the created file with '.joblib' file extension.
-        """
-        self._check_is_fitted()
-        if not filepath.endswith(".joblib"):
-            msg = f"Expected a path with '.joblib' extension, got {filepath}"
-            raise RuntimeError(msg)
-
-        state_dict = {k: v for k, v in self.__dict__.items()}
-        joblib.dump(state_dict, filepath, compress=3)
-
-    @validate_params({"filepath": [str]})
-    def load(self, filepath: str) -> None:
-        """Load the model state.
-
-        Args:
-            filepath: Absolute/relative path to the existing file with '.joblib' file extension.
-        """
-        if not Path(filepath).exists():
-            msg = "The specified file doesn't exist"
-            raise RuntimeError(msg)
-
-        if not filepath.endswith(".joblib"):
-            msg = f"Expected a path with '.joblib' extension, got {filepath}"
-            raise RuntimeError(msg)
-
-        state_dict = joblib.load(filepath)
-        for attr, val in state_dict.items():
-            setattr(self, attr, val)
-
-
-class _ClassifierProtocol(_EstimatorProtocol, Protocol):
-    """Protocol that describes BaseClassifier functionality.
-
-    Expected to be used with Mixin classes or inherited by other protocols.
-    """
-
-    _estimator_type: ClassVar[Literal["classifier"]] = "classifier"
-
-    classes_: Int1D
-    n_classes_: int
-
-    def fit(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Self: ...
-
-    def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None: ...
-
-    def fit_predict(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Int1D: ...
-
-    def predict(self, x: ArrayLike) -> Int1D: ...
-
-    def _predict(self, x: Float2D) -> Int1D: ...
-
-    def score(
-        self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> float: ...
-
-    def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float: ...
-
-
-class BaseClassifier(_NumericValidationMixin, BaseModel):
-    """Base abstraction for classifiers.
-
-    Args:
         random_state: Controls the randomness of the estimator.
+    """
+
+    random_state: RandomStateType
+
+    @property
+    def _rng(self) -> np.random.Generator:
+        """Return the lazily initialized random generator."""
+        if not hasattr(self, "_rng_instance"):
+            self._rng_instance = np.random.default_rng(self.random_state)
+        return self._rng_instance
+
+
+class _VerboseMixin:
+    """Mixin for estimators that support verbosity logging.
+
+    Attributes:
         verbose: Verbosity level.
+    """
+
+    verbose: VerboseType
+
+    @property
+    def _verbose(self) -> VerboseLevel:
+        """Return the parsed verbosity level."""
+        if not hasattr(self, "_verbose_instance"):
+            self._verbose_instance = VerboseLevel(self.verbose)
+        return self._verbose_instance
+
+
+# --- Composed Base Estimators ---
+
+
+class BaseClassifier(_NumericValidationMixin, BaseEstimator, ABC):
+    """Base abstraction for classifiers.
 
     Attributes:
         _estimator_type: Indicates the estimator's type.
@@ -276,12 +431,8 @@ class BaseClassifier(_NumericValidationMixin, BaseModel):
     classes_: Int1D
     n_classes_: int
 
-    def __init__(
-        self,
-        random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.SILENT,
-    ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+    def __init__(self) -> None:
+        super().__init__()
 
     @_fit_context
     def fit(
@@ -326,86 +477,8 @@ class BaseClassifier(_NumericValidationMixin, BaseModel):
         return accuracy(y, y_pred, sample_weight)
 
 
-class _ProbabilityMixinProtocol(_ClassifierProtocol, Protocol):
-    def predict_proba(self, x: ArrayLike) -> Float2D: ...
-    def _predict_proba(self, x: Float2D) -> Float2D: ...
-    def predict_log_proba(self, x: ArrayLike) -> Float2D: ...
-    def _predict_log_proba(self, x: Float2D) -> Float2D: ...
-
-
-class ProbabilityMixin(ABC):
-    """Mixin for classifiers that can estimate class probabilities."""
-
-    def predict_proba(self: _ProbabilityMixinProtocol, x: ArrayLike) -> Float2D:
-        """Probability estimates for each class.
-
-        Args:
-            x: Features of shape `(n_samples, n_features)`.
-
-        Returns:
-            Probabilities of shape `(n_samples, n_classes)`.
-        """
-        self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
-        return self._predict_proba(x_arr)
-
-    @abstractmethod
-    def _predict_proba(self, x: Float2D) -> Float2D: ...
-
-    def predict_log_proba(self: _ProbabilityMixinProtocol, x: ArrayLike) -> Float2D:
-        """Log of probability estimates for each class.
-
-        Args:
-            x: Features of shape `(n_samples, n_features)`.
-
-        Returns:
-            Log-probabilities of shape `(n_samples, n_classes)`.
-        """
-        self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
-        return self._predict_log_proba(x_arr)
-
-    @abstractmethod
-    def _predict_log_proba(self, x: Float2D) -> Float2D: ...
-
-
-class _DecisionFunctionMixinProtocol(_ClassifierProtocol, Protocol):
-    def decision_function(self, x: ArrayLike) -> Float1D | Float2D: ...
-    def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
-
-
-class DecisionFunctionMixin(ABC):
-    """Mixin for classifiers that can compute confidence scores.
-
-    The confidence score for a sample is proportional to the signed distance of that sample to the hyperplane.
-    """
-
-    def decision_function(
-        self: _DecisionFunctionMixinProtocol, x: ArrayLike
-    ) -> Float1D | Float2D:
-        """Evaluate the decision function for the samples in `x`.
-
-        Args:
-            x: Features of shape `(n_samples, n_features)`.
-
-        Returns:
-            Scores of shape `(n_samples,)` in binary case and `(n_samples, n_classes)` in multiclass.
-        """
-        self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
-
-        return self._decision_function(x_arr)
-
-    @abstractmethod
-    def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
-
-
-class BaseRegressor(_NumericValidationMixin, BaseModel):
+class BaseRegressor(_NumericValidationMixin, BaseEstimator, ABC):
     """Base abstraction for regressors.
-
-    Args:
-        random_state: Controls the randomness of the estimator.
-        verbose: Verbosity level.
 
     Attributes:
         _estimator_type: Indicates the estimator's type.
@@ -413,12 +486,8 @@ class BaseRegressor(_NumericValidationMixin, BaseModel):
 
     _estimator_type: ClassVar[Literal["regressor"]] = "regressor"
 
-    def __init__(
-        self,
-        random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.SILENT,
-    ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+    def __init__(self) -> None:
+        super().__init__()
 
     @_fit_context
     def fit(
@@ -462,12 +531,8 @@ class BaseRegressor(_NumericValidationMixin, BaseModel):
         return coefficient_of_determination(y, y_pred, sample_weight)
 
 
-class BaseClusterer(_NumericValidationMixin, BaseModel):
+class BaseClusterer(_NumericValidationMixin, BaseEstimator, ABC):
     """Base abstraction for clusterers.
-
-    Args:
-        random_state: Controls the randomness of the estimator.
-        verbose: Verbosity level.
 
     Attributes:
         _estimator_type: Indicates the estimator's type.
@@ -475,12 +540,8 @@ class BaseClusterer(_NumericValidationMixin, BaseModel):
 
     _estimator_type: ClassVar[Literal["clusterer"]] = "clusterer"
 
-    def __init__(
-        self,
-        random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.SILENT,
-    ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+    def __init__(self) -> None:
+        super().__init__()
 
     @_fit_context
     def fit(
@@ -505,12 +566,8 @@ class BaseClusterer(_NumericValidationMixin, BaseModel):
     ) -> Int1D: ...
 
 
-class BaseProjection(_NumericValidationMixin, BaseModel):
+class BaseProjection(_NumericValidationMixin, BaseEstimator, ABC):
     """Base abstraction for dimensionality reduction models.
-
-    Args:
-        random_state: Controls the randomness of the estimator.
-        verbose: Verbosity level.
 
     Attributes:
         _estimator_type: Indicates the estimator's type.
@@ -518,12 +575,8 @@ class BaseProjection(_NumericValidationMixin, BaseModel):
 
     _estimator_type: ClassVar[Literal["projection"]] = "projection"
 
-    def __init__(
-        self,
-        random_state: RandomStateType = None,
-        verbose: VerboseType = VerboseLevel.SILENT,
-    ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+    def __init__(self) -> None:
+        super().__init__()
 
     @_fit_context
     def fit(self, x: ArrayLike, y: None = None) -> Self:
@@ -537,43 +590,3 @@ class BaseProjection(_NumericValidationMixin, BaseModel):
 
     @abstractmethod
     def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D: ...
-
-
-class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
-    _EstimatorProtocol, Protocol
-):
-    def transform(self, x: ArrayLike) -> ReturnType: ...
-    def _transform(self, x: Float2D) -> ReturnType: ...
-
-
-class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
-    """Mixin for estimators that can transform new data."""
-
-    def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> ReturnType:
-        self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
-        return self._transform(x_arr)
-
-    @abstractmethod
-    def _transform(self, x: Float2D) -> ReturnType: ...
-
-
-class _InverseTransformerMixinProtocol[XType: (Float2D, Int2D)](
-    _EstimatorProtocol, Protocol
-):
-    def inverse_transform(self, x: ArrayLike) -> Float2D: ...
-    def _inverse_transform(self, x: XType) -> Float2D: ...
-
-
-class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
-    """Mixin for estimators that can invert a transformation."""
-
-    def inverse_transform(
-        self: _InverseTransformerMixinProtocol, x: ArrayLike
-    ) -> Float2D:
-        self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x, skip_feature_check=True)
-        return self._inverse_transform(x_arr)
-
-    @abstractmethod
-    def _inverse_transform(self, x: XType) -> Float2D: ...

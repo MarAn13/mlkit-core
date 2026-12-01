@@ -6,7 +6,13 @@ import numpy as np
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseClassifier, BaseRegressor, _EstimatorProtocol
+from mlkit.base import (
+    BaseClassifier,
+    BaseRegressor,
+    _EstimatorProtocol,
+    _RandomStateMixin,
+    _VerboseMixin,
+)
 from mlkit.tree import DecisionTreeRegressor
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import BaseLoss
@@ -26,7 +32,7 @@ from mlkit.utils._validation import Interval
 logger = logging.getLogger(__name__)
 
 
-class BaseGradientBoosting(ABC, _EstimatorProtocol):
+class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin):
     r"""Abstract Gradient Boosting implementation.
 
     Args:

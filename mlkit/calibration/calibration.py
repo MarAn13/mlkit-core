@@ -8,7 +8,12 @@ from joblib import Parallel, delayed
 from sklearn.model_selection import KFold
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseClassifier, ProbabilityMixin
+from mlkit.base import (
+    BaseClassifier,
+    ProbabilityMixin,
+    _RandomStateMixin,
+    _VerboseMixin,
+)
 from mlkit.linear_model import LogisticRegression
 from mlkit.utils._ops import NumericalConstants, expit, safe_divide, softmax
 from mlkit.utils._typing import (
@@ -22,7 +27,9 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class CalibratedClassifier(BaseClassifier, ProbabilityMixin):
+class CalibratedClassifier(
+    BaseClassifier, ProbabilityMixin, _RandomStateMixin, _VerboseMixin
+):
     """A classifier wrapper that calibrates raw estimator scores into well-calibrated probabilities.
 
     This class adjusts the output probabilities of a base classifier, mitigating underconfident and overconfident predictions.
@@ -71,7 +78,7 @@ class CalibratedClassifier(BaseClassifier, ProbabilityMixin):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.estimator = estimator
         self.method = method

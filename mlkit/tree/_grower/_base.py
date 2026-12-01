@@ -1,17 +1,19 @@
+from abc import ABC
+
 import numpy as np
 import scipy
 
-from mlkit.utils._typing import Float2D, Int1D, Int2D, VerboseLevel
+from mlkit.base import _RandomStateMixin
+from mlkit.utils._typing import Float2D, Int1D, Int2D, RandomStateType
 
 
-class BaseTreeGrower[T: (Float2D | Int2D)]:
+class BaseTreeGrower[T: (Float2D | Int2D)](ABC, _RandomStateMixin):
     """Abstract tree grower class.
 
     Args:
         max_depth: Maximum allowed depth of the tree. If `None`, nodes are expanded until other stopping criteria are reached.
         max_features: Proportion of randomly chosen features in each and every node split. This is a form of regularization, smaller values make the trees weaker learners and might prevent overfitting.
-        rng: Controls the randomness of the estimator.
-        verbose: Verbosity level.
+        random_state: Controls the randomness of the estimator.
 
     Attributes:
         _node_id_cur: Current node ID.
@@ -40,16 +42,11 @@ class BaseTreeGrower[T: (Float2D | Int2D)]:
     depth_: int
 
     def __init__(
-        self,
-        max_depth: int | None,
-        max_features: float,
-        rng: np.random.Generator,
-        verbose: VerboseLevel,
+        self, max_depth: int | None, max_features: float, random_state: RandomStateType
     ) -> None:
         self.max_depth = max_depth
         self.max_features = max_features
-        self.rng = rng
-        self.verbose = verbose
+        self.random_state = random_state
 
     def _init_parameters(self, x: T) -> None:
         """Initialize shared TreeGrower parameters."""

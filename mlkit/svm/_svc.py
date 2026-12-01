@@ -73,15 +73,20 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseClassifier.__init__(self, random_state=random_state, verbose=verbose)
+        BaseClassifier.__init__(self)
         BaseSVM.__init__(
-            self, kernel=kernel, C=C, degree=degree, coef0=coef0, gamma=gamma
+            self,
+            kernel=kernel,
+            C=C,
+            degree=degree,
+            coef0=coef0,
+            gamma=gamma,
+            random_state=random_state,
+            verbose=verbose,
         )
 
         self.max_iter = max_iter
         self.tol = tol
-        self.random_state = random_state
-        self.verbose = verbose
 
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         # convert to {-1, 1} representation
@@ -492,7 +497,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.kernel = kernel
         self.C = C

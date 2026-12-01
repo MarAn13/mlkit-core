@@ -5,7 +5,7 @@ from joblib import Parallel, delayed
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseRegressor, _fit_context
+from mlkit.base import BaseRegressor, _fit_context, _VerboseMixin
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
@@ -17,7 +17,7 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class LWLR(BaseRegressor):
+class LWLR(BaseRegressor, _VerboseMixin):
     """Locally weighted linear regression (LWLR) implementation.
 
     Args:
@@ -45,7 +45,7 @@ class LWLR(BaseRegressor):
         alpha: float = 1e-4,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose=verbose)
+        super().__init__()
 
         self.tau = tau
         self.alpha = alpha

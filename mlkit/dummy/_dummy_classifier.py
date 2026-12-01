@@ -2,7 +2,7 @@ from typing import ClassVar, Literal
 
 import numpy as np
 
-from mlkit.base import BaseClassifier, ProbabilityMixin
+from mlkit.base import BaseClassifier, ProbabilityMixin, _RandomStateMixin
 from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
@@ -12,7 +12,7 @@ from mlkit.utils._typing import (
 )
 
 
-class DummyClassifier(BaseClassifier, ProbabilityMixin):
+class DummyClassifier(BaseClassifier, ProbabilityMixin, _RandomStateMixin):
     """A dummy classifier that makes predictions using simple baseline strategies.
 
     This classifier is useful as a simple baseline to compare with other, more complex classifiers.
@@ -47,7 +47,7 @@ class DummyClassifier(BaseClassifier, ProbabilityMixin):
         constant: int | float | None = None,
         random_state: RandomStateType = None,
     ) -> None:
-        super().__init__(random_state=random_state)
+        super().__init__()
 
         self.strategy = strategy
         self.constant = constant
