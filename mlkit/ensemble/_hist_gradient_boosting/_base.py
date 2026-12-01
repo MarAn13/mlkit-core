@@ -141,7 +141,7 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
         y_val: Float1D | Int1D | None,
         sample_weight_val: Float1D | None,
     ) -> None:
-        n_samples = x.shape[0]
+        n_samples = len(x)
         indices = np.arange(n_samples)
         self._rng.shuffle(indices)
 
@@ -152,24 +152,27 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
                 sample_weight_train = sample_weight
             else:
                 match self.validation_fraction:
+                    case None:
+                        val_n_samples = None
                     case int():
                         val_n_samples = self.validation_fraction
-                        train_indices, val_indices = (
-                            indices[val_n_samples:],
-                            indices[:val_n_samples],
-                        )
-
                     case float():
                         val_n_samples = max(
                             1, int(self.validation_fraction * n_samples)
                         )
-                        train_indices, val_indices = (
-                            indices[val_n_samples:],
-                            indices[:val_n_samples],
+
+                if val_n_samples is None:
+                    train_indices, val_indices = indices, indices
+                else:
+                    if val_n_samples >= n_samples:
+                        raise ValueError(
+                            f"Expected validation_fraction < n_samples, got {val_n_samples} with n_samples={n_samples}"
                         )
 
-                    case None:
-                        train_indices, val_indices = indices, indices
+                    train_indices, val_indices = (
+                        indices[val_n_samples:],
+                        indices[:val_n_samples],
+                    )
 
                 x_train, x_val = x[train_indices], x[val_indices]
                 y_train, y_val = y[train_indices], y[val_indices]
@@ -178,20 +181,15 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
                     sample_weight[val_indices],
                 )
         else:
-            train_indices, val_indices = indices, []
-
-            x_train, x_val = x[train_indices], x[val_indices]
-            y_train, y_val = y[train_indices], y[val_indices]
-            sample_weight_train, sample_weight_val = (
-                sample_weight[train_indices],
-                sample_weight[val_indices],
-            )
+            x_train, x_val = x, None
+            y_train, y_val = y, None
+            sample_weight_train, sample_weight_val = sample_weight, None
 
         self.binner_ = Binner(self.max_bins, method="quantile")
         self.binner_.fit(x_train)
         n_bins = max(self.binner_.n_bins_per_feature_)
         x_train_binned = self.binner_.transform(x_train)
-        x_val_binned = self.binner_.transform(x_val)
+        x_val_binned = self.binner_.transform(x_val) if x_val is not None else None
 
         MAX_TRAIN_COST_SAMPLES = 10000
 
@@ -250,15 +248,13 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
             if self.do_early_stopping_:
                 raw_prediction_val = self._get_warm_start_prediction(x_val)
 
-        if self.do_early_stopping_ and is_warm_start:
+        if self.do_early_stopping_ and is_warm_start and self.validation_score_:
             best_cost_iter = np.argmin(self.validation_score_)
             best_cost = self.validation_score_[best_cost_iter]
             n_iter_no_change = len(self.validation_score_) - 1 - best_cost_iter
-
         elif self.do_early_stopping_:
             best_cost = self.loss_(y_val, raw_prediction_val, sample_weight_val)
             n_iter_no_change = 0
-
         else:
             best_cost = np.inf
             n_iter_no_change = 0
@@ -298,11 +294,10 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
                     sample_weight=sample_weight_train,
                 )
 
+                node_vals = np.asarray(weak_est.node_value_, dtype=np.float64)
+
                 x_node_id, _ = weak_est.traverse(x_train_binned)
-                est_preds_train = np.array(
-                    [weak_est.node_value_[node_id] for node_id in x_node_id],
-                    dtype=np.float64,
-                )
+                est_preds_train = node_vals[x_node_id]
 
                 if self.n_trees_per_iteration_ == 1:
                     raw_prediction_train += self.learning_rate * est_preds_train
@@ -315,10 +310,7 @@ class BaseHistGradientBoosting(ABC, _EstimatorProtocol):
 
                 if self.do_early_stopping_:
                     x_node_id, _ = weak_est.traverse(x_val_binned)
-                    est_preds_val = np.array(
-                        [weak_est.node_value_[node_id] for node_id in x_node_id],
-                        dtype=np.float64,
-                    )
+                    est_preds_val = node_vals[x_node_id]
 
                     if self.n_trees_per_iteration_ == 1:
                         raw_prediction_val += self.learning_rate * est_preds_val
