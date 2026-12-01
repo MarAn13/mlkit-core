@@ -3,7 +3,12 @@ from typing import ClassVar
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseProjection, InverseTransformerMixin, TransformerMixin
+from mlkit.base import (
+    BaseProjection,
+    InverseTransformerMixin,
+    TransformerMixin,
+    _VerboseMixin,
+)
 from mlkit.utils._ops import NumericalConstants, safe_divide
 from mlkit.utils._typing import (
     Float1D,
@@ -14,7 +19,12 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class PCA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Float2D]):
+class PCA(
+    BaseProjection,
+    TransformerMixin[Float2D],
+    InverseTransformerMixin[Float2D],
+    _VerboseMixin,
+):
     """PCA implementation according to Andrew Ng 2018 CS229.
 
     Emulates PPCA behavior in some methods (noise_variance, score methods).
@@ -59,7 +69,7 @@ class PCA(BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Flo
         whiten: bool = False,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose=verbose)
+        super().__init__()
 
         self.n_components = n_components
         self.use_std = use_std

@@ -1,7 +1,7 @@
 from abc import ABC
 from typing import ClassVar
 
-from mlkit.base import _EstimatorProtocol
+from mlkit.base import _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
 from mlkit.utils._typing import (
     Float1D,
     RandomStateType,
@@ -10,7 +10,7 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class BaseAdaBoost(ABC, _EstimatorProtocol):
+class BaseAdaBoost(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin):
     """Abstract Adaptive Boosting (AdaBoost) implementation.
 
     An ensemble technique that fits a sequence of weak learners (e.g. decision trees) on iteratively modified versions of the data.

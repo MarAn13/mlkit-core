@@ -7,7 +7,7 @@ from numpy.typing import ArrayLike
 from scipy.optimize import curve_fit
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseProjection
+from mlkit.base import BaseProjection, _RandomStateMixin, _VerboseMixin
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import NumericalConstants, safe_divide
@@ -25,7 +25,7 @@ from ._ops import init_pca, init_random, init_spectral
 logger = logging.getLogger(__name__)
 
 
-class UMAP(BaseProjection):
+class UMAP(BaseProjection, _RandomStateMixin, _VerboseMixin):
     """Uniform Manifold Approximation and Projection (UMAP) implementation.
 
     A non-linear dimensionality reduction technique developed for embedding high-dimensional data for visualization in a low-dimensional space (typically 2D or 3D).
@@ -92,7 +92,7 @@ class UMAP(BaseProjection):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.n_components = n_components
         self.n_neighbors = n_neighbors

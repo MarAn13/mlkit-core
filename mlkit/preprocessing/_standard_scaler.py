@@ -4,19 +4,19 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import (
-    BaseModel,
+    BaseEstimator,
     InverseTransformerMixin,
     TransformerMixin,
     _fit_context,
     _NumericValidationMixin,
 )
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import Float1D, Float2D, VerboseLevel
+from mlkit.utils._typing import Float1D, Float2D
 
 
 class StandardScaler(
     _NumericValidationMixin,
-    BaseModel,
+    BaseEstimator,
     TransformerMixin[Float2D],
     InverseTransformerMixin[Float2D],
 ):
@@ -42,7 +42,7 @@ class StandardScaler(
     std_: Float1D
 
     def __init__(self, with_mean: bool = True, with_std: bool = True) -> None:
-        BaseModel.__init__(self, random_state=None, verbose=VerboseLevel.SILENT)
+        super().__init__()
 
         self.with_mean = with_mean
         self.with_std = with_std

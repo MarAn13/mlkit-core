@@ -8,7 +8,7 @@ from typing import Any, Literal, TypeAliasType, Union, get_args, get_origin
 import pytest
 from allpairspy import AllPairs
 
-from mlkit.base import BaseModel
+from mlkit.base import BaseEstimator
 from mlkit.utils._validation import Interval
 
 
@@ -118,7 +118,7 @@ def _values_from_constraint(constraint: Any) -> list[Any]:
 
 
 def build_valid_param_grid(
-    constrained_obj: type[BaseModel] | Callable[..., Any],
+    constrained_obj: type[BaseEstimator] | Callable[..., Any],
 ) -> dict[str, list[Any]]:
     """Parses a constrained object to extract its parameter constraints and build a grid of valid hyperparameters.
 
@@ -130,7 +130,7 @@ def build_valid_param_grid(
     Returns:
         A dictionary mapping parameter names to a list of valid test values. Format: `{"param_name": [val_1, val_2, ...]}`.
     """
-    if isinstance(constrained_obj, type) and issubclass(constrained_obj, BaseModel):
+    if isinstance(constrained_obj, type) and issubclass(constrained_obj, BaseEstimator):
         constraints = getattr(constrained_obj, "_parameter_constraints", {})
     else:
         constraints = extract_constraints(constrained_obj)
@@ -176,7 +176,7 @@ def _format_param_val(val: Any) -> str:
     """Formats classes, functions, and estimator instances into clean pytest IDs."""
     if isinstance(val, type) or callable(val):
         return getattr(val, "__name__", str(val))
-    if isinstance(val, BaseModel):
+    if isinstance(val, BaseEstimator):
         return type(val).__name__
 
     return str(val)
@@ -225,7 +225,7 @@ def _generate_grid_params(
 
 
 def get_param_cases(
-    obj: type[BaseModel] | Callable[..., Any],
+    obj: type[BaseEstimator] | Callable[..., Any],
     *,
     strategy: Literal["cartesian", "2-way", "3-way"] = "cartesian",
     grid_overrides: dict[str, list[Any] | Callable[[list[Any]], list[Any]]]
@@ -273,14 +273,14 @@ def get_param_cases(
 
 
 @lru_cache(maxsize=None)
-def _has_random_state(obj: type[BaseModel] | Callable[..., Any]) -> bool:
+def _has_random_state(obj: type[BaseEstimator] | Callable[..., Any]) -> bool:
     """Check whether a model class or callable accepts a `random_state` parameter."""
     return "random_state" in inspect.signature(obj).parameters
 
 
 def call_with_seed(
-    obj: type[BaseModel] | Callable[..., Any], *args: Any, **kwargs: Any
-) -> BaseModel | Any:
+    obj: type[BaseEstimator] | Callable[..., Any], *args: Any, **kwargs: Any
+) -> BaseEstimator | Any:
     """Instantiate a model or call a function with `random_state=42` if supported."""
     if "random_state" not in kwargs and _has_random_state(obj):
         kwargs["random_state"] = 42
@@ -289,11 +289,11 @@ def call_with_seed(
 
 
 def check_model_constraints(
-    estimator_cls: type[BaseModel],
+    estimator_cls: type[BaseEstimator],
     params: dict[str, Any],
     *data: Any,
     known_errors: list[str] | None = None,
-) -> BaseModel:
+) -> BaseEstimator:
     """Instantiates and fits an estimator.
 
     Args:

@@ -5,7 +5,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseClusterer
+from mlkit.base import BaseClusterer, _VerboseMixin
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._typing import (
     Float1D,
@@ -18,7 +18,7 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class DBSCAN(BaseClusterer):
+class DBSCAN(BaseClusterer, _VerboseMixin):
     """Density-Based Spatial Clustering of Applications with Noise (DBSCAN) implementation.
 
     Args:
@@ -59,7 +59,7 @@ class DBSCAN(BaseClusterer):
         p: float | None = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(verbose=verbose)
+        super().__init__()
 
         self.eps = eps
         self.min_samples = min_samples

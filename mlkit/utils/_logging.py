@@ -5,7 +5,7 @@ from contextlib import ContextDecorator
 from contextvars import ContextVar
 from typing import Any, Self
 
-from mlkit.base import BaseModel
+from mlkit.base import BaseEstimator
 
 from ._typing import VerboseLevel
 
@@ -76,13 +76,13 @@ class ScopeLogger(ContextDecorator):
 
 
 def log_estimator_scope[**P, R](func: Callable[P, R]) -> Callable[P, R]:
-    """Method decorator for estimators that inherit from `BaseModel`."""
+    """Method decorator for estimators that inherit from `BaseEstimator`."""
 
     @functools.wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        if not args or not isinstance(args[0], BaseModel):
+        if not args or not isinstance(args[0], BaseEstimator):
             raise TypeError(
-                f"@log_estimator_scope can only decorate methods of BaseModel estimators, got {func.__qualname__}"
+                f"@log_estimator_scope can only decorate methods of BaseEstimator estimators, got {func.__qualname__}"
             )
 
         self = args[0]

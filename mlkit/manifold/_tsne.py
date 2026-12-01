@@ -6,7 +6,7 @@ from numba import njit, prange
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseProjection
+from mlkit.base import BaseProjection, _RandomStateMixin, _VerboseMixin
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import NumericalConstants
@@ -24,7 +24,7 @@ from ._ops import init_pca, init_random
 logger = logging.getLogger(__name__)
 
 
-class TSNE(BaseProjection):
+class TSNE(BaseProjection, _RandomStateMixin, _VerboseMixin):
     """t-Distributed Stochastic Neighbor Embedding (t-SNE) implementation.
 
     A non-linear dimensionality reduction technique developed for embedding high-dimensional data for visualization in a low-dimensional space (typically 2D or 3D).
@@ -93,7 +93,7 @@ class TSNE(BaseProjection):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.n_components = n_components
         self.perplexity = perplexity

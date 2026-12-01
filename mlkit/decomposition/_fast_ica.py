@@ -5,7 +5,13 @@ from typing import ClassVar, Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseProjection, InverseTransformerMixin, TransformerMixin
+from mlkit.base import (
+    BaseProjection,
+    InverseTransformerMixin,
+    TransformerMixin,
+    _RandomStateMixin,
+    _VerboseMixin,
+)
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import NumericalConstants, safe_divide
 from mlkit.utils._typing import (
@@ -21,7 +27,11 @@ logger = logging.getLogger(__name__)
 
 
 class FastICA(
-    BaseProjection, TransformerMixin[Float2D], InverseTransformerMixin[Float2D]
+    BaseProjection,
+    TransformerMixin[Float2D],
+    InverseTransformerMixin[Float2D],
+    _RandomStateMixin,
+    _VerboseMixin,
 ):
     """FastICA (fixed point) implementation according to A. Hyvärinen and E. Oja paper.
 
@@ -106,7 +116,7 @@ class FastICA(
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.n_components = n_components
         self.algorithm = algorithm

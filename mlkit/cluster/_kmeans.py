@@ -7,7 +7,7 @@ from typing import ClassVar, Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseClusterer
+from mlkit.base import BaseClusterer, _RandomStateMixin, _VerboseMixin
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import safe_divide
@@ -24,7 +24,7 @@ from mlkit.utils._validation import Interval
 logger = logging.getLogger(__name__)
 
 
-class KMeans(BaseClusterer):
+class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
     """K-means implementation.
 
     Args:
@@ -90,7 +90,7 @@ class KMeans(BaseClusterer):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.n_clusters = n_clusters
         self.init = init
@@ -180,9 +180,7 @@ class KMeans(BaseClusterer):
             for j in range(self.max_iter):
                 # compute distance for each centroid
                 # pick centroid for each sample based on the least distance
-                distance = pairwise_distances(
-                    x_centered, clusters, metric="euclidean"
-                )
+                distance = pairwise_distances(x_centered, clusters, metric="euclidean")
                 labels = np.argmin(distance, axis=1)
 
                 # recalculate clusters
@@ -199,9 +197,7 @@ class KMeans(BaseClusterer):
                         index = self._rng.integers(0, n_samples)
                         clusters[k] = x_centered[index]
 
-                distance = pairwise_distances(
-                    x_centered, clusters, metric="euclidean"
-                )
+                distance = pairwise_distances(x_centered, clusters, metric="euclidean")
                 distance_nearest = distance.min(axis=1)
                 inertia = (sample_weight * distance_nearest**2).sum()
 
@@ -209,15 +205,11 @@ class KMeans(BaseClusterer):
 
                 convergence = np.linalg.norm(clusters - clusters_old) < self.tol
                 if convergence:
-                    logger.debug(
-                        f"Converged at iteration {j}: strict convergence"
-                    )
+                    logger.debug(f"Converged at iteration {j}: strict convergence")
                     break
 
             if not convergence:
-                logger.debug(
-                    "Convergence not reached within the iteration limit"
-                )
+                logger.debug("Convergence not reached within the iteration limit")
 
             if inertia < best_iter.inertia:
                 best_iter = self.IterFit(inertia, clusters, labels, j + 1)

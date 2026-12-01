@@ -5,7 +5,12 @@ from typing import ClassVar, Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseProjection, TransformerMixin
+from mlkit.base import (
+    BaseProjection,
+    TransformerMixin,
+    _RandomStateMixin,
+    _VerboseMixin,
+)
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
@@ -20,7 +25,9 @@ from mlkit.utils._validation import Interval
 logger = logging.getLogger(__name__)
 
 
-class FactorAnalysis(BaseProjection, TransformerMixin[Float2D]):
+class FactorAnalysis(
+    BaseProjection, TransformerMixin[Float2D], _RandomStateMixin, _VerboseMixin
+):
     """Factor analysis implementation via EM algorithm.
 
     Args:
@@ -103,7 +110,7 @@ class FactorAnalysis(BaseProjection, TransformerMixin[Float2D]):
         verbose: VerboseType = VerboseLevel.SILENT,
         verbose_interval: int = 10,
     ):
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.n_components = n_components
         self.tol = tol

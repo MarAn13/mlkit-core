@@ -9,6 +9,8 @@ from mlkit.base import (
     DecisionFunctionMixin,
     ProbabilityMixin,
     _fit_context,
+    _RandomStateMixin,
+    _VerboseMixin,
 )
 from mlkit.metrics import accuracy
 from mlkit.tree import DecisionTreeClassifier
@@ -32,6 +34,8 @@ class BaggingClassifier(
     ProbabilityMixin,
     DecisionFunctionMixin,
     BaseBagging[BaseClassifier, Int1D],
+    _RandomStateMixin,
+    _VerboseMixin,
 ):
     """Bagging wrapper around classifiers.
 
@@ -89,7 +93,7 @@ class BaggingClassifier(
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        BaseClassifier.__init__(self, random_state=random_state, verbose=verbose)
+        BaseClassifier.__init__(self)
         BaseBagging.__init__(
             self,
             n_estimators=n_estimators,

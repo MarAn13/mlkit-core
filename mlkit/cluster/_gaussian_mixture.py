@@ -7,7 +7,7 @@ from typing import ClassVar, Literal, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseClusterer, _fit_context
+from mlkit.base import BaseClusterer, _fit_context, _RandomStateMixin, _VerboseMixin
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import NumericalConstants, safe_divide
@@ -27,7 +27,7 @@ from ._kmeans import KMeans, init_kmeans_pp
 logger = logging.getLogger(__name__)
 
 
-class GaussianMixture(BaseClusterer):
+class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
     """Mixture of Gaussians implementation via EM algorithm.
 
     Args:
@@ -153,7 +153,7 @@ class GaussianMixture(BaseClusterer):
         verbose: VerboseType = VerboseLevel.SILENT,
         verbose_interval: int = 10,
     ) -> None:
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.n_components = n_components
         self.covariance_type = covariance_type

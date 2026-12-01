@@ -10,6 +10,8 @@ from mlkit.base import (
     DecisionFunctionMixin,
     ProbabilityMixin,
     _fit_context,
+    _RandomStateMixin,
+    _VerboseMixin,
 )
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import BCELoss, CrossEntropyLoss
@@ -38,7 +40,13 @@ from ._ops import init_batch_size
 logger = logging.getLogger(__name__)
 
 
-class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
+class LogisticRegression(
+    BaseClassifier,
+    ProbabilityMixin,
+    DecisionFunctionMixin,
+    _RandomStateMixin,
+    _VerboseMixin,
+):
     """Logistic regression implementation.
 
     Args:
@@ -106,7 +114,7 @@ class LogisticRegression(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        super().__init__(random_state=random_state, verbose=verbose)
+        super().__init__()
 
         self.penalty = penalty
         self.solver = solver

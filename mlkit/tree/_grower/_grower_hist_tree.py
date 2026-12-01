@@ -4,12 +4,7 @@ import numpy as np
 from numba import njit, prange
 
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import (
-    Float1D,
-    Int1D,
-    Int2D,
-    VerboseLevel,
-)
+from mlkit.utils._typing import Float1D, Int1D, Int2D, RandomStateType
 
 from ._base import BaseTreeGrower
 
@@ -25,8 +20,7 @@ class HistTreeGrower(BaseTreeGrower[Int2D]):
         l2_regularization: L2 regularization parameter penalizing leaves with small hessians. Use `0` for no regularization.
         max_features: Proportion of randomly chosen features in each and every node split. This is a form of regularization, smaller values make the trees weaker learners and might prevent overfitting.
         n_bins: The number of bins to use for non-missing values.
-        rng: Controls the randomness of the estimator.
-        verbose: The verbosity level.
+        random_state: Controls the randomness of the estimator.
 
     Attributes:
         _node_id_cur: Current node ID.
@@ -58,11 +52,10 @@ class HistTreeGrower(BaseTreeGrower[Int2D]):
         min_samples_leaf: int,
         l2_regularization: float,
         n_bins: int,
-        rng: np.random.Generator,
-        verbose: VerboseLevel,
+        random_state: RandomStateType,
     ) -> None:
         super().__init__(
-            max_depth=max_depth, max_features=max_features, rng=rng, verbose=verbose
+            max_depth=max_depth, max_features=max_features, random_state=random_state
         )
 
         self.min_samples_leaf = min_samples_leaf
@@ -172,7 +165,7 @@ class HistTreeGrower(BaseTreeGrower[Int2D]):
             return
 
         features_all = np.arange(node_n_features)
-        features_chosen = self.rng.choice(
+        features_chosen = self._rng.choice(
             features_all, replace=False, size=min(self.max_features_, node_n_features)
         )
 

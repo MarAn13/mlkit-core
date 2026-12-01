@@ -5,18 +5,18 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 from mlkit.base import (
-    BaseModel,
+    BaseEstimator,
     _fit_context,
 )
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import Float1D, VerboseLevel
+from mlkit.utils._typing import Float1D
 from mlkit.utils._validation import Interval
 
 from ._validation import _validate_2d_sequence
 from .tokenizer._base import TokenIDSeq
 
 
-class TFIDFVectorizer(BaseModel):
+class TFIDFVectorizer(BaseEstimator):
     """Term frequency-inverse document frequency (TF-IDF) vectorizer implementation.
 
     Convert a 2D sequence of processed token identifiers into a matrix of TF-IDF features.
@@ -64,7 +64,7 @@ class TFIDFVectorizer(BaseModel):
         norm: Literal["l1", "l2"] | None = None,
         smooth_idf: bool = True,
     ) -> None:
-        super().__init__(random_state=None, verbose=VerboseLevel.SILENT)
+        super().__init__()
 
         self.max_df = max_df
         self.min_df = min_df

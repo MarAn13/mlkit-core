@@ -41,8 +41,8 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         validation_fraction: Proportion (or absolute size) of training data to set aside as validation data for early stopping. If `None`, early stopping is done on the training data. The value is ignored if either early stopping is not performed, e.g. `early_stopping=False`, or if `x_val` and `y_val` are passed to `fit`.
         n_iter_no_change: Used to determine when to "early stop". The fitting process is stopped when none of the last `n_iter_no_change` scores are better than the `n_iter_no_change - 1` -th-to-last one, up to some tolerance. Only used if early stopping is performed.
         tol: The absolute tolerance to use when comparing scores during early stopping. The higher the tolerance, the more likely we are to early stop: higher tolerance means that it will be harder for subsequent iterations to be considered an improvement upon the reference score.
-        verbose: Verbosity level.
         random_state: Controls the randomness of the estimator.
+        verbose: Verbosity level.
 
     Attributes:
         estimators_: Collection of fitted ensemble trees. Outer list has length `n_iter_`; inner list has length `n_trees_per_iteration_`.
@@ -83,7 +83,7 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
-        BaseRegressor.__init__(self, random_state=random_state, verbose=verbose)
+        BaseRegressor.__init__(self)
         BaseHistGradientBoosting.__init__(
             self,
             learning_rate=learning_rate,

@@ -128,7 +128,7 @@ class GradientBoostingClassifier(
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseClassifier.__init__(self, random_state=random_state, verbose=verbose)
+        BaseClassifier.__init__(self)
         BaseGradientBoosting.__init__(
             self,
             learning_rate=learning_rate,

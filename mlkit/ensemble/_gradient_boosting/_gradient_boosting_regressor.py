@@ -110,7 +110,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseRegressor.__init__(self, random_state=random_state, verbose=verbose)
+        BaseRegressor.__init__(self)
         BaseGradientBoosting.__init__(
             self,
             learning_rate=learning_rate,

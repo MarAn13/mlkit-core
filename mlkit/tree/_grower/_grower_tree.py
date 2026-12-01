@@ -4,12 +4,7 @@ from typing import Literal, Self
 import numpy as np
 
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import (
-    Float1D,
-    Float2D,
-    Int1D,
-    VerboseLevel,
-)
+from mlkit.utils._typing import Float1D, Float2D, Int1D, RandomStateType
 
 from ._base import BaseTreeGrower
 from ._criterion import (
@@ -32,8 +27,7 @@ class TreeGrower(BaseTreeGrower[Float2D]):
         min_samples_leaf: Minimum number of samples per leaf.
         min_weight_fraction_leaf: Minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when `sample_weight` is not provided.
         min_impurity_decrease: Impurity decrease criterion for node splitting.
-        rng: Controls the randomness of the estimator.
-        verbose: Verbosity level.
+        random_state: Controls the randomness of the estimator.
 
     Attributes:
         _node_id_cur: Current node ID.
@@ -82,11 +76,10 @@ class TreeGrower(BaseTreeGrower[Float2D]):
         min_samples_leaf: int,
         min_weight_fraction_leaf: float,
         min_impurity_decrease: float,
-        rng: np.random.Generator,
-        verbose: VerboseLevel,
+        random_state: RandomStateType,
     ) -> None:
         super().__init__(
-            max_depth=max_depth, max_features=max_features, rng=rng, verbose=verbose
+            max_depth=max_depth, max_features=max_features, random_state=random_state
         )
 
         self.criterion = criterion
@@ -188,7 +181,7 @@ class TreeGrower(BaseTreeGrower[Float2D]):
             return
 
         features_all = np.arange(node_n_features)
-        features_chosen = self.rng.choice(
+        features_chosen = self._rng.choice(
             features_all,
             replace=False,
             size=min(self.max_features_, node_n_features),
@@ -250,7 +243,7 @@ class TreeGrower(BaseTreeGrower[Float2D]):
 
                 case "random":
                     valid_split_indices = np.where(valid_mask)[0]
-                    best_global_idx = self.rng.choice(valid_split_indices)
+                    best_global_idx = self._rng.choice(valid_split_indices)
 
                     single_split_mask = np.zeros(n_splits, dtype=bool)
                     single_split_mask[best_global_idx] = True

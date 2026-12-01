@@ -78,7 +78,7 @@ class SVR(BaseRegressor, BaseSVM):
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
-        BaseRegressor.__init__(self, random_state=random_state, verbose=verbose)
+        BaseRegressor.__init__(self)
         BaseSVM.__init__(
             self,
             kernel=kernel,
@@ -86,13 +86,13 @@ class SVR(BaseRegressor, BaseSVM):
             degree=degree,
             coef0=coef0,
             gamma=gamma,
+            random_state=random_state,
+            verbose=verbose,
         )
 
         self.max_iter = max_iter
         self.tol = tol
         self.epsilon = epsilon
-        self.random_state = random_state
-        self.verbose = verbose
 
     def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
         self._init_parameters(x)

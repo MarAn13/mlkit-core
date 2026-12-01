@@ -1,11 +1,12 @@
 import logging
+from abc import ABC
 from typing import ClassVar, Literal
 
 import numpy as np
 import scipy
 from numpy.typing import ArrayLike
 
-from mlkit.base import _EstimatorProtocol
+from mlkit.base import _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
@@ -22,16 +23,10 @@ from ._grower._grower_tree import TreeGrower
 logger = logging.getLogger(__name__)
 
 
-class BaseDecisionTree(_EstimatorProtocol):
+class BaseDecisionTree(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin):
     r"""Abstract Decision Tree (DT) implementation.
 
     Args:
-        criterion: The function to measure the quality of a split.
-            - `"squared_error"`: Regression criterion. MSE, which is equal to variance reduction as feature selection criterion and minimizes the L2 loss using the mean of each terminal node
-            - `"absolute_error"`: Regression criterion. MAE, which minimizes the L1 loss using the median of each terminal node
-            - `"poisson"`: Regression criterion. Uses reduction in Poisson deviance to find splits, using the mean of each terminal node
-            - `"gini"`: Classification criterion. Gini impurity
-            - `"entropy"` or `"log_loss"`: Classification criterion. Shannon information gain
         splitter: The strategy used to choose the split at each node.
             - `"best"`: Choose the best split
             - `"random"`: Choose the best random split among considered features for this split
@@ -96,9 +91,6 @@ class BaseDecisionTree(_EstimatorProtocol):
 
     def __init__(
         self,
-        criterion: Literal[
-            "squared_error", "absolute_error", "poisson", "gini", "entropy", "log_loss"
-        ],
         splitter: Literal["best", "random"],
         max_depth: int | None,
         max_features: Literal["sqrt", "log2"] | int | float | None,
@@ -109,7 +101,6 @@ class BaseDecisionTree(_EstimatorProtocol):
         random_state: RandomStateType,
         verbose: VerboseType,
     ) -> None:
-        self.criterion = criterion
         self.splitter = splitter
         self.max_depth = max_depth
         self.max_features = max_features
