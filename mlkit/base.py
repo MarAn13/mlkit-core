@@ -175,9 +175,12 @@ class BaseModel(ABC):
 
     def __init__(
         self,
-        random_state: RandomStateType,
-        verbose: VerboseType,
+        *,
+        random_state: RandomStateType = None,
+        verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
+        self.random_state = random_state
+        self.verbose = verbose
         self._rng = np.random.default_rng(random_state)
         self._verbose = VerboseLevel(verbose)
         self._is_fitted = False
