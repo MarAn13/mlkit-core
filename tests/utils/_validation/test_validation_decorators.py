@@ -128,12 +128,15 @@ INVALID_CASES = {
 
 
 def _flatten_cases(grouped_cases: dict[str, list]) -> list[Any]:
-    """Flatten grouped dictionary into `pytest.param` items with clean test IDs."""
-    return [
-        pytest.param(param, val, id=f"{param}={val!r}")
-        for param, values in grouped_cases.items()
-        for val in values
-    ]
+    """Flatten grouped dictionary into `pytest.param` items with deterministic test IDs."""
+    params = []
+    for param, values in grouped_cases.items():
+        for val in values:
+            val_id = (
+                getattr(val, "__qualname__", repr(val)) if callable(val) else repr(val)
+            )
+            params.append(pytest.param(param, val, id=f"{param}={val_id}"))
+    return params
 
 
 # ================================================================
