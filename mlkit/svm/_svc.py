@@ -5,7 +5,12 @@ from typing import ClassVar, Literal
 import numpy as np
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseClassifier, DecisionFunctionMixin
+from mlkit.base import (
+    BaseClassifier,
+    DecisionFunctionMixin,
+    _RandomStateMixin,
+    _VerboseMixin,
+)
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import NumericalConstants, compute_class_weight
 from mlkit.utils._typing import (
@@ -438,7 +443,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
         return self.classes_[class_idx]
 
 
-class SVC(BaseClassifier, DecisionFunctionMixin):
+class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixin):
     """Multi-class Support Vector Classifier (SVC) using a One-vs-One (OvO) strategy.
 
     This class serves as a multi-class wrapper around the binary SVC (`_SVCBinary`) implementation.
