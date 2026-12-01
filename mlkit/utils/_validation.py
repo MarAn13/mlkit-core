@@ -1,24 +1,14 @@
 import functools
 import inspect
 import types
-import warnings
 from collections.abc import Callable
-from functools import wraps
-from typing import Any, Literal, Sequence, get_args, get_origin
+from typing import Any, Literal, TypeAliasType, Union, get_args, get_origin
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, DTypeLike
 
-from ._typing import (
-    ClassLabels1D,
-    ClassLabelsLike,
-    ClusterLabels1D,
-    ClusterLabelsLike,
-    Float1D,
-    Float2D,
-    Int1D,
-    Int2D,
-)
+from ._ops import NumericalConstants
+from ._typing import ClassLabels1D, ClusterLabels1D, Float1D
 
 
 class Interval:
@@ -48,7 +38,7 @@ class Interval:
         self.closed = closed
 
     def __contains__(self, val: Any) -> bool:
-        if not isinstance(val, self.type_):
+        if isinstance(val, bool) or not isinstance(val, self.type_):
             return False
 
         # check left bound
@@ -67,82 +57,175 @@ class Interval:
 
         return True
 
+    def __repr__(self) -> str:
+        left_bracket = "[" if self.closed in ("both", "left") else "("
+        right_bracket = "]" if self.closed in ("both", "right") else ")"
+        left_val = "-inf" if self.left is None else self.left
+        right_val = "inf" if self.right is None else self.right
+        return f"{self.type_.__name__} in {left_bracket}{left_val}, {right_val}{right_bracket}"
 
-def _check_array_type(val: Any, alias: Any) -> bool:
-    """NumPy arrays validation."""
+
+def _format_type(opt: Any) -> list[str]:
+    """Format a type, alias, or constraint into human-readable option strings."""
+    # keep named array aliases concise (e.g. 'Float2D' instead of 'np.ndarray[...]')
+    if isinstance(opt, TypeAliasType):
+        inner = opt.__value__
+        if get_origin(inner) is np.ndarray:
+            return [opt.__name__]
+
+        return _format_type(inner)
+
+    if isinstance(opt, Interval):
+        return [repr(opt)]
+
+    origin = get_origin(opt)
+    args = get_args(opt)
+
+    if origin in (Union, types.UnionType):
+        parts = []
+        for arg in args:
+            parts.extend(_format_type(arg))
+        return parts
+
+    if origin is Literal:
+        return [repr(arg) for arg in args]
+
+    # simplify Callable[[...], ...] -> 'Callable'
+    if origin is Callable or opt is Callable:
+        return ["Callable"]
+
+    if origin in (list, tuple):
+        if not args:
+            return [origin.__name__]
+
+        inner_str = ", ".join(", ".join(_format_type(a)) for a in args)
+        return [f"{origin.__name__}[{inner_str}]"]
+
+    if opt is Ellipsis:
+        return ["..."]
+
+    if opt is types.NoneType or opt is None:
+        return ["None"]
+
+    if isinstance(opt, type):
+        return [opt.__name__]
+
+    return [repr(opt)]
+
+
+def _format_options(valid_options: list[Any] | tuple[Any, ...]) -> str:
+    formatted = []
+    for opt in valid_options:
+        formatted.extend(_format_type(opt))
+
+    # deduplicate while preserving order
+    return ", ".join(dict.fromkeys(formatted))
+
+
+def _check_numpy_generic(val: Any, shape_arg: Any, dtype_arg: Any) -> bool:
+    "Validate generic `np.ndarray` shape and dtypes."
     if not isinstance(val, np.ndarray):
         return False
 
-    # 1D float
-    if alias in [
-        Float1D,
-    ]:
-        return val.ndim == 1 and np.issubdtype(val.dtype, np.floating)
+    # validate shape
+    if get_origin(shape_arg) is tuple:
+        shape_elems = get_args(shape_arg)
+        if Ellipsis not in shape_elems and val.ndim != len(shape_elems):
+            return False
 
-    # 2D float
-    if alias in [
-        Float2D,
-    ]:
-        return val.ndim == 2 and np.issubdtype(val.dtype, np.floating)
+    # validate dtype
+    if get_origin(dtype_arg) is np.dtype:
+        inner_dtype = get_args(dtype_arg)[0]
 
-    # 1D int
-    if alias in [Int1D]:
-        return val.ndim == 1 and np.issubdtype(val.dtype, np.integer)
+        # handle Union dtypes
+        dtype_options = (
+            get_args(inner_dtype)
+            if get_origin(inner_dtype) in (Union, types.UnionType)
+            else (inner_dtype,)
+        )
 
-    # 2D int
-    if alias in [Int2D]:
-        return val.ndim == 2 and np.issubdtype(val.dtype, np.integer)
+        valid_dtype = False
+        for dt in dtype_options:
+            if dt is np.dtypes.StringDType:
+                valid_dtype = isinstance(val.dtype, np.dtypes.StringDType)
+            elif isinstance(val.dtype, np.dtypes.StringDType):
+                valid_dtype = False
+            else:
+                # strip type params if present (e.g. np.floating[Any] -> np.floating)
+                base_dt = get_origin(dt) or dt
+                valid_dtype = np.issubdtype(val.dtype, base_dt)
+
+            if valid_dtype:
+                break
+
+        if not valid_dtype:
+            return False
+
+    return True
+
+
+def _match_type(val: Any, expected: Any) -> bool:
+    """Recursively validate a value against types, aliases, and containers."""
+    # unwrap type aliases
+    while isinstance(expected, TypeAliasType):
+        expected = expected.__value__
+
+    if expected is Any:
+        return True
+
+    if isinstance(expected, Interval):
+        return val in expected
+
+    origin = get_origin(expected)
+    args = get_args(expected)
+
+    if origin in (Union, types.UnionType):
+        return any(_match_type(val, arg) for arg in args)
+
+    if origin is Literal:
+        return any((type(val) is type(arg) and val == arg) for arg in args)
+
+    if origin is np.ndarray:
+        return len(args) == 2 and _check_numpy_generic(val, args[0], args[1])
+
+    if origin is list:
+        if not isinstance(val, list):
+            return False
+
+        return not args or all(_match_type(item, args[0]) for item in val)
+
+    if origin is tuple:
+        if not isinstance(val, tuple):
+            return False
+
+        if not args:
+            return True
+
+        # N-dimensional tuple check
+        if len(args) == 2 and args[1] is Ellipsis:
+            return all(_match_type(item, args[0]) for item in val)
+
+        # by-type tuple check
+        return len(val) == len(args) and all(
+            _match_type(v, t) for v, t in zip(val, args)
+        )
+
+    if origin is Callable or expected is Callable:
+        return callable(val)
+
+    if isinstance(expected, type):
+        if expected is int and isinstance(val, bool):
+            return False
+
+        return isinstance(val, expected)
+
+    if isinstance(expected, (str, int, float, bool, types.NoneType)):
+        return type(val) is type(expected) and val == expected
 
     return False
 
 
-def _check_type_alias(val: Any, alias: Any) -> bool:
-    """Type alias expansion and check for complex types (e.g. MetricType)."""
-    if alias is Any:
-        return True
-
-    if get_origin(alias) is Literal:
-        allowed_values = get_args(alias)
-        if val in allowed_values:
-            return True
-
-        return hasattr(val, "value") and val.value in allowed_values
-
-    actual_type = getattr(alias, "__value__", alias)
-    origin = get_origin(actual_type)
-
-    # if the alias is NumPy array variant but val is a list, reject
-    is_array_alias = (
-        origin is np.ndarray or getattr(actual_type, "__name__", "") == "ndarray"
-    )
-    if is_array_alias and not isinstance(val, np.ndarray):
-        return False
-
-    # complex alias
-    if origin is not None or hasattr(alias, "__value__"):
-        args = get_args(actual_type) if origin else get_args(alias)
-
-        # clean type alias without Unions
-        if not args and hasattr(alias, "__value__"):
-            return _check_type_alias(val, alias.__value__)
-
-        # check Unions
-        for sub_arg in args:
-            if _check_type_alias(val, sub_arg):
-                return True
-
-        return False
-
-    if alias is Callable and callable(val):
-        return True
-
-    if isinstance(alias, type) and isinstance(val, alias):
-        return True
-
-    return not isinstance(val, np.ndarray) and val == alias
-
-
-def validate_params(constraints: dict[str, Any]) -> Callable:
+def validate_params(constraints: dict[str, list[Any] | tuple[Any, ...]]) -> Callable:
     """Decorator to validate arguments passed to a function or method signature.
 
     This decorator inspects the runtime arguments passed to the decorated function or method, and validates them using the provided constraints dictionary.
@@ -157,23 +240,20 @@ def validate_params(constraints: dict[str, Any]) -> Callable:
     def decorator(func: Callable) -> Callable:
         sig = inspect.signature(func)
 
-        @wraps(func)
+        @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             # bind and apply defaults to passed arguments
-            bound_args = sig.bind(*args, **kwargs)
-            bound_args.apply_defaults()
-            source_args = bound_args.arguments
-
-            context_name = func.__qualname__
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
 
             for param_name, valid_options in constraints.items():
-                if param_name not in source_args:
+                if param_name not in bound.arguments:
                     continue
 
-                val = source_args[param_name]
-                if not _is_value_valid(val, valid_options):
+                val = bound.arguments[param_name]
+                if not any(_match_type(val, opt) for opt in valid_options):
                     raise ValueError(
-                        f"Parameter {param_name!r} of {context_name!r} has unsupported value {val!r}"
+                        f"The {param_name!r} parameter of {func.__qualname__!r} must be one of {{{_format_options(valid_options)}}}. Got {val!r} instead"
                     )
 
             return func(*args, **kwargs)
@@ -183,125 +263,147 @@ def validate_params(constraints: dict[str, Any]) -> Callable:
     return decorator
 
 
-def _is_value_valid(val: Any, valid_options: list | tuple) -> bool:
-    """Validation helper to verify if a value satisfies any of the given constraints.
+def _check_array(
+    x: ArrayLike, *, ndim: int | tuple[int, ...] | None = 2
+) -> np.ndarray[Any, Any]:
+    """Validate that the input is coercible to `np.ndarray`, non-empty, and of expected dimensionality.
 
     Args:
-        val: The parameter value to validate.
-        valid_options: Collection of acceptable types, instances, intervals, or helper structures.
+        x: Input array-like object to validate.
+        ndim: Expected number of dimensions (or tuple of allowed dimensions). If `None`, any dimensionality is accepted.
 
     Returns:
-        `True` if the value satisfies at least one constraint option, `False` otherwise.
+        Converted `np.ndarray`.
     """
-    for option in valid_options:
-        # tuple validation
-        if isinstance(option, types.GenericAlias) and option.__origin__ is tuple:
-            # validate inner constraints of the tuple and rebind the option to tuple to validate the type itself later on
-            if not (
-                isinstance(val, tuple)
-                and len(val) == len(option.__args__)
-                and all(isinstance(v, t) for v, t in zip(val, option.__args__))
-            ):
-                continue
-
-            option = tuple
-
-        # custom Numpy arrays check
-        if hasattr(option, "__value__") and _check_array_type(val, option):
-            return True
-        # other types check (Callable, python types, etc.)
-        elif _check_type_alias(val, option):
-            return True
-        # Interval specific check
-        elif isinstance(option, Interval) and val in option:
-            return True
-        # class inheritance check
-        elif isinstance(option, type) and isinstance(val, option):
-            return True
-
-    return False
-
-
-def _check_sample_weight(sample_weight: ArrayLike, n_samples: int) -> Float1D:
-    """Validates sample weights against the number of samples."""
     try:
-        sw_arr = np.asarray(sample_weight, dtype=np.float64)
+        x_arr = np.asarray(x)
     except (ValueError, TypeError) as e:
-        msg = "Expected numeric array for sample weights"
-        raise TypeError(msg) from e
+        raise ValueError(
+            f"Expected array-like coercible to np.ndarray, got {type(x).__name__}"
+        ) from e
 
-    if not np.isfinite(sw_arr).all():
-        msg = "Sample weights contain 'nan' or 'inf'"
-        raise ValueError(msg)
+    if ndim is not None:
+        allowed_dims = (ndim,) if isinstance(ndim, int) else ndim
+        if x_arr.ndim not in allowed_dims:
+            expected_str = " or ".join(f"{d}D" for d in allowed_dims)
+            raise ValueError(f"Expected {expected_str} array, got {x_arr.ndim}D")
 
-    if sw_arr.ndim != 1:
-        msg = f"Expected 1D sample weight array, got {sw_arr.ndim}D"
-        raise ValueError(msg)
-
-    if len(sw_arr) != n_samples:
-        msg = f"Sample weight length mismatch: data has {n_samples} samples, weights have {len(sw_arr)}"
-        raise ValueError(msg)
-
-    if np.any(sw_arr < 0):
-        msg = "Sample weights cannot contain negative values"
-        raise ValueError(msg)
-
-    if np.sum(sw_arr) == 0:
-        msg = "The sum of sample weights cannot be zero"
-        raise ValueError(msg)
-
-    return sw_arr
-
-
-def _check_array(x: ArrayLike, ensure_2d: bool = True) -> Float1D | Float2D:
-    """Validates whether the input array is floating-valued and of appropriate shape."""
-    try:
-        x_arr = np.asarray(x, dtype=np.float64)
-    except (ValueError, TypeError) as e:
-        msg = "Expected numeric array (convertible to float64)"
-        raise TypeError(msg) from e
-
-    if not np.isfinite(x_arr).all():
-        msg = "Array contains 'nan' or 'inf'"
-        raise ValueError(msg)
-
-    if ensure_2d and x_arr.ndim != 2:
-        msg = f"Expected 2D array, got {x_arr.ndim}D"
-        raise ValueError(msg)
+    if x_arr.size == 0:
+        raise ValueError(f"Expected non-empty array, got {x_arr.shape} shape")
 
     return x_arr
 
 
-def _check_1d_sequence(y: Sequence[Any] | np.ndarray) -> np.ndarray[tuple[int], Any]:
-    """Validates whether the input sequence is 1D container of identical type."""
+def _check_array_dtype(
+    x: np.ndarray[Any, Any],
+    *,
+    dtype: DTypeLike | tuple[DTypeLike, ...] | None = np.float64,
+) -> np.ndarray[Any, Any]:
+    """Validate or cast `np.ndarray` dtype.
+
+    Args:
+        x: Input `np.ndarray`.
+        dtype: Concrete target dtype to cast to (e.g. `np.float64`), a tuple of allowed dtypes (e.g. `(np.floating, np.integer)`), or `None` to preserve the existing dtype.
+
+    Returns:
+        Validated (and optionally cast) `np.ndarray`.
+    """
+    if dtype is None:
+        return x
+
+    if isinstance(dtype, tuple):
+        if not any(np.issubdtype(x.dtype, allowed) for allowed in dtype):
+            allowed_names = ", ".join(
+                d.__name__ if isinstance(d, type) else np.dtype(d).name for d in dtype
+            )
+            raise ValueError(
+                f"Expected np.ndarray with dtype matching ({allowed_names}), got {x.dtype.name}"
+            )
+
+        return x
+
+    target_dtype = np.dtype(dtype)
+    if x.dtype == np.bool_ and np.issubdtype(target_dtype, np.number):
+        raise ValueError(
+            f"Expected numeric np.ndarray coercible to {target_dtype.name}, got boolean np.ndarray"
+        )
+
+    try:
+        return x.astype(target_dtype, copy=False)
+    except (ValueError, TypeError) as e:
+        raise ValueError(
+            f"Expected np.ndarray coercible to {target_dtype.name}, got {x.dtype.name}"
+        ) from e
+
+
+def _check_array_finiteness(
+    x: np.ndarray[Any, Any], *, allow_nan: bool = False
+) -> None:
+    """Validate that a floating-valued `np.ndarray` contains no `inf` (and optionally `nan`).
+
+    Args:
+        x: Input `np.ndarray`. Non-floating `np.ndarrays` are ignored.
+        allow_nan: Whether to allow `nan` values while still rejecting `inf`.
+    """
+    if not np.issubdtype(x.dtype, np.floating):
+        return
+
+    if allow_nan:
+        if np.isinf(x).any():
+            raise ValueError("np.ndarray contains inf")
+    elif not np.isfinite(x).all():
+        raise ValueError("np.ndarray contains nan or inf")
+
+
+def _validate_array(
+    x: ArrayLike,
+    *,
+    ndim: int | tuple[int, ...] | None = 2,
+    dtype: DTypeLike | tuple[DTypeLike, ...] | None = np.float64,
+    allow_nan: bool = False,
+) -> np.ndarray[Any, Any]:
+    """Validate array coercibility, dimensionality, dtype, and finiteness."""
+    x_arr = _check_array(x, ndim=ndim)
+    x_arr = _check_array_dtype(x_arr, dtype=dtype)
+    _check_array_finiteness(x_arr, allow_nan=allow_nan)
+    return x_arr
+
+
+def _check_sample_weight(sample_weight: ArrayLike | None, n_samples: int) -> Float1D:
+    """Validates sample weights against the number of samples."""
+    if sample_weight is None:
+        return np.ones(n_samples, dtype=np.float64)
+
+    sw_arr = _validate_array(sample_weight, ndim=1, dtype=np.float64, allow_nan=False)
+
+    if len(sw_arr) != n_samples:
+        raise ValueError(
+            f"Expected n_samples={n_samples} size for sample_weight, got {len(sw_arr)}"
+        )
+
+    if np.any(sw_arr < 0):
+        raise ValueError("Expected non-negative values for sample_weight")
+
+    if sw_arr.sum() <= NumericalConstants.EPS_64:
+        raise ValueError(f"Expected non-zero sum for sample_weight, got {sw_arr.sum()}")
+
+    return sw_arr
+
+
+def _check_1d_sequence(y: ArrayLike) -> np.ndarray[tuple[int], Any]:
+    """Validate that the input is a non-empty 1D container of homogeneous element types."""
     if not isinstance(y, (np.ndarray, list, tuple)):
         raise TypeError(f"Expected np.ndarray, list, or tuple, got {type(y).__name__}")
 
     if isinstance(y, (list, tuple)):
-        if len(y) == 0:
-            raise ValueError("Expected non-empty sequence")
-
         kinds = {"bool" if isinstance(v, bool) else type(v).__name__ for v in y}
         if len(kinds) > 1:
             raise TypeError(f"Mixed types are not allowed: {kinds}")
 
-    try:
-        y_arr = np.asarray(y)
-    except ValueError as e:
-        raise ValueError(
-            "Expected 1D sequence that can be coerced to np.ndarray"
-        ) from e
-
-    if y_arr.ndim != 1:
-        raise ValueError(f"Expected 1D coerced np.ndarray, got {y_arr.ndim}D")
-
-    if len(y_arr) == 0:
-        raise ValueError("Expected non-empty array")
-
-    return y_arr
+    return _check_array(y, ndim=1)
 
 
-def _check_class_labels(y: ClassLabelsLike) -> ClassLabels1D:
+def _check_class_labels(y: ArrayLike) -> ClassLabels1D:
     """Validates whether the input class labels array is 1D `np.ndarray`, `list`, or `tuple` of `int`, `bool`, or `str` type."""
     y_arr = _check_1d_sequence(y)
 
@@ -312,7 +414,7 @@ def _check_class_labels(y: ClassLabelsLike) -> ClassLabels1D:
     return y_arr
 
 
-def _check_cluster_labels(labels: ClusterLabelsLike) -> ClusterLabels1D:
+def _check_cluster_labels(labels: ArrayLike) -> ClusterLabels1D:
     """Validates 1D integer cluster labels (non-negative IDs or -1 for noise)."""
     labels_arr = _check_1d_sequence(labels)
 
@@ -327,42 +429,6 @@ def _check_cluster_labels(labels: ClusterLabelsLike) -> ClusterLabels1D:
         )
 
     return labels_arr
-
-
-def _check_x_y(x: ArrayLike, y: ArrayLike) -> tuple[Float2D, Int1D | Float1D]:
-    """Validate input."""
-    x_arr = _check_array(x, ensure_2d=True)
-    try:
-        y_arr = np.asarray(y)
-
-        if not np.issubdtype(y_arr.dtype, np.integer):
-            y_arr = y_arr.astype(np.float64)
-
-    except (ValueError, TypeError) as e:
-        msg = "Expected numeric array target variable"
-        raise TypeError(msg) from e
-
-    if y_arr.ndim == 2 and y_arr.shape[1] == 1:
-        y_arr = y_arr.ravel()
-        warnings.warn(
-            "Expected a 1D array, got a column-vector 'y'. Converting to 1D array...",
-            stacklevel=2,
-        )
-
-    if y_arr.ndim != 1:
-        raise ValueError(f"Expected a 1D array, got {y_arr.ndim}D")
-
-    if not np.isfinite(y_arr).all():
-        msg = "Target variable array contains 'nan' or 'inf'"
-        raise ValueError(msg)
-
-    if len(x_arr) != len(y_arr):
-        msg = (
-            f"Object number missmatch between 'x' ({len(x_arr)}) and 'y' ({len(y_arr)})"
-        )
-        raise ValueError(msg)
-
-    return x_arr, y_arr
 
 
 class _AvailableIf:

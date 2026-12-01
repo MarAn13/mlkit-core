@@ -7,7 +7,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseRegressor, _fit_context
 from mlkit.metrics import pairwise_distances
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -88,7 +88,7 @@ def _predict_single_sample(
     ).ravel()
     weights = np.exp(-(distance**2) / (2 * tau**2))
     # numerical stability
-    weights = np.clip(weights, a_min=EPS.REG, a_max=None)
+    weights = np.clip(weights, NumericalConstants.EPS_64, None)
 
     # fit using the normal equations
     # add intercept term

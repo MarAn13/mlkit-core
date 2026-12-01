@@ -7,16 +7,16 @@ from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import Float1D
 from mlkit.utils._validation import (
     Interval,
-    _check_array,
     _check_sample_weight,
+    _validate_array,
     validate_params,
 )
 
 
 def _check_targets(y_true: ArrayLike, y_pred: ArrayLike) -> tuple[Float1D, Float1D]:
     """Validates and aligns ground-truth and predicted regression targets."""
-    y_true_arr = _check_array(y_true, ensure_2d=False)
-    y_pred_arr = _check_array(y_pred, ensure_2d=False)
+    y_true_arr = _validate_array(y_true, ndim=1, dtype=np.float64)
+    y_pred_arr = _validate_array(y_pred, ndim=1, dtype=np.float64)
 
     if len(y_true_arr) != len(y_pred_arr):
         raise ValueError(
@@ -43,11 +43,7 @@ def mean_squared_error(
         MSE in range `[0.0, inf)` with `0.0` being the best.
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
-
     n_samples = len(y_true_arr)
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples, dtype=np.float64)
-
     sw_arr = _check_sample_weight(sample_weight, n_samples)
 
     res_sq = (y_true_arr - y_pred_arr) ** 2
@@ -91,11 +87,7 @@ def mean_absolute_error(
         MAE in range `[0.0, inf)` with `0.0` being the best.
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
-
     n_samples = len(y_true_arr)
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples, dtype=np.float64)
-
     sw_arr = _check_sample_weight(sample_weight, n_samples)
 
     res_abs = np.abs(y_true_arr - y_pred_arr)
@@ -120,11 +112,7 @@ def mean_absolute_percentage_error(
         MAPE in range `[0.0, inf)`, with `0.0` being the best. Note that the output is returned as a ratio (e.g. `0.05` represents `5%`).
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
-
     n_samples = len(y_true_arr)
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples, dtype=np.float64)
-
     sw_arr = _check_sample_weight(sample_weight, n_samples)
 
     res_no_scale = np.abs(safe_divide(y_true_arr - y_pred_arr, y_true_arr))
@@ -148,11 +136,7 @@ def coefficient_of_determination(
         $R^2$ score in range `(-inf, 1.0]`, with `1.0` being the best. A constant model that always predicts the expected value of `y_true` gets a `0.0` score.
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
-
     n_samples = len(y_true_arr)
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples, dtype=np.float64)
-
     sw_arr = _check_sample_weight(sample_weight, n_samples)
 
     y_true_mean = safe_divide((sw_arr * y_true_arr).sum(), sw_arr.sum())
@@ -225,11 +209,8 @@ def regression_report(
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
     n_samples = len(y_true_arr)
-
-    if sample_weight is None:
-        sample_weight = np.ones(n_samples, dtype=np.float64)
-
     sw_arr = _check_sample_weight(sample_weight, n_samples)
+
     support_val = float(sw_arr.sum())
 
     metrics = [

@@ -9,7 +9,7 @@ from tqdm.auto import tqdm
 from mlkit.base import BaseRegressor
 from mlkit.tree import DecisionTreeRegressor
 from mlkit.utils._logging import log_estimator_scope
-from mlkit.utils._ops import EPS, safe_divide, weighted_median
+from mlkit.utils._ops import NumericalConstants, safe_divide, weighted_median
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -125,11 +125,15 @@ class AdaBoostRegressor(BaseRegressor, BaseAdaBoost):
 
             loss = self.loss_(y, preds)
             loss_mean = (loss * sample_weight).sum()
-            loss_mean = np.clip(loss_mean, EPS.SMOOTH, 1.0 - EPS.SMOOTH)
+            loss_mean = np.clip(
+                loss_mean, NumericalConstants.EPS_64, 1.0 - NumericalConstants.EPS_64
+            )
 
             logger.debug(f"Iteration: {i} | Loss: {loss_mean:.4f}")
 
-            betas = safe_divide(loss_mean, 1.0 - loss_mean, fill_val=EPS.SMOOTH)
+            betas = safe_divide(
+                loss_mean, 1.0 - loss_mean, fill_val=NumericalConstants.EPS_64
+            )
             weights = self.learning_rate * np.log(1.0 / betas)
             sample_weight *= betas ** (1.0 - loss)
 

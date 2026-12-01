@@ -3,7 +3,7 @@ from numba import njit, prange
 from numpy.typing import ArrayLike
 
 from mlkit.utils._typing import Float1D, Float2D, MetricType
-from mlkit.utils._validation import _check_array, validate_params
+from mlkit.utils._validation import _validate_array, validate_params
 
 
 @validate_params({"metric": (MetricType,)})
@@ -24,8 +24,8 @@ def pairwise_distances(
     Returns:
         Distance matrix of shape `(n_samples_x, n_samples_x)` if `y is None` or `(n_samples_x, n_samples_y)` otherwise.
     """
-    x_arr = _check_array(x, ensure_2d=True)
-    y_arr = _check_array(y, ensure_2d=True) if y is not None else None
+    x_arr = _validate_array(x, ndim=2, dtype=np.float64)
+    y_arr = _validate_array(y, ndim=2, dtype=np.float64) if y is not None else None
 
     if metric == "precomputed":
         if x_arr.shape[0] != x_arr.shape[1]:
@@ -40,7 +40,20 @@ def pairwise_distances(
         )
 
     if callable(metric):
-        return metric(x_arr, x_arr if y_arr is None else y_arr)
+        distances = metric(x_arr, y_arr, **kwargs)
+
+        if y_arr is None:
+            if distances.shape != (len(x_arr), len(x_arr)):
+                raise ValueError(
+                    f"Expected distance matrix with shape (n_samples_x, n_samples_x) to be returned for custom metric callable with y=None, got {distances.shape} shape"
+                )
+        else:
+            if distances.shape != (len(x_arr), len(y_arr)):
+                raise ValueError(
+                    f"Expected distance matrix with shape (n_samples_x, n_samples_y) to be returned for custom metric callable, got {distances.shape} shape"
+                )
+
+        return distances
 
     match metric:
         case "manhattan":

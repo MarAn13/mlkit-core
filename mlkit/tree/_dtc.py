@@ -3,7 +3,7 @@ from typing import ClassVar, Literal
 import numpy as np
 
 from mlkit.base import BaseClassifier, ProbabilityMixin
-from mlkit.utils._ops import EPS, compute_class_weight
+from mlkit.utils._ops import NumericalConstants, compute_class_weight
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -101,7 +101,6 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree, ProbabilityMixin)
             class_weight_meta=self.class_weight,
             y=self.classes_[y],
             classes=self.classes_,
-            return_sample_weight=True,
         )
 
         self._init_parameters(x)
@@ -140,6 +139,6 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree, ProbabilityMixin)
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         proba = self._predict_proba(x)
-        proba_clip = np.clip(proba, EPS.SMOOTH, None)
+        proba_clip = np.clip(proba, NumericalConstants.EPS_64, None)
         log_proba = np.log(proba_clip)
         return log_proba

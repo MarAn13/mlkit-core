@@ -10,7 +10,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, ProbabilityMixin
 from mlkit.linear_model import LogisticRegression
-from mlkit.utils._ops import EPS, expit, safe_divide, softmax
+from mlkit.utils._ops import NumericalConstants, expit, safe_divide, softmax
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -175,7 +175,7 @@ class CalibratedClassifier(BaseClassifier, ProbabilityMixin):
         Returns:
             Optimized scalar temperature value `T`.
         """
-        proba_raw_clip = np.clip(proba_raw, EPS.SMOOTH, None)
+        proba_raw_clip = np.clip(proba_raw, NumericalConstants.EPS_64, None)
         logits = np.log(proba_raw_clip)
 
         _, y_indices = np.where(y[:, np.newaxis] == self.classes_)
@@ -189,7 +189,7 @@ class CalibratedClassifier(BaseClassifier, ProbabilityMixin):
             proba = proba[indices, y_indices]
 
             # to avoid log(0)
-            proba_clip = np.clip(proba, EPS.SMOOTH, None)
+            proba_clip = np.clip(proba, NumericalConstants.EPS_64, None)
             return -np.log(proba_clip).mean()
 
         # optimize T starting from 1.0
@@ -233,7 +233,7 @@ class CalibratedClassifier(BaseClassifier, ProbabilityMixin):
 
                 case "temperature":
                     func = self.calibrators_[0]
-                    proba_raw_clip = np.clip(proba_raw, EPS.SMOOTH, None)
+                    proba_raw_clip = np.clip(proba_raw, NumericalConstants.EPS_64, None)
                     logits_raw = np.log(proba_raw_clip)
                     proba += func(logits_raw)
 
@@ -244,7 +244,7 @@ class CalibratedClassifier(BaseClassifier, ProbabilityMixin):
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         proba = self._predict_proba(x)
-        proba_clip = np.clip(proba, EPS.SMOOTH, None)
+        proba_clip = np.clip(proba, NumericalConstants.EPS_64, None)
         return np.log(proba_clip)
 
 

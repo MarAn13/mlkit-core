@@ -10,7 +10,7 @@ from tqdm.auto import tqdm
 from mlkit.base import BaseProjection
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import log_estimator_scope
-from mlkit.utils._ops import EPS, safe_divide
+from mlkit.utils._ops import NumericalConstants, safe_divide
 from mlkit.utils._typing import (
     Float2D,
     MetricType,
@@ -257,15 +257,20 @@ class UMAP(BaseProjection):
         Returns:
             Fuzzy Cross-Entropy cost.
         """
-        q_safe = np.clip(q, EPS.REG, 1.0 - EPS.REG)
+        q_safe = np.clip(
+            q,
+            NumericalConstants.EPS_32,
+            1.0 - NumericalConstants.EPS_32,
+            dtype=np.float32,
+        )
 
-        nonzero1 = p > EPS.REG
+        nonzero1 = p > NumericalConstants.EPS_32
         log_ratio1 = np.zeros_like(p)
         log_ratio1[nonzero1] = np.log(
             safe_divide(p[nonzero1], q_safe[nonzero1], fill_val=1.0)
         )
 
-        nonzero2 = (1.0 - p) > EPS.REG
+        nonzero2 = (1.0 - p) > NumericalConstants.EPS_32
         log_ratio2 = np.zeros_like(p)
         log_ratio2[nonzero2] = np.log(
             safe_divide(1.0 - p[nonzero2], 1.0 - q_safe[nonzero2], fill_val=1.0)

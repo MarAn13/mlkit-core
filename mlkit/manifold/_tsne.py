@@ -9,7 +9,7 @@ from tqdm.auto import tqdm
 from mlkit.base import BaseProjection
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import log_estimator_scope
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float2D,
     MetricType,
@@ -247,9 +247,9 @@ class TSNE(BaseProjection):
         Returns:
             The KL-divergence cost.
         """
-        q_safe = np.clip(q, EPS.REG, None)
+        q_safe = np.clip(q, NumericalConstants.EPS_32, None, dtype=np.float32)
 
-        nonzero = p > EPS.REG
+        nonzero = p > NumericalConstants.EPS_32
         log_ratio = np.zeros_like(p)
         log_ratio[nonzero] = np.log(p[nonzero] / q_safe[nonzero])
 

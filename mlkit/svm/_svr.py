@@ -7,7 +7,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseRegressor
 from mlkit.utils._logging import log_estimator_scope
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -143,9 +143,9 @@ class SVR(BaseRegressor, BaseSVM):
             else:
                 # iterate over non-bound
                 mask_non_bound = (
-                    (np.abs(alphas) > EPS.FLOAT_64)
-                    & (alphas < C - EPS.FLOAT_64)
-                    & (alphas > -C + EPS.FLOAT_64)
+                    (np.abs(alphas) > NumericalConstants.ATOL_64)
+                    & (alphas < C - NumericalConstants.ATOL_64)
+                    & (alphas > -C + NumericalConstants.ATOL_64)
                 )
                 non_bound_indices = np.arange(n_samples)[mask_non_bound]
 
@@ -185,7 +185,7 @@ class SVR(BaseRegressor, BaseSVM):
             )
 
         self.support_ = np.arange(n_samples, dtype=np.int64)[
-            np.abs(alphas) > EPS.FLOAT_64
+            np.abs(alphas) > NumericalConstants.ATOL_64
         ]
         self.support_vectors_ = x[self.support_]
         self.dual_coef_ = alphas[self.support_]
@@ -282,12 +282,18 @@ class SVR(BaseRegressor, BaseSVM):
         abs_error = abs(error)
         abs_alpha = abs(alpha)
 
-        cond1 = abs_alpha <= EPS.FLOAT_64 and abs_error <= self.epsilon + self.tol
+        cond1 = (
+            abs_alpha <= NumericalConstants.ATOL_64
+            and abs_error <= self.epsilon + self.tol
+        )
         cond2 = (
-            EPS.FLOAT_64 < abs_alpha < C - EPS.FLOAT_64
+            NumericalConstants.ATOL_64 < abs_alpha < C - NumericalConstants.ATOL_64
             and self.epsilon - self.tol <= abs_error <= self.epsilon + self.tol
         )
-        cond3 = abs_alpha >= C - EPS.FLOAT_64 and abs_error >= self.epsilon - self.tol
+        cond3 = (
+            abs_alpha >= C - NumericalConstants.ATOL_64
+            and abs_error >= self.epsilon - self.tol
+        )
 
         return cond1 or cond2 or cond3
 
@@ -352,7 +358,7 @@ class SVR(BaseRegressor, BaseSVM):
 
         L = max(-C_j, s - C_i)
         H = min(C_j, s + C_i)
-        if H - L < EPS.FLOAT_64:
+        if H - L < NumericalConstants.ATOL_64:
             return bad_condition
 
         K_ii = cached_kernel[i, i]
@@ -392,9 +398,9 @@ class SVR(BaseRegressor, BaseSVM):
 
         # shift by epsilon depending on which bound alpha sits on
         # if alpha is near zero, don't shift
-        if alpha_i_new > EPS.FLOAT_64:
+        if alpha_i_new > NumericalConstants.ATOL_64:
             b1 -= self.epsilon
-        elif alpha_i_new < -EPS.FLOAT_64:
+        elif alpha_i_new < -NumericalConstants.ATOL_64:
             b1 += self.epsilon
 
         b2 = (
@@ -406,14 +412,14 @@ class SVR(BaseRegressor, BaseSVM):
 
         # shift by epsilon depending on which bound alpha sits on
         # if alpha is near zero, don't shift
-        if alpha_j_new > EPS.FLOAT_64:
+        if alpha_j_new > NumericalConstants.ATOL_64:
             b2 -= self.epsilon
-        elif alpha_j_new < -EPS.FLOAT_64:
+        elif alpha_j_new < -NumericalConstants.ATOL_64:
             b2 += self.epsilon
 
-        if -C_i < alpha_i_new < C_i and abs(alpha_i_new) > EPS.FLOAT_64:
+        if -C_i < alpha_i_new < C_i and abs(alpha_i_new) > NumericalConstants.ATOL_64:
             intercept_new = b1
-        elif -C_j < alpha_j_new < C_j and abs(alpha_j_new) > EPS.FLOAT_64:
+        elif -C_j < alpha_j_new < C_j and abs(alpha_j_new) > NumericalConstants.ATOL_64:
             intercept_new = b2
         else:
             intercept_new = (b1 + b2) / 2.0

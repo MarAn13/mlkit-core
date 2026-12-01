@@ -2,7 +2,7 @@ from typing import ClassVar
 
 import numpy as np
 
-from mlkit.utils._ops import EPS, safe_divide
+from mlkit.utils._ops import NumericalConstants, safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -88,12 +88,12 @@ class GaussianNB(BaseNB):
         self.var_ += max_var * self.var_smoothing
 
         # numerical stability
-        prior = np.clip(prior, EPS.SMOOTH, None)
+        prior = np.clip(prior, NumericalConstants.EPS_64, None)
         self.class_log_prior_ = np.log(prior)
 
     def _predict_joint_log_proba(self, x: Float2D) -> Float2D:
         # numerical stability
-        var_safe = np.clip(self.var_, EPS.SMOOTH, None)
+        var_safe = np.clip(self.var_, NumericalConstants.EPS_64, None)
         log_coef = -0.5 * np.log(2.0 * np.pi * var_safe)
         log_exp = safe_divide(
             -((x[:, np.newaxis, :] - self.mean_) ** 2), 2.0 * var_safe

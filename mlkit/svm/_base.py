@@ -5,7 +5,7 @@ from typing import ClassVar, Literal
 import numpy as np
 
 from mlkit.base import _EstimatorProtocol
-from mlkit.utils._ops import EPS
+from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -134,9 +134,9 @@ class BaseSVM(_EstimatorProtocol):
 
                 # get non-bound indices
                 mask_non_bound = (
-                    (np.abs(alphas) > EPS.FLOAT_64)
-                    & (alphas < C - EPS.FLOAT_64)
-                    & (alphas > -C + EPS.FLOAT_64)
+                    (np.abs(alphas) > NumericalConstants.ATOL_64)
+                    & (alphas < C - NumericalConstants.ATOL_64)
+                    & (alphas > -C + NumericalConstants.ATOL_64)
                 )
 
                 indices_j_parts = []

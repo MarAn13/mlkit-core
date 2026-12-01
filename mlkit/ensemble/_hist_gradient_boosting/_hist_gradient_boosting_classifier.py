@@ -13,7 +13,7 @@ from mlkit.base import (
 from mlkit.dummy import DummyClassifier
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import _LOSSES
-from mlkit.utils._ops import EPS, encode_class_labels
+from mlkit.utils._ops import NumericalConstants, encode_class_labels
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -138,8 +138,6 @@ class HistGradientBoostingClassifier(
         x_arr, y_arr, sw_arr = self._validate_data(
             x, y, sample_weight, reset=not is_warm_start
         )
-        if sw_arr is None:
-            sw_arr = np.ones(x_arr.shape[0], dtype=np.float64)
 
         target_data = encode_class_labels(y_arr)
 
@@ -168,8 +166,6 @@ class HistGradientBoostingClassifier(
                 x_val, y_val, sample_weight_val
             )
 
-            if sw_val_arr is None:
-                sw_val_arr = np.ones(x_val_arr.shape[0], dtype=np.float64)
         else:
             x_val_arr, y_val_arr, sw_val_arr = None, None, None
 
@@ -334,7 +330,7 @@ class HistGradientBoostingClassifier(
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         proba = self._predict_proba(x)
-        proba_clip = np.clip(proba, EPS.SMOOTH, None)
+        proba_clip = np.clip(proba, NumericalConstants.EPS_64, None)
         return np.log(proba_clip)
 
     def fit_predict(

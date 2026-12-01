@@ -7,7 +7,7 @@ from tqdm.auto import tqdm
 
 from mlkit.base import BaseClassifier, DecisionFunctionMixin
 from mlkit.utils._logging import log_estimator_scope
-from mlkit.utils._ops import EPS, compute_class_weight
+from mlkit.utils._ops import NumericalConstants, compute_class_weight
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -140,7 +140,9 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
                         iter_steps += 1
             else:
                 # iterate over non-bound
-                mask_non_bound = (alphas > EPS.FLOAT_64) & (alphas < C - EPS.FLOAT_64)
+                mask_non_bound = (alphas > NumericalConstants.ATOL_64) & (
+                    alphas < C - NumericalConstants.ATOL_64
+                )
                 non_bound_indices = np.arange(n_samples)[mask_non_bound]
 
                 for i in non_bound_indices:
@@ -183,7 +185,9 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
                 "SMO failed to converge within the iteration limit. Consider increasing 'max_iter' or/and 'tol'"
             )
 
-        self.support_ = np.arange(n_samples, dtype=np.int64)[alphas > EPS.FLOAT_64]
+        self.support_ = np.arange(n_samples, dtype=np.int64)[
+            alphas > NumericalConstants.ATOL_64
+        ]
         self.support_vectors_ = x[self.support_]
         self.dual_coef_ = alphas[self.support_] * y[self.support_]
         self.intercept_ = intercept
@@ -280,12 +284,14 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
         Returns:
             `True` if KKT conditions are strictly satisfied, `False` otherwise.
         """
-        cond1 = alpha <= EPS.FLOAT_64 and error_y >= -self.tol
+        cond1 = alpha <= NumericalConstants.ATOL_64 and error_y >= -self.tol
         cond2 = (
-            EPS.FLOAT_64 < alpha < C - EPS.FLOAT_64
-            and -self.tol - EPS.FLOAT_64 <= error_y <= self.tol + EPS.FLOAT_64
+            NumericalConstants.ATOL_64 < alpha < C - NumericalConstants.ATOL_64
+            and -self.tol - NumericalConstants.ATOL_64
+            <= error_y
+            <= self.tol + NumericalConstants.ATOL_64
         )
-        cond3 = alpha >= C - EPS.FLOAT_64 and error_y <= self.tol
+        cond3 = alpha >= C - NumericalConstants.ATOL_64 and error_y <= self.tol
 
         return cond1 or cond2 or cond3
 
@@ -337,7 +343,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
             L = max(0.0, alpha_i + alpha_j - C_i)
             H = min(C_j, alpha_i + alpha_j)
 
-        if H - L < EPS.FLOAT_64:
+        if H - L < NumericalConstants.ATOL_64:
             return bad_condition
 
         K_ii = cached_kernel[i, i]
@@ -388,7 +394,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
 
         # compute intercept bounds
         b1, b2 = None, None
-        if EPS.FLOAT_64 < alpha_i_new < C_i - EPS.FLOAT_64:
+        if NumericalConstants.ATOL_64 < alpha_i_new < C_i - NumericalConstants.ATOL_64:
             b1 = (
                 intercept
                 - E_i
@@ -396,7 +402,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
                 - y_j * (alpha_j_new - alpha_j) * K_ij
             )
 
-        if EPS.FLOAT_64 < alpha_j_new < C_j - EPS.FLOAT_64:
+        if NumericalConstants.ATOL_64 < alpha_j_new < C_j - NumericalConstants.ATOL_64:
             b2 = (
                 intercept
                 - E_j
@@ -515,7 +521,6 @@ class SVC(BaseClassifier, DecisionFunctionMixin):
             class_weight_meta=self.class_weight,
             y=self.classes_[y],
             classes=self.classes_,
-            return_sample_weight=True,
         )
         sample_weight *= self.class_weight_
 

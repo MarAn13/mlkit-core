@@ -39,7 +39,8 @@ class VerboseLevel(IntEnum):
 
 
 type MetricType = (
-    Literal["manhattan", "euclidean", "minkowski", "precomputed"] | Callable[..., Any]
+    Literal["manhattan", "euclidean", "minkowski", "precomputed"]
+    | Callable[[Float2D, Float2D | None], Float2D]
 )
 type RandomStateType = int | np.random.Generator | None
 type VerboseType = VerboseLevel | Literal[0, 1, 2]

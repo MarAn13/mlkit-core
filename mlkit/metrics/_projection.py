@@ -6,15 +6,19 @@ from mlkit.utils._typing import (
     Float2D,
     MetricType,
 )
-from mlkit.utils._validation import Interval, _check_array, validate_params
+from mlkit.utils._validation import (
+    Interval,
+    _validate_array,
+    validate_params,
+)
 
 from ._pairwise import pairwise_distances
 
 
 def _check_embeddings(x: ArrayLike, x_emb: ArrayLike) -> tuple[Float2D, Float2D]:
     """Validates feature matrix in input and embedding space."""
-    x_arr = _check_array(x, ensure_2d=True)
-    x_emb_arr = _check_array(x_emb, ensure_2d=True)
+    x_arr = _validate_array(x, ndim=2, dtype=np.float64)
+    x_emb_arr = _validate_array(x_emb, ndim=2, dtype=np.float64)
 
     if len(x_arr) != len(x_emb_arr):
         raise ValueError(
