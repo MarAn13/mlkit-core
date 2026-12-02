@@ -148,8 +148,7 @@ class AdaBoostClassifier(
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
-        class_idx = proba.argmax(axis=1)
-        return self.classes_[class_idx]
+        return proba.argmax(axis=1)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         n_samples = x.shape[0]

@@ -73,8 +73,7 @@ class DummyClassifier(BaseClassifier, ProbabilityMixin, _RandomStateMixin):
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
-        preds = np.argmax(proba, axis=1)
-        return self.classes_[preds]
+        return np.argmax(proba, axis=1)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         n_samples = x.shape[0]

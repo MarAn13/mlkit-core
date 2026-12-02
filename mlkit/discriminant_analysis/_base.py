@@ -5,12 +5,7 @@ import numpy as np
 
 from mlkit.base import BaseClassifier, DecisionFunctionMixin, ProbabilityMixin
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import (
-    Float1D,
-    Float2D,
-    Float3D,
-    Int1D,
-)
+from mlkit.utils._typing import ClassLabels1D, Float1D, Float2D, Float3D, Int1D
 from mlkit.utils._validation import Interval
 
 
@@ -165,8 +160,7 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin, ABC):
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
-        class_idx = proba.argmax(axis=1)
-        return self.classes_[class_idx]
+        return proba.argmax(axis=1)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         log_p_xy = self._compute_log_gaussian_pdf(x)

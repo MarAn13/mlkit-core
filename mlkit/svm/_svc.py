@@ -439,8 +439,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
 
     def _predict(self, x: Float2D) -> Int1D:
         scores = self._decision_function(x)
-        class_idx = np.where(scores >= 0.0, 1, 0)
-        return self.classes_[class_idx]
+        return np.where(scores >= 0.0, 1, 0)
 
 
 class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixin):
@@ -634,5 +633,4 @@ class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixi
             preds_mapped = np.where(preds == 0, c1, c2)
             votes[indices, preds_mapped] += 1
 
-        class_idx = votes.argmax(axis=1)
-        return self.classes_[class_idx]
+        return votes.argmax(axis=1)

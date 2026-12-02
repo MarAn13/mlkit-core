@@ -15,6 +15,7 @@ from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._ops import NumericalConstants, encode_class_labels
 from mlkit.utils._typing import (
+    ClassLabels1D,
     Float1D,
     Float2D,
     Int1D,
@@ -315,8 +316,7 @@ class HistGradientBoostingClassifier(
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
-        class_idx = proba.argmax(axis=-1)
-        return self.classes_[class_idx]
+        return proba.argmax(axis=-1)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         scores = self.decision_function(x)
@@ -342,7 +342,7 @@ class HistGradientBoostingClassifier(
         x_val: ArrayLike | None = None,
         y_val: ArrayLike | None = None,
         sample_weight_val: ArrayLike | None = None,
-    ) -> Int1D:
+    ) -> ClassLabels1D:
         self.fit(
             x,
             y,

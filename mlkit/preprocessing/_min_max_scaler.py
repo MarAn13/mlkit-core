@@ -1,4 +1,4 @@
-from typing import Any, ClassVar, Literal, Self
+from typing import Any, ClassVar, Literal, Never, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -15,7 +15,7 @@ from mlkit.utils._typing import Float1D, Float2D
 
 
 class MinMaxScaler(
-    _NumericValidationMixin,
+    _NumericValidationMixin[Never],
     BaseEstimator,
     TransformerMixin[Float2D],
     InverseTransformerMixin[Float2D],

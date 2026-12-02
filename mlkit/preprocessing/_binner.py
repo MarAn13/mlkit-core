@@ -1,4 +1,4 @@
-from typing import Any, ClassVar, Literal, Self
+from typing import Any, ClassVar, Literal, Never, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -16,7 +16,7 @@ from mlkit.utils._validation import Interval
 
 
 class Binner(
-    _NumericValidationMixin,
+    _NumericValidationMixin[Never],
     BaseEstimator,
     TransformerMixin[Int2D],
     InverseTransformerMixin[Int2D],
