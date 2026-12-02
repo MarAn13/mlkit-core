@@ -1,4 +1,4 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from typing import ClassVar
 
 import numpy as np
@@ -12,7 +12,7 @@ from mlkit.utils._typing import (
 )
 
 
-class BaseNB(BaseClassifier, ProbabilityMixin, ABC):
+class BaseNB(BaseClassifier, ProbabilityMixin):
     """Abstract Naive Bayes (NB) implementation.
 
     Args:

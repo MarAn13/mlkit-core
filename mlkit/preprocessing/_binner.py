@@ -16,8 +16,8 @@ from mlkit.utils._validation import Interval
 
 
 class Binner(
-    _NumericValidationMixin[Never],
     BaseEstimator,
+    _NumericValidationMixin[Never],
     TransformerMixin[Int2D],
     InverseTransformerMixin[Int2D],
 ):

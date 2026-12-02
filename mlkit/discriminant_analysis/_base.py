@@ -1,15 +1,15 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from typing import ClassVar
 
 import numpy as np
 
 from mlkit.base import BaseClassifier, DecisionFunctionMixin, ProbabilityMixin
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import ClassLabels1D, Float1D, Float2D, Float3D, Int1D
+from mlkit.utils._typing import Float1D, Float2D, Float3D, Int1D
 from mlkit.utils._validation import Interval
 
 
-class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin, ABC):
+class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
     """Abstract Gaussian discriminant analysis implementation.
 
     Args:

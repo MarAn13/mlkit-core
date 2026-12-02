@@ -15,8 +15,8 @@ from mlkit.utils._typing import Float1D, Float2D
 
 
 class MinMaxScaler(
-    _NumericValidationMixin[Never],
     BaseEstimator,
+    _NumericValidationMixin[Never],
     TransformerMixin[Float2D],
     InverseTransformerMixin[Float2D],
 ):

@@ -436,7 +436,7 @@ class _VerboseMixin:
 # --- Composed Base Estimators ---
 
 
-class BaseClassifier(_NumericValidationMixin[ClassLabels1D], BaseEstimator, ABC):
+class BaseClassifier(BaseEstimator, _NumericValidationMixin[ClassLabels1D]):
     """Base abstraction for classifiers.
 
     Attributes:
@@ -497,7 +497,7 @@ class BaseClassifier(_NumericValidationMixin[ClassLabels1D], BaseEstimator, ABC)
         return accuracy(y, y_pred, sample_weight)
 
 
-class BaseRegressor(_NumericValidationMixin[Float1D], BaseEstimator, ABC):
+class BaseRegressor(BaseEstimator, _NumericValidationMixin[Float1D]):
     """Base abstraction for regressors.
 
     Attributes:
@@ -551,7 +551,7 @@ class BaseRegressor(_NumericValidationMixin[Float1D], BaseEstimator, ABC):
         return coefficient_of_determination(y, y_pred, sample_weight)
 
 
-class BaseClusterer(_NumericValidationMixin[Int1D], BaseEstimator, ABC):
+class BaseClusterer(BaseEstimator, _NumericValidationMixin[Int1D]):
     """Base abstraction for clusterers.
 
     Attributes:
@@ -586,7 +586,7 @@ class BaseClusterer(_NumericValidationMixin[Int1D], BaseEstimator, ABC):
     ) -> Int1D: ...
 
 
-class BaseProjection(_NumericValidationMixin[Never], BaseEstimator, ABC):
+class BaseProjection(BaseEstimator, _NumericValidationMixin[Never]):
     """Base abstraction for dimensionality reduction models.
 
     Attributes:
