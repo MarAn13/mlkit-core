@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, DTypeLike
 
 from ._ops import NumericalConstants
-from ._typing import ClassLabels1D, ClusterLabels1D, Float1D
+from ._typing import ClassLabels1D, Float1D, Int1D
 
 
 class Interval:
@@ -414,7 +414,7 @@ def _check_class_labels(y: ArrayLike) -> ClassLabels1D:
     return y_arr
 
 
-def _check_cluster_labels(labels: ArrayLike) -> ClusterLabels1D:
+def _check_cluster_labels(labels: ArrayLike) -> Int1D:
     """Validates 1D integer cluster labels (non-negative IDs or -1 for noise)."""
     labels_arr = _check_1d_sequence(labels)
 
