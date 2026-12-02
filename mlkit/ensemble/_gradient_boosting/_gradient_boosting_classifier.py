@@ -172,7 +172,7 @@ class GradientBoostingClassifier(
                 f"Expected target with the same classes ({self.classes_!r}) after warm start run, got {warm_classes!r}"
             )
 
-        self._fit(x_arr, y_enc, sw_arr)
+        self._fit_ensemble(x_arr, y_enc, sw_arr)
 
         return self
 
