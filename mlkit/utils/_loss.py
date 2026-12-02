@@ -20,25 +20,23 @@ class BaseLink(ABC):
 
     @abstractmethod
     def link(self, y_pred: FloatND) -> FloatND:
-        """Compute the link function g(y_pred).
+        """Compute the link function `g(y_pred)`.
 
-        The link function maps (predicted) target values to raw predictions,
-        i.e. `g(y_pred) = raw_prediction`.
+        The link function maps (predicted) target values to raw predictions, i.e. `g(y_pred) = raw_prediction`.
         """
         ...
 
     @abstractmethod
     def inverse(self, raw_prediction: FloatND) -> FloatND:
-        """Compute the inverse link function h(raw_prediction).
+        """Compute the inverse link function `h(raw_prediction)`.
 
-        The inverse link function maps raw predictions to predicted target
-        values, i.e. `h(raw_prediction) = y_pred`.
+        The inverse link function maps raw predictions to predicted target values, i.e. `h(raw_prediction) = y_pred`.
         """
         ...
 
 
 class IdentityLink(BaseLink):
-    """The identity link function g(x)=x."""
+    """The identity link function `g(x)=x`."""
 
     def link(self, y_pred: FloatND) -> FloatND:
         return y_pred
@@ -48,7 +46,7 @@ class IdentityLink(BaseLink):
 
 
 class LogLink(BaseLink):
-    """The log link function g(x)=log(x)."""
+    """The log link function `g(x)=log(x)`."""
 
     interval_y_pred = Interval(float, 0.0, np.inf, "neither")
 
@@ -60,7 +58,7 @@ class LogLink(BaseLink):
 
 
 class LogitLink(BaseLink):
-    """The logit link function g(x)=logit(x)."""
+    """The logit link function `g(x)=logit(x)`."""
 
     interval_y_pred = Interval(float, 0.0, 1.0, "neither")
 
@@ -72,7 +70,7 @@ class LogitLink(BaseLink):
 
 
 class HalfLogitLink(BaseLink):
-    """Half the logit link function g(x)=0.5 * logit(x)."""
+    """Half the logit link function `g(x)=0.5 * logit(x)`."""
 
     interval_y_pred = Interval(float, 0.0, 1.0, "neither")
 
@@ -84,7 +82,7 @@ class HalfLogitLink(BaseLink):
 
 
 class MultinomialLogit(BaseLink):
-    """The multinomial logit function g(x)=multilogit(x)."""
+    """The multinomial logit function `g(x)=multilogit(x)`."""
 
     is_multiclass = True
     interval_y_pred = Interval(float, 0.0, 1.0, "neither")
@@ -112,14 +110,18 @@ _LINKS = {
 }
 
 
-class BaseLoss(ABC):
+class BaseLoss[ArrayT: Float1D | Float2D](ABC):
     """Base class for a loss function of 1-dimensional targets.
 
-    For better generalization, y_true is assumed to be cast to floating dtype before entering any loss calculations.
+    For better generalization, `y_true` is assumed to be cast to a floating dtype before entering any loss calculations.
 
     Args:
         link: The link function.
         n_classes: The number of classes for classification, else `None`.
+
+    Attributes:
+        differentiable: Whether the loss function is twice-differentiable w.r.t. `raw_prediction` (i.e. supports exact analytical `gradient` and `hessian`).
+        is_multiclass: Whether the loss expects 2D multi-class `raw_prediction` of shape `(n_samples, n_classes)` rather than 1D of shape `(n_samples,)`.
     """
 
     differentiable = True
@@ -132,20 +134,20 @@ class BaseLoss(ABC):
     def loss(
         self,
         y_true: Float1D,
-        raw_prediction: Float1D | Float2D,
+        raw_prediction: ArrayT,
         sample_weight: Float1D | None = None,
         loss_out: Float1D | None = None,
     ) -> Float1D:
         """Compute the pointwise loss value for each input.
 
         Args:
-            y_true: True target values of shape (n_samples,).
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1) or (n_samples, n_classes).
-            sample_weight: `ndarray` of weights for each sample of shape (n_samples,).
-            loss_out: `ndarray` to store the loss of shape (n_samples,).
+            y_true: True target values of shape `(n_samples,)`.
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)` or `(n_samples, 1)` or `(n_samples, n_classes)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
+            loss_out: Container to store the loss of shape `(n_samples,)`.
 
         Returns:
-            Loss of shape (n_samples,).
+            Loss of shape `(n_samples,)`.
         """
         if loss_out is None:
             loss_out = np.empty_like(y_true, dtype=np.float64)
@@ -162,7 +164,7 @@ class BaseLoss(ABC):
     def _loss(
         self,
         y_true: Float1D,
-        raw_prediction: Float1D | Float2D,
+        raw_prediction: ArrayT,
         sample_weight: Float1D,
         loss_out: Float1D,
     ) -> Float1D:
@@ -172,20 +174,20 @@ class BaseLoss(ABC):
     def gradient(
         self,
         y_true: Float1D,
-        raw_prediction: Float1D | Float2D,
+        raw_prediction: ArrayT,
         sample_weight: Float1D | None = None,
-        gradient_out: Float1D | Float2D | None = None,
-    ) -> Float1D | Float2D:
+        gradient_out: ArrayT | None = None,
+    ) -> ArrayT:
         """Compute the pointwise gradient value for each input.
 
         Args:
-            y_true: True target values of shape (n_samples,).
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1) or (n_samples, n_classes).
-            sample_weight: `ndarray` of weights for each sample of shape (n_samples,).
-            gradient_out: `ndarray` to store the gradient of shape (n_samples,) or (n_samples, n_classes).
+            y_true: True target values of shape `(n_samples,)`.
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)` or `(n_samples, 1)` or `(n_samples, n_classes)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
+            gradient_out: Container to store the gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
 
         Returns:
-            Gradient of shape (n_samples,).
+            Gradient of shape `(n_samples,)`.
         """
         if gradient_out is None:
             if self.is_multiclass and self.n_classes is not None:
@@ -207,33 +209,33 @@ class BaseLoss(ABC):
     def _gradient(
         self,
         y_true: Float1D,
-        raw_prediction: Float1D | Float2D,
+        raw_prediction: ArrayT,
         sample_weight: Float1D,
-        gradient_out: Float1D | Float2D,
-    ) -> Float1D | Float2D:
+        gradient_out: ArrayT,
+    ) -> ArrayT:
         """Internal gradient calculation that is implemented in inheritors."""
         ...
 
     def loss_gradient(
         self,
         y_true: Float1D,
-        raw_prediction: Float1D | Float2D,
+        raw_prediction: ArrayT,
         sample_weight: Float1D | None = None,
         loss_out: Float1D | None = None,
-        gradient_out: Float1D | Float2D | None = None,
-    ) -> tuple[Float1D, Float1D | Float2D]:
+        gradient_out: ArrayT | None = None,
+    ) -> tuple[Float1D, ArrayT]:
         """Compute the pointwise loss and gradient value for each input.
 
         Args:
-            y_true: True target values of shape (n_samples,).
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1) or (n_samples, n_classes).
-            loss_out: `ndarray` to store the loss of shape (n_samples,).
-            sample_weight: `ndarray` of weights for each sample of shape (n_samples,).
-            gradient_out: `ndarray` to store the gradient of shape (n_samples,) or (n_samples, n_classes).
+            y_true: True target values of shape `(n_samples,)`.
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)` or `(n_samples, 1)` or `(n_samples, n_classes)`.
+            loss_out: Container to store the loss of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
+            gradient_out: Container to store the gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
 
         Returns:
-            Loss of shape (n_samples,).
-            Gradient of shape (n_samples,) or (n_samples, n_classes).
+            Loss of shape `(n_samples,)`.
+            Gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
         """
         loss_out = self.loss(y_true, raw_prediction, sample_weight, loss_out)
         gradient_out = self.gradient(
@@ -244,20 +246,20 @@ class BaseLoss(ABC):
     def hessian(
         self,
         y_true: Float1D,
-        raw_prediction: Float1D | Float2D,
+        raw_prediction: ArrayT,
         sample_weight: Float1D | None = None,
-        hessian_out: Float1D | Float2D | None = None,
-    ) -> Float1D | Float2D:
+        hessian_out: ArrayT | None = None,
+    ) -> ArrayT:
         """Compute the pointwise hessian value for each input.
 
         Args:
-            y_true: True target values of shape (n_samples,).
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1) or (n_samples, n_classes).
-            sample_weight: `ndarray` of weights for each sample of shape (n_samples,).
-            hessian_out: `ndarray` to store the hessian of shape (n_samples,) or (n_samples, n_classes).
+            y_true: True target values of shape `(n_samples,)`.
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)` or `(n_samples, 1)` or `(n_samples, n_classes)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
+            hessian_out: Container to store the hessian of shape `(n_samples,)` or `(n_samples, n_classes)`.
 
         Returns:
-            Hessian of shape (n_samples,) or (n_samples, n_classes).
+            Hessian of shape `(n_samples,)` or `(n_samples, n_classes)`.
         """
         if hessian_out is None:
             if self.is_multiclass and self.n_classes is not None:
@@ -278,33 +280,33 @@ class BaseLoss(ABC):
     def _hessian(
         self,
         y_true: Float1D,
-        raw_prediction: Float1D | Float2D,
+        raw_prediction: ArrayT,
         sample_weight: Float1D,
-        hessian_out: Float1D | Float2D,
-    ) -> Float1D | Float2D:
+        hessian_out: ArrayT,
+    ) -> ArrayT:
         """Internal hessian calculation that is implemented in inheritors."""
         ...
 
     def gradient_hessian(
         self,
         y_true: Float1D,
-        raw_prediction: Float1D | Float2D,
+        raw_prediction: ArrayT,
         sample_weight: Float1D | None = None,
-        gradient_out: Float1D | Float2D | None = None,
-        hessian_out: Float1D | Float2D | None = None,
-    ) -> tuple[Float1D | Float2D, Float1D | Float2D]:
+        gradient_out: ArrayT | None = None,
+        hessian_out: ArrayT | None = None,
+    ) -> tuple[ArrayT, ArrayT]:
         """Compute the pointwise gradient and hessian values for each input.
 
         Args:
-            y_true: True target values of shape (n_samples,).
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1) or (n_samples, n_classes).
-            sample_weight: `ndarray` of weights for each sample of shape (n_samples,).
-            gradient_out: `ndarray` to store the gradient of shape (n_samples,) or (n_samples, n_classes).
-            hessian_out: `ndarray` to store the hessian of shape (n_samples,) or (n_samples, n_classes).
+            y_true: True target values of shape `(n_samples,)`.
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)` or `(n_samples, 1)` or `(n_samples, n_classes)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
+            gradient_out: Container to store the gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
+            hessian_out: Container to store the hessian of shape `(n_samples,)` or `(n_samples, n_classes)`.
 
         Returns:
-            Gradient of shape (n_samples,) or (n_samples, n_classes).
-            Hessian of shape (n_samples,) or (n_samples, n_classes).
+            Gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
+            Hessian of shape `(n_samples,)` or `(n_samples, n_classes)`.
         """
         gradient_out = self.gradient(
             y_true, raw_prediction, sample_weight, gradient_out
@@ -315,15 +317,15 @@ class BaseLoss(ABC):
     def __call__(
         self,
         y_true: Float1D,
-        raw_prediction: Float1D | Float2D,
+        raw_prediction: ArrayT,
         sample_weight: Float1D | None = None,
     ) -> float:
         """Compute the weighted average loss.
 
         Args:
-            y_true: True target values of shape (n_samples,).
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1) or (n_samples, n_classes).
-            sample_weight: `ndarray` of weights for each sample of shape (n_samples,).
+            y_true: True target values of shape `(n_samples,)`.
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)` or `(n_samples, 1)` or `(n_samples, n_classes)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
 
         Returns:
             Weighted average loss.
@@ -339,7 +341,7 @@ class BaseLoss(ABC):
         )
 
 
-class HalfSquaredError(BaseLoss):
+class HalfSquaredError(BaseLoss[Float1D]):
     r"""Half squared error with identity link, for regression.
 
     Domain:
@@ -349,8 +351,9 @@ class HalfSquaredError(BaseLoss):
         `y_pred = raw_prediction`
 
     For a given sample $x_i$, half squared error is defined as:
-
-    $$\operatorname{loss}(x_i) = 0.5 \cdot (\text{y\_true}_i - \text{raw\_prediction}_i)^2$$
+    $$
+    \operatorname{loss}(x_i) = 0.5 \cdot (\text{y\_true}_i - \text{raw\_prediction}_i)^2
+    $$
     """
 
     def __init__(self) -> None:
@@ -392,7 +395,7 @@ class HalfSquaredError(BaseLoss):
         return hessian_out
 
 
-class AbsoluteError(BaseLoss):
+class AbsoluteError(BaseLoss[Float1D]):
     r"""Absolute error with identity link, for regression.
 
     Domain:
@@ -402,12 +405,11 @@ class AbsoluteError(BaseLoss):
         `y_pred = raw_prediction`
 
     For a given sample $x_i$, the absolute error is defined as:
+    $$
+    \operatorname{loss}(x_i) = \lvert \text{y\_true}_i - \text{raw\_prediction}_i \rvert
+    $$
 
-    $$\operatorname{loss}(x_i) = \lvert \text{y\_true}_i - \text{raw\_prediction}_i \rvert$$
-
-    Note that the exact hessian = 0 almost everywhere (except at one point, therefore
-    differentiable = False). Optimization routines like in HGBT, however, need a
-    hessian > 0. Therefore, we assign 1.
+    Note that the exact hessian = 0 almost everywhere (except at one point, therefore `differentiable = False`). Optimization routines like in HGBT, however, need a `hessian > 0`. Therefore, we assign 1.
     """
 
     differentiable = False
@@ -452,7 +454,7 @@ class AbsoluteError(BaseLoss):
         return hessian_out
 
 
-class HuberLoss(BaseLoss):
+class HuberLoss(BaseLoss[Float1D]):
     r"""Huber loss, for regression.
 
     Domain:
@@ -463,7 +465,6 @@ class HuberLoss(BaseLoss):
         `y_pred = raw_prediction`
 
     For a given sample $x_i$, the Huber loss is defined as:
-    
     $$
     \begin{array}{l}
     \operatorname{loss}(x_i) = \left\{ \begin{array}{ll} 
@@ -475,8 +476,7 @@ class HuberLoss(BaseLoss):
     \end{array}
     $$
 
-    Note: `HuberLoss(quantile=1)` equals `HalfSquaredError` and `HuberLoss(quantile=0)`
-    equals `delta * (AbsoluteError() - delta/2)`.
+    Note: `HuberLoss(quantile=1)` equals `HalfSquaredError` and `HuberLoss(quantile=0)` equals `delta * (AbsoluteError() - delta/2)`.
     """
 
     differentiable = False
@@ -540,7 +540,7 @@ class HuberLoss(BaseLoss):
         return abserr, delta, mask_mse, mask_mae
 
 
-class HalfGammaLoss(BaseLoss):
+class HalfGammaLoss(BaseLoss[Float1D]):
     r"""Half Gamma loss with log-link, for regression.
 
     Domain:
@@ -550,8 +550,9 @@ class HalfGammaLoss(BaseLoss):
         `y_pred = exp(raw_prediction)`
 
     For a given sample $x_i$, half Gamma deviance loss is defined as:
-
-    $$\operatorname{loss}(x_i) = \log(\frac{\exp(\text{raw\_prediction}_i)}{\text{y\_true}_i}) + \frac{\text{y\_true}}{\exp(\text{raw\_prediction}_i)} - 1$$
+    $$
+    \operatorname{loss}(x_i) = \log(\frac{\exp(\text{raw\_prediction}_i)}{\text{y\_true}_i}) + \frac{\text{y\_true}}{\exp(\text{raw\_prediction}_i)} - 1
+    $$
     """
 
     def __init__(self) -> None:
@@ -596,7 +597,7 @@ class HalfGammaLoss(BaseLoss):
         return hessian_out
 
 
-class HalfPoissonLoss(BaseLoss):
+class HalfPoissonLoss(BaseLoss[Float1D]):
     r"""Half Poisson loss with log-link, for regression.
 
     Domain:
@@ -607,8 +608,9 @@ class HalfPoissonLoss(BaseLoss):
         `y_pred = exp(raw_prediction)`
 
     For a given sample $x_i$, half the Poisson deviance is defined as:
-
-    $$\operatorname{loss}(x_i) = \text{y\_true}_i \cdot \log(\frac{\text{y\_true}_i}{\exp(\text{raw\_prediction}_i)}) - \text{y\_true}_i + \exp(\text{raw\_prediction}_i)$$
+    $$
+    \operatorname{loss}(x_i) = \text{y\_true}_i \cdot \log(\frac{\text{y\_true}_i}{\exp(\text{raw\_prediction}_i)}) - \text{y\_true}_i + \exp(\text{raw\_prediction}_i)
+    $$
     """
 
     def __init__(self) -> None:
@@ -655,7 +657,7 @@ class HalfPoissonLoss(BaseLoss):
         return hessian_out
 
 
-class BCELoss(BaseLoss):
+class BCELoss(BaseLoss[Float1D]):
     r"""Binary cross-entropy loss (equivalent to half Binomial deviance), for binary classification.
 
     Domain:
@@ -666,8 +668,9 @@ class BCELoss(BaseLoss):
         `y_pred = expit(raw_prediction)`
 
     For a given sample $x_i$, BCE loss is defined as:
-
-    $$\operatorname{loss}(x_i) = -(\text{y\_true}_i \cdot \log(\operatorname{expit}(\text{raw\_prediction}_i)) + (1.0 - \text{y_true}_i) \cdot \log(1.0 - \operatorname{expit}(\text{raw_prediction}_i)))$$
+    $$
+    \operatorname{loss}(x_i) = -(\text{y\_true}_i \cdot \log(\operatorname{expit}(\text{raw\_prediction}_i)) + (1.0 - \text{y_true}_i) \cdot \log(1.0 - \operatorname{expit}(\text{raw_prediction}_i)))
+    $$
     """
 
     is_multiclass = False
@@ -679,10 +682,10 @@ class BCELoss(BaseLoss):
         """Compute class probabilities from raw predictions.
 
         Args:
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1).
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)` or `(n_samples, 1)`.
 
         Returns:
-            Element-wise class probabilities of shape (n_samples, 2).
+            Element-wise class probabilities of shape `(n_samples, 2)`.
         """
         if raw_prediction.ndim == 2 and raw_prediction.shape[1] == 1:
             raw_prediction = raw_prediction.squeeze(1)
@@ -698,18 +701,18 @@ class BCELoss(BaseLoss):
         gradient_out: Float1D | None = None,
         proba_out: Float2D | None = None,
     ) -> tuple[Float1D, Float2D]:
-        """Compute gradient and class probabilities fow raw_prediction.
+        """Compute gradient and class probabilities fow `raw_prediction`.
 
         Args:
-            y_true: True target values of shape (n_samples,).
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,).
-            sample_weight: `ndarray` of weights for each sample of shape (n_samples,).
-            gradient_out: `ndarray` to store the gradients of shape (n_samples,).
-            proba_out: `ndarray` to store the probabilities of shape (n_samples, 2).
+            y_true: True target values of shape `(n_samples,)`.
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
+            gradient_out: Container to store the gradients of shape `(n_samples,)`.
+            proba_out: Container to store the probabilities of shape `(n_samples, 2)`.
 
         Returns:
-            Gradient of shape (n_samples,).
-            Probabilities of shape (n_samples, 2).
+            Gradient of shape `(n_samples,)`.
+            Probabilities of shape `(n_samples, 2)`.
         """
         gradient_out = self.gradient(
             y_true, raw_prediction, sample_weight, gradient_out
@@ -763,7 +766,7 @@ class BCELoss(BaseLoss):
         return hessian_out
 
 
-class CrossEntropyLoss(BaseLoss):
+class CrossEntropyLoss(BaseLoss[Float2D]):
     r"""Categorical cross-entropy loss (equivalent to half Multinomial deviance), for multiclass classification.
 
     Domain:
@@ -774,8 +777,9 @@ class CrossEntropyLoss(BaseLoss):
         `y_pred = softmax(raw_prediction)`
 
     For a given sample $x_i$, cross-entropy loss is defined as:
-
-    $$\operatorname{loss}(x_i) = -\sum_{k=1}^{\text{n\_classes}} (\text{y\_true}_{ik} \cdot \log(\operatorname{softmax}(\text{raw\_prediction}_{ik})))$$
+    $$
+    \operatorname{loss}(x_i) = -\sum_{k=1}^{\text{n\_classes}} (\text{y\_true}_{ik} \cdot \log(\operatorname{softmax}(\text{raw\_prediction}_{ik})))
+    $$
     """
 
     is_multiclass = True
@@ -784,13 +788,13 @@ class CrossEntropyLoss(BaseLoss):
         super().__init__(link=MultinomialLogit(), n_classes=n_classes)
 
     def predict_proba(self, raw_prediction: Float2D) -> Float2D:
-        """Predict probabilities.
+        """Compute class probabilities from raw predictions.
 
         Args:
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples, n_classes).
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples, n_classes)`.
 
         Returns:
-            Element-wise class probabilities of shape (n_samples, n_classes).
+            Element-wise class probabilities of shape `(n_samples, n_classes)`.
         """
         return self.link.inverse(raw_prediction)
 
@@ -802,18 +806,18 @@ class CrossEntropyLoss(BaseLoss):
         gradient_out: Float2D | None = None,
         proba_out: Float2D | None = None,
     ) -> tuple[Float2D, Float2D]:
-        """Compute gradient and class probabilities fow raw_prediction.
+        """Compute gradient and class probabilities fow `raw_prediction`.
 
         Args:
-            y_true: True target values of shape (n_samples,).
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples, n_classes).
-            sample_weight: `ndarray` of weights for each sample of shape (n_samples,).
-            gradient_out: `ndarray` to store the gradients of shape (n_samples, n_classes).
-            proba_out: `ndarray` to store the probabilities of shape (n_samples, n_classes).
+            y_true: True target values of shape `(n_samples,)`.
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples, n_classes)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
+            gradient_out: Container to store the gradients of shape `(n_samples, n_classes)`.
+            proba_out: Container to store the probabilities of shape `(n_samples, n_classes)`.
 
         Returns:
-            Gradient of shape (n_samples, n_classes).
-            Probabilities of shape (n_samples, n_classes).
+            Gradient of shape `(n_samples, n_classes)`.
+            Probabilities of shape `(n_samples, n_classes)`.
         """
         gradient_out = self.gradient(
             y_true, raw_prediction, sample_weight, gradient_out
@@ -871,7 +875,7 @@ class CrossEntropyLoss(BaseLoss):
         return hessian_out
 
 
-class ExponentialLoss(BaseLoss):
+class ExponentialLoss(BaseLoss[Float1D]):
     r"""Exponential loss with half logit link, for binary classification.
 
     Domain:
@@ -882,8 +886,9 @@ class ExponentialLoss(BaseLoss):
         `y_pred = expit(2 * raw_prediction)`
 
     For a given sample $x_i$, the exponential loss is defined as:
-
-    $$\operatorname{loss}(x_i) = \text{y\_true}_i \cdot \exp(-\text{raw\_prediction}_i) + (1.0 - \text{y\_true}_i) \cdot \exp(\text{raw\_prediction}_i)$$
+    $$
+    \operatorname{loss}(x_i) = \text{y\_true}_i \cdot \exp(-\text{raw\_prediction}_i) + (1.0 - \text{y\_true}_i) \cdot \exp(\text{raw\_prediction}_i)
+    $$
     """
 
     is_multiclass = False
@@ -895,10 +900,10 @@ class ExponentialLoss(BaseLoss):
         """Compute class probabilities from raw predictions.
 
         Args:
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,) or (n_samples, 1).
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)` or `(n_samples, 1)`.
 
         Returns:
-            Element-wise class probabilities of shape (n_samples, 2).
+            Element-wise class probabilities of shape `(n_samples, 2)`.
         """
         if raw_prediction.ndim == 2 and raw_prediction.shape[1] == 1:
             raw_prediction = raw_prediction.squeeze(1)
@@ -914,18 +919,18 @@ class ExponentialLoss(BaseLoss):
         gradient_out: Float1D | None = None,
         proba_out: Float2D | None = None,
     ) -> tuple[Float1D, Float2D]:
-        """Compute gradient and class probabilities fow raw_prediction.
+        """Compute gradient and class probabilities fow `raw_prediction`.
 
         Args:
-            y_true: True target values of shape (n_samples,).
-            raw_prediction: Raw prediction values (in link space) of shape (n_samples,).
-            sample_weight: `ndarray` of weights for each sample of shape (n_samples,).
-            gradient_out: `ndarray` to store the gradients of shape (n_samples,).
-            proba_out: `ndarray` to store the probabilities of shape (n_samples, 2).
+            y_true: True target values of shape `(n_samples,)`.
+            raw_prediction: Raw prediction values (in link space) of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`.
+            gradient_out: Container to store the gradients of shape `(n_samples,)`.
+            proba_out: Container to store the probabilities of shape `(n_samples, 2)`.
 
         Returns:
-            Gradient of shape (n_samples,).
-            Probabilities of shape (n_samples, 2).
+            Gradient of shape `(n_samples,)`.
+            Probabilities of shape `(n_samples, 2)`.
         """
         gradient_out = self.gradient(
             y_true, raw_prediction, sample_weight, gradient_out
