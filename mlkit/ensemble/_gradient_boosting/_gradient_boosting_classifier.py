@@ -264,7 +264,7 @@ class GradientBoostingClassifier(
 
         return proba
 
-    def _get_warm_start_prediction(self, x: Float2D) -> Float1D | Float2D:
+    def _get_warm_start_prediction(self, x: Float2D) -> Float2D:
         return self._decision_function(x)
 
     def _apply_gamma(
@@ -314,7 +314,7 @@ class GradientBoostingClassifier(
 
         return ensemble_node_ids
 
-    def _decision_function(self, x: Float2D) -> Float1D | Float2D:
+    def _decision_function(self, x: Float2D) -> Float2D:
         proba = self._get_init_prediction(x, fit=False)
 
         # take positive class for binary case
@@ -331,6 +331,9 @@ class GradientBoostingClassifier(
                 stage_pred = stage_pred.squeeze(1)
 
             scores += self.learning_rate * stage_pred
+
+        if self.n_trees_per_iteration_ == 1:
+            return np.column_stack([-0.5 * scores, 0.5 * scores])
 
         return scores
 

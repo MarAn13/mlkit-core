@@ -272,9 +272,9 @@ class LogisticRegression(
         for cur_iter in range(self.max_iter):
             if self.fit_intercept:
                 # ignore dummy feature
-                y_logits = self._decision_function(X[:, 1:])
+                y_logits = self._raw_decision_function(X[:, 1:])
             else:
-                y_logits = self._decision_function(X)
+                y_logits = self._raw_decision_function(X)
 
             cost = self.loss_(y, y_logits, sample_weight)
 
@@ -441,9 +441,9 @@ class LogisticRegression(
 
                 if self.fit_intercept:
                     # ignore dummy feature
-                    b_y_logits = self._decision_function(b_X[:, 1:])
+                    b_y_logits = self._raw_decision_function(b_X[:, 1:])
                 else:
-                    b_y_logits = self._decision_function(b_X)
+                    b_y_logits = self._raw_decision_function(b_X)
 
                 self.loss_.loss_gradient(
                     y_true=b_y,
@@ -512,11 +512,19 @@ class LogisticRegression(
 
         logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
 
-    def _decision_function(self, x: Float2D) -> Float1D | Float2D:
+    def _raw_decision_function(self, x: Float2D) -> Float1D | Float2D:
+        z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
+        if z.shape[1] == 1:
+            return z.ravel()
+
+        return z
+
+    def _decision_function(self, x: Float2D) -> Float2D:
         z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
 
-        if z.ndim == 2 and z.shape[1] == 1:
-            z = z.squeeze(-1)
+        # expand to proper 2D in binary
+        if z.shape[1] == 1:
+            return np.hstack([-0.5 * z, 0.5 * z])
 
         return z
 
@@ -526,24 +534,8 @@ class LogisticRegression(
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         z = self._decision_function(x)
-
-        if self.n_components_ == 1:
-            proba_pos = expit(z)
-            proba = np.stack([1.0 - proba_pos, proba_pos], axis=1)
-        else:
-            proba = softmax(z)
-
-        return proba
+        return softmax(z, axis=-1)
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         z = self._decision_function(x)
-
-        if self.n_components_ == 1:
-            log_proba_pos = log_expit(z)
-            # because sigma(-z) = 1 - sigma(z)
-            log_proba_neg = log_expit(-z)
-            log_proba = np.stack([log_proba_neg, log_proba_pos], axis=1)
-        else:
-            log_proba = log_softmax(z)
-
-        return log_proba
+        return log_softmax(z, axis=-1)

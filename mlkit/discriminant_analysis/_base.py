@@ -136,11 +136,10 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
 
         return cov_shrink
 
-    def _decision_function(self, x: Float2D) -> Float1D | Float2D:
+    def _decision_function(self, x: Float2D) -> Float2D:
         """Apply decision function to an array of samples.
 
         The decision function is equal (up to a constant factor) to the log-posterior of the model, i.e. `log p(y = k | x)`.
-        In a binary classification setting this instead corresponds to the difference `log p(y = 1 | x) - log p(y = 0 | x)`.
         """
         log_p_xy = self._compute_log_gaussian_pdf(x)
         log_likelihood = log_p_xy + np.log(self.priors_)[:, np.newaxis]
@@ -153,10 +152,7 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
 
         log_p_yx = log_likelihood - log_p_x
 
-        if self.n_classes_ == 2:
-            return log_p_yx[1] - log_p_yx[0]
-        else:
-            return log_p_yx.T
+        return log_p_yx.T
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
