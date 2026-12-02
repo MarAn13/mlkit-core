@@ -200,13 +200,9 @@ def run_decision_function(ctx):
 
     scores = model.decision_function(x)
     assert isinstance(scores, np.ndarray), f"Expected np.ndarray, got {type(scores)}"
-    assert scores.ndim == 2 or (n_classes <= 2 and scores.ndim == 1), (
-        f"Expected 1D np.ndarray in binary and 2D np.ndarray in multiclass case, got {scores.ndim}D with n_classes={n_classes}"
-    )
-    assert scores.shape == (n_samples, n_classes) or (
-        n_classes == 2 and scores.shape == (n_samples,)
-    ), (
-        f"Expected {(n_samples, n_classes)} shape in multiclass or {(n_samples,)} shape in binary case, got {scores.shape} shape with n_classes={n_classes}"
+    assert scores.ndim == 2, f"Expected 2D np.ndarray, got {scores.ndim}D"
+    assert scores.shape == (n_samples, n_classes), (
+        f"Expected {(n_samples, n_classes)} shape, got {scores.shape} shape"
     )
     assert np.issubdtype(scores.dtype, np.floating), (
         f"Expected floating-valued confidence scores, got {scores.dtype}"

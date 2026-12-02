@@ -131,23 +131,6 @@ class CalibratedClassifier(
             if self.ensemble:
                 self.estimators_.append(estimator)
 
-        self.estimators_ = []
-        for train_indices, test_indices in kfold.split(x):
-            estimator = copy.deepcopy(self.estimator)
-            estimator.fit(
-                x[train_indices], y[train_indices], sample_weight[train_indices]
-            )
-
-            proba_raw[test_indices, :] = _predict_proba_uncalibrated(
-                estimator=estimator,
-                x=x[test_indices],
-                classes=self.classes_,
-                n_classes=self.n_classes_,
-            )
-
-            if self.ensemble:
-                self.estimators_.append(estimator)
-
         if not self.ensemble:
             estimator = copy.deepcopy(self.estimator)
             estimator.fit(x, y, sample_weight)

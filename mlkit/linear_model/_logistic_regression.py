@@ -272,9 +272,9 @@ class LogisticRegression(
         for cur_iter in range(self.max_iter):
             if self.fit_intercept:
                 # ignore dummy feature
-                y_logits = self._decision_function(X[:, 1:])
+                y_logits = self._raw_decision_function(X[:, 1:])
             else:
-                y_logits = self._decision_function(X)
+                y_logits = self._raw_decision_function(X)
 
             cost = self.loss_(y, y_logits, sample_weight)
 
@@ -441,9 +441,9 @@ class LogisticRegression(
 
                 if self.fit_intercept:
                     # ignore dummy feature
-                    b_y_logits = self._decision_function(b_X[:, 1:])
+                    b_y_logits = self._raw_decision_function(b_X[:, 1:])
                 else:
-                    b_y_logits = self._decision_function(b_X)
+                    b_y_logits = self._raw_decision_function(b_X)
 
                 self.loss_.loss_gradient(
                     y_true=b_y,
@@ -511,6 +511,13 @@ class LogisticRegression(
             )
 
         logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
+
+    def _raw_decision_function(self, x: Float2D) -> Float1D | Float2D:
+        z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
+        if z.shape[1] == 1:
+            return z.ravel()
+
+        return z
 
     def _decision_function(self, x: Float2D) -> Float2D:
         z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
