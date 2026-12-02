@@ -282,10 +282,10 @@ class HistGradientBoostingClassifier(
 
         return proba
 
-    def _get_warm_start_prediction(self, x: Float2D) -> Float1D | Float2D:
+    def _get_warm_start_prediction(self, x: Float2D) -> Float2D:
         return self._decision_function(x)
 
-    def _decision_function(self, x: Float2D) -> Float1D | Float2D:
+    def _decision_function(self, x: Float2D) -> Float2D:
         proba = self._get_init_prediction(x, fit=False)
 
         # take positive class for binary case
@@ -312,6 +312,10 @@ class HistGradientBoostingClassifier(
                     # multi-class
                     scores[:, tree_idx] += self.learning_rate * stage_preds
 
+        # expand to 2D in binary case
+        if self.n_trees_per_iteration_ == 1:
+            return np.column_stack([-0.5 * scores, 0.5 * scores])
+
         return scores
 
     def _predict(self, x: Float2D) -> Int1D:
@@ -320,13 +324,7 @@ class HistGradientBoostingClassifier(
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         scores = self.decision_function(x)
-        proba = self.loss_.link.inverse(scores)
-
-        # populate negative class in binary case
-        if proba.ndim == 1:
-            proba = np.stack([1.0 - proba, proba], axis=1)
-
-        return proba
+        return self.loss_.link.inverse(scores)
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         proba = self._predict_proba(x)

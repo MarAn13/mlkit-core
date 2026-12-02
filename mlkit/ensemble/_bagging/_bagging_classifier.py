@@ -184,12 +184,7 @@ class BaggingClassifier(
                         x[oob_mask][:, est_features]
                     )
                     class_idx = np.searchsorted(self.classes_, base_est.classes_)
-
-                    if len(base_est.classes_) == 2:
-                        scores[oob_indices, class_idx[0]] -= oob_scores
-                        scores[oob_indices, class_idx[1]] += oob_scores
-                    else:
-                        scores[oob_indices[:, np.newaxis], class_idx] += oob_scores
+                    scores[oob_indices[:, np.newaxis], class_idx] += oob_scores
 
                 case "predict_proba":
                     oob_scores = base_est.predict_proba(x[oob_mask][:, est_features])
@@ -242,12 +237,7 @@ class BaggingClassifier(
             for i in range(self.n_estimators)
         )
 
-        avg_scores = np.mean(scores_all, axis=0)
-
-        if avg_scores.ndim == 1:
-            return avg_scores[:, np.newaxis]
-
-        return avg_scores
+        return np.mean(scores_all, axis=0)
 
     def _predict(self, x: Float2D) -> Int1D:
         votes = self._get_votes(x)

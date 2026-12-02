@@ -432,14 +432,15 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
 
         return True, alpha_i_new, alpha_j_new, intercept_new
 
-    def _decision_function(self, x: Float2D) -> Float1D:
-        return (
+    def _decision_function(self, x: Float2D) -> Float2D:
+        scores = (
             self.dual_coef_ @ self.kernel_(self.support_vectors_, x) + self.intercept_
         )
+        return np.column_stack([-0.5 * scores, 0.5 * scores])
 
     def _predict(self, x: Float2D) -> Int1D:
         scores = self._decision_function(x)
-        return np.where(scores >= 0.0, 1, 0)
+        return np.argmax(scores, axis=-1)
 
 
 class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixin):
@@ -602,11 +603,12 @@ class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixi
             return self._decision_function_ovr(x)
 
     def _decision_function_ovo(self, x: Float2D) -> Float2D:
-        n_samples, n_models = x.shape[0], len(self.models_)
+        n_samples, n_models = len(x), len(self.models_)
         scores = np.zeros((n_samples, n_models), dtype=np.float64)
 
         for i, model in enumerate(self.models_):
-            scores[:, i] = model._decision_function(x)
+            model_scores = model._decision_function(x)
+            scores[:, i] = model_scores[:, 1] - model_scores[:, 0]
 
         return scores
 

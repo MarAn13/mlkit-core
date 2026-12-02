@@ -274,14 +274,7 @@ def _predict_proba_uncalibrated(
 
     elif hasattr(estimator, "decision_function"):
         scores = estimator.decision_function(x)
-
-        if scores.ndim == 1:
-            # binary
-            proba_pos = expit(scores)
-            return np.stack([1.0 - proba_pos, proba_pos], axis=1)
-        else:
-            # multiclass
-            return softmax(scores)
+        return softmax(scores, axis=-1)
 
     else:
         est_preds = estimator.predict(x)

@@ -144,8 +144,8 @@ class _ProbabilityMixinProtocol(_ClassifierProtocol, Protocol):
 
 
 class _DecisionFunctionMixinProtocol(_ClassifierProtocol, Protocol):
-    def decision_function(self, x: ArrayLike) -> Float1D | Float2D: ...
-    def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
+    def decision_function(self, x: ArrayLike) -> Float2D: ...
+    def _decision_function(self, x: Float2D) -> Float2D: ...
 
 
 class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
@@ -266,14 +266,14 @@ class DecisionFunctionMixin(ABC):
 
     def decision_function(
         self: _DecisionFunctionMixinProtocol, x: ArrayLike
-    ) -> Float1D | Float2D:
+    ) -> Float2D:
         """Evaluate the decision function for the samples in `x`.
 
         Args:
             x: Features of shape `(n_samples, n_features)`.
 
         Returns:
-            Scores of shape `(n_samples,)` in binary case and `(n_samples, n_classes)` in multiclass.
+            Scores of shape `(n_samples, n_classes)`.
         """
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x)
@@ -281,7 +281,7 @@ class DecisionFunctionMixin(ABC):
         return self._decision_function(x_arr)
 
     @abstractmethod
-    def _decision_function(self, x: Float2D) -> Float1D | Float2D: ...
+    def _decision_function(self, x: Float2D) -> Float2D: ...
 
 
 class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):

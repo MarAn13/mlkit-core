@@ -512,11 +512,12 @@ class LogisticRegression(
 
         logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
 
-    def _decision_function(self, x: Float2D) -> Float1D | Float2D:
+    def _decision_function(self, x: Float2D) -> Float2D:
         z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
 
-        if z.ndim == 2 and z.shape[1] == 1:
-            z = z.squeeze(-1)
+        # expand to proper 2D in binary
+        if z.shape[1] == 1:
+            return np.hstack([-0.5 * z, 0.5 * z])
 
         return z
 
@@ -526,24 +527,8 @@ class LogisticRegression(
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         z = self._decision_function(x)
-
-        if self.n_components_ == 1:
-            proba_pos = expit(z)
-            proba = np.stack([1.0 - proba_pos, proba_pos], axis=1)
-        else:
-            proba = softmax(z)
-
-        return proba
+        return softmax(z, axis=-1)
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
         z = self._decision_function(x)
-
-        if self.n_components_ == 1:
-            log_proba_pos = log_expit(z)
-            # because sigma(-z) = 1 - sigma(z)
-            log_proba_neg = log_expit(-z)
-            log_proba = np.stack([log_proba_neg, log_proba_pos], axis=1)
-        else:
-            log_proba = log_softmax(z)
-
-        return log_proba
+        return log_softmax(z, axis=-1)
