@@ -128,8 +128,7 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree, ProbabilityMixin)
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
-        class_idx = np.argmax(proba, axis=-1)
-        return self.classes_[class_idx]
+        return np.argmax(proba, axis=-1)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         x_node_id, _ = self.tree_.traverse(x)

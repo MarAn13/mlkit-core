@@ -5,8 +5,7 @@ from numpy.typing import ArrayLike
 
 from mlkit.utils._ops import dijkstra, safe_divide
 from mlkit.utils._typing import (
-    ClusterLabels1D,
-    ClusterLabelsLike,
+    Int1D,
     Int2D,
     MetricType,
 )
@@ -21,8 +20,8 @@ from ._pairwise import pairwise_distances
 
 
 def _check_cluster_targets(
-    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
-) -> tuple[ClusterLabels1D, ClusterLabels1D]:
+    labels_true: ArrayLike, labels_pred: ArrayLike
+) -> tuple[Int1D, Int1D]:
     """Validates and aligns ground-truth and predicted classification targets."""
     labels_true_arr = _check_cluster_labels(labels_true)
     labels_pred_arr = _check_cluster_labels(labels_pred)
@@ -35,9 +34,7 @@ def _check_cluster_targets(
     return labels_true_arr, labels_pred_arr
 
 
-def contingency_table(
-    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
-) -> Int2D:
+def contingency_table(labels_true: ArrayLike, labels_pred: ArrayLike) -> Int2D:
     """Build a contingency table describing the relationship between two clusterings.
 
     Args:
@@ -57,7 +54,7 @@ def contingency_table(
     return ct
 
 
-def rand_index(labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike) -> float:
+def rand_index(labels_true: ArrayLike, labels_pred: ArrayLike) -> float:
     """Compute the Rand Index (RI) between two clusterings.
 
     Args:
@@ -94,9 +91,7 @@ def rand_index(labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike) -
     return float((a + b) / total_pairs)
 
 
-def adjusted_rand_index(
-    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
-) -> float:
+def adjusted_rand_index(labels_true: ArrayLike, labels_pred: ArrayLike) -> float:
     """Compute the Adjusted Rand Index (ARI) between two clusterings.
 
     Args:
@@ -154,9 +149,7 @@ def _mi_from_contingency(ct: Int2D, n_samples: int) -> float:
     return mi
 
 
-def mutual_information(
-    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
-) -> float:
+def mutual_information(labels_true: ArrayLike, labels_pred: ArrayLike) -> float:
     """Compute the Mutual Information (MI) between two clusterings.
 
     Args:
@@ -180,7 +173,7 @@ def mutual_information(
 
 
 def adjusted_mutual_information(
-    labels_true: ClusterLabelsLike, labels_pred: ClusterLabelsLike
+    labels_true: ArrayLike, labels_pred: ArrayLike
 ) -> float:
     """Compute Adjusted Mutual Information (AMI) between two clusterings.
 
@@ -253,7 +246,7 @@ def adjusted_mutual_information(
 @validate_params({"metric": (MetricType,)})
 def silhouette_score(
     x: ArrayLike,
-    labels: ClusterLabelsLike,
+    labels: ArrayLike,
     metric: MetricType = "euclidean",
 ) -> float:
     """Compute the Silhouette score (mean Silhouette coefficient).
@@ -328,7 +321,7 @@ def silhouette_score(
 )
 def geodesic_silhouette_score(
     x: ArrayLike,
-    labels: ClusterLabelsLike,
+    labels: ArrayLike,
     metric: MetricType = "euclidean",
     n_neighbors: int = 10,
 ) -> float:
@@ -402,8 +395,8 @@ def geodesic_silhouette_score(
 )
 def clustering_report(
     x: ArrayLike,
-    labels_pred: ClusterLabelsLike,
-    labels_true: ClusterLabelsLike | None = None,
+    labels_pred: ArrayLike,
+    labels_true: ArrayLike | None = None,
     *,
     metric: MetricType = "euclidean",
     n_neighbors: int = 10,

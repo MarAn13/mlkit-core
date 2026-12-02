@@ -138,7 +138,17 @@ class LogisticRegression(
             return super().fit(x, y, sample_weight)
 
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=False)
-        _, _, y_enc = encode_class_labels(y_arr, self.classes_)
+        warm_classes, warm_n_classes, y_enc = encode_class_labels(y_arr)
+
+        if warm_n_classes != self.n_classes_:
+            raise ValueError(
+                f"Expected target with the same number of classes ({self.n_classes_}) after warm start run, got {warm_n_classes}"
+            )
+
+        if (warm_classes != self.classes_).any():
+            raise ValueError(
+                f"Expected target with the same classes ({self.classes_!r}) after warm start run, got {warm_classes!r}"
+            )
 
         self._fit(x_arr, y_enc, sw_arr)
 
@@ -512,8 +522,7 @@ class LogisticRegression(
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
-        cls_idx = proba.argmax(axis=1)
-        return self.classes_[cls_idx]
+        return proba.argmax(axis=1)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         z = self._decision_function(x)

@@ -17,6 +17,7 @@ from mlkit.base import (
 from mlkit.linear_model import LogisticRegression
 from mlkit.utils._ops import NumericalConstants, expit, safe_divide, softmax
 from mlkit.utils._typing import (
+    ClassLabels1D,
     Float1D,
     Float2D,
     Int1D,
@@ -205,8 +206,7 @@ class CalibratedClassifier(
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
-        class_idx = np.argmax(proba, axis=-1)
-        return self.classes_[class_idx]
+        return np.argmax(proba, axis=-1)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         n_samples = x.shape[0]

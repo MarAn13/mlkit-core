@@ -67,7 +67,7 @@ class _TextValidationMixin(ABC):
             return x_list
 
 
-class BaseTokenizer(_TextValidationMixin, BaseEstimator, ABC):
+class BaseTokenizer(_TextValidationMixin, BaseEstimator):
     """Base abstraction for tokenization classes.
 
     Args:

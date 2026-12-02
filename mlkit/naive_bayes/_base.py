@@ -1,4 +1,4 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from typing import ClassVar
 
 import numpy as np
@@ -12,7 +12,7 @@ from mlkit.utils._typing import (
 )
 
 
-class BaseNB(BaseClassifier, ProbabilityMixin, ABC):
+class BaseNB(BaseClassifier, ProbabilityMixin):
     """Abstract Naive Bayes (NB) implementation.
 
     Args:
@@ -44,8 +44,7 @@ class BaseNB(BaseClassifier, ProbabilityMixin, ABC):
 
     def _predict(self, x: Float2D) -> Int1D:
         log_joint = self._predict_joint_log_proba(x)
-        class_idx = np.argmax(log_joint, axis=1)
-        return self.classes_[class_idx]
+        return np.argmax(log_joint, axis=1)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         log_joint = self._predict_joint_log_proba(x)

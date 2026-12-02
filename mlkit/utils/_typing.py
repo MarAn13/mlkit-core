@@ -18,18 +18,6 @@ type Str1D = (
 )
 
 type ClassLabels1D = Int1D | Bool1D | Str1D
-type ClassLabelsLike = (
-    ClassLabels1D
-    | list[int]
-    | list[bool]
-    | list[str]
-    | tuple[int, ...]
-    | tuple[bool, ...]
-    | tuple[str, ...]
-)
-
-type ClusterLabels1D = Int1D
-type ClusterLabelsLike = ClusterLabels1D | list[int] | tuple[int, ...]
 
 
 class VerboseLevel(IntEnum):

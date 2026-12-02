@@ -4,7 +4,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.utils._ops import encode_class_labels, safe_divide
-from mlkit.utils._typing import ClassLabels1D, ClassLabelsLike, Float1D, Float2D
+from mlkit.utils._typing import ClassLabels1D, Float1D, Float2D
 from mlkit.utils._validation import (
     Interval,
     _check_class_labels,
@@ -14,7 +14,7 @@ from mlkit.utils._validation import (
 
 
 def _check_targets(
-    y_true: ClassLabelsLike, y_pred: ClassLabelsLike
+    y_true: ArrayLike, y_pred: ArrayLike
 ) -> tuple[ClassLabels1D, ClassLabels1D]:
     """Validates and aligns ground-truth and predicted classification targets."""
     y_true_arr = _check_class_labels(y_true)
@@ -34,11 +34,11 @@ def _check_targets(
 
 
 def _classification_counts(
-    y_true: ClassLabelsLike,
-    y_pred: ClassLabelsLike,
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
     sample_weight: ArrayLike | None = None,
     *,
-    labels: ClassLabelsLike | None = None,
+    labels: ArrayLike | None = None,
     pos_label: int | bool | str = 1,
     average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
 ) -> tuple[Float1D, Float1D, Float1D, Float1D, Float1D]:
@@ -139,11 +139,11 @@ def _average_scores(
 
 
 def confusion_matrix(
-    y_true: ClassLabelsLike,
-    y_pred: ClassLabelsLike,
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
     sample_weight: ArrayLike | None = None,
     *,
-    labels: ClassLabelsLike | None = None,
+    labels: ArrayLike | None = None,
 ) -> Float2D:
     """Compute confusion matrix.
 
@@ -188,8 +188,8 @@ def confusion_matrix(
 
 
 def accuracy(
-    y_true: ClassLabelsLike,
-    y_pred: ClassLabelsLike,
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
     sample_weight: ArrayLike | None = None,
 ) -> float:
     """Compute accuracy score.
@@ -217,8 +217,8 @@ def accuracy(
 
 @validate_params({"adjusted": (bool,)})
 def balanced_accuracy(
-    y_true: ClassLabelsLike,
-    y_pred: ClassLabelsLike,
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
     sample_weight: ArrayLike | None = None,
     *,
     adjusted: bool = False,
@@ -267,11 +267,11 @@ def balanced_accuracy(
     }
 )
 def recall(
-    y_true: ClassLabelsLike,
-    y_pred: ClassLabelsLike,
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
     sample_weight: ArrayLike | None = None,
     *,
-    labels: ClassLabelsLike | None = None,
+    labels: ArrayLike | None = None,
     pos_label: int | bool | str = 1,
     average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
 ) -> float | Float1D:
@@ -317,11 +317,11 @@ def recall(
     }
 )
 def precision(
-    y_true: ClassLabelsLike,
-    y_pred: ClassLabelsLike,
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
     sample_weight: ArrayLike | None = None,
     *,
-    labels: ClassLabelsLike | None = None,
+    labels: ArrayLike | None = None,
     pos_label: int | bool | str = 1,
     average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
 ) -> float | Float1D:
@@ -366,12 +366,12 @@ def precision(
     }
 )
 def fbeta_score(
-    y_true: ClassLabelsLike,
-    y_pred: ClassLabelsLike,
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
     sample_weight: ArrayLike | None = None,
     *,
     beta: int | float = 1,
-    labels: ClassLabelsLike | None = None,
+    labels: ArrayLike | None = None,
     pos_label: int | bool | str = 1,
     average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
 ) -> float | Float1D:
@@ -420,11 +420,11 @@ def fbeta_score(
     }
 )
 def specificity(
-    y_true: ClassLabelsLike,
-    y_pred: ClassLabelsLike,
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
     sample_weight: ArrayLike | None = None,
     *,
-    labels: ClassLabelsLike | None = None,
+    labels: ArrayLike | None = None,
     pos_label: int | bool | str = 1,
     average: Literal["binary", "micro", "macro", "weighted"] | None = "binary",
 ) -> float | Float1D:
@@ -471,11 +471,11 @@ def specificity(
     }
 )
 def classification_report(
-    y_true: ClassLabelsLike,
-    y_pred: ClassLabelsLike,
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
     sample_weight: ArrayLike | None = None,
     *,
-    labels: ClassLabelsLike | None = None,
+    labels: ArrayLike | None = None,
     target_names: list[str] | None = None,
     beta: int | float = 1.0,
     digits: int = 2,
@@ -563,10 +563,10 @@ def classification_report(
         *[
             _fmt_row(
                 f"{avg} avg",
-                _average_scores(TP, TP + FP, support, average=avg),
-                _average_scores(TP, TP + FN, support, average=avg),
-                _average_scores(f_num, f_den, support, average=avg),
-                _average_scores(TN, TN + FP, support, average=avg),
+                float(_average_scores(TP, TP + FP, support, average=avg)),
+                float(_average_scores(TP, TP + FN, support, average=avg)),
+                float(_average_scores(f_num, f_den, support, average=avg)),
+                float(_average_scores(TN, TN + FP, support, average=avg)),
                 support_total,
             )
             for avg in ("micro", "macro", "weighted")

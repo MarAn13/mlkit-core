@@ -1,7 +1,7 @@
 import functools
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Literal, Protocol, Self
+from typing import Any, Callable, ClassVar, Literal, Never, Protocol, Self, overload
 
 import joblib
 import numpy as np
@@ -16,7 +16,6 @@ from .metrics import (
 from .utils._ops import encode_class_labels
 from .utils._typing import (
     ClassLabels1D,
-    ClusterLabels1D,
     Float1D,
     Float2D,
     Int1D,
@@ -102,7 +101,7 @@ class _NumericValidationProtocol(Protocol):
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
         skip_feature_check: bool = False,
-    ) -> tuple[Float2D, ClassLabels1D | ClusterLabels1D | Float1D | None, Float1D]: ...
+    ) -> tuple[Float2D, ClassLabels1D | Int1D | Float1D | None, Float1D]: ...
 
 
 class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protocol):
@@ -314,8 +313,28 @@ class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
 # --- Private Mixins ---
 
 
-class _NumericValidationMixin:
+class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
     """Mixin that provides numerical data validation and feature-count tracking."""
+
+    @overload
+    def _validate_data(
+        self,
+        x: ArrayLike,
+        y: None = None,
+        sample_weight: ArrayLike | None = None,
+        reset: bool = False,
+        skip_feature_check: bool = False,
+    ) -> tuple[Float2D, None, Float1D]: ...
+
+    @overload
+    def _validate_data(
+        self,
+        x: ArrayLike,
+        y: ArrayLike,
+        sample_weight: ArrayLike | None = None,
+        reset: bool = False,
+        skip_feature_check: bool = False,
+    ) -> tuple[Float2D, TargetT, Float1D]: ...
 
     def _validate_data(
         self: _EstimatorProtocol,
@@ -324,7 +343,7 @@ class _NumericValidationMixin:
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
         skip_feature_check: bool = False,
-    ) -> tuple[Float2D, ClassLabels1D | ClusterLabels1D | Float1D | None, Float1D]:
+    ) -> tuple[Float2D, TargetT | None, Float1D]:
         """Validate input data, target labels, sample weights, and feature count.
 
         Args:
@@ -417,7 +436,7 @@ class _VerboseMixin:
 # --- Composed Base Estimators ---
 
 
-class BaseClassifier(_NumericValidationMixin, BaseEstimator, ABC):
+class BaseClassifier(BaseEstimator, _NumericValidationMixin[ClassLabels1D]):
     """Base abstraction for classifiers.
 
     Attributes:
@@ -428,7 +447,7 @@ class BaseClassifier(_NumericValidationMixin, BaseEstimator, ABC):
 
     _estimator_type: ClassVar[Literal["classifier"]] = "classifier"
 
-    classes_: Int1D
+    classes_: ClassLabels1D
     n_classes_: int
 
     def __init__(self) -> None:
@@ -451,14 +470,16 @@ class BaseClassifier(_NumericValidationMixin, BaseEstimator, ABC):
 
     def fit_predict(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Int1D:
+    ) -> ClassLabels1D:
         self.fit(x, y, sample_weight)
         return self.predict(x)
 
-    def predict(self, x: ArrayLike) -> Int1D:
+    def predict(self, x: ArrayLike) -> ClassLabels1D:
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x)
-        return self._predict(x_arr)
+
+        class_indices = self._predict(x_arr)
+        return self.classes_[class_indices]
 
     @abstractmethod
     def _predict(self, x: Float2D) -> Int1D: ...
@@ -468,16 +489,15 @@ class BaseClassifier(_NumericValidationMixin, BaseEstimator, ABC):
     ) -> float:
         self._check_is_fitted()
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight)
-
         return self._score(x_arr, y_arr, sw_arr)
 
-    def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float:
+    def _score(self, x: Float2D, y: ClassLabels1D, sample_weight: Float1D) -> float:
         """Compute the accuracy metric."""
-        y_pred = self._predict(x)
+        y_pred = self.predict(x)
         return accuracy(y, y_pred, sample_weight)
 
 
-class BaseRegressor(_NumericValidationMixin, BaseEstimator, ABC):
+class BaseRegressor(BaseEstimator, _NumericValidationMixin[Float1D]):
     """Base abstraction for regressors.
 
     Attributes:
@@ -531,7 +551,7 @@ class BaseRegressor(_NumericValidationMixin, BaseEstimator, ABC):
         return coefficient_of_determination(y, y_pred, sample_weight)
 
 
-class BaseClusterer(_NumericValidationMixin, BaseEstimator, ABC):
+class BaseClusterer(BaseEstimator, _NumericValidationMixin[Int1D]):
     """Base abstraction for clusterers.
 
     Attributes:
@@ -566,7 +586,7 @@ class BaseClusterer(_NumericValidationMixin, BaseEstimator, ABC):
     ) -> Int1D: ...
 
 
-class BaseProjection(_NumericValidationMixin, BaseEstimator, ABC):
+class BaseProjection(BaseEstimator, _NumericValidationMixin[Never]):
     """Base abstraction for dimensionality reduction models.
 
     Attributes:

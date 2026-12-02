@@ -13,7 +13,7 @@ from mlkit.base import (
 from mlkit.dummy import DummyClassifier
 from mlkit.tree import DecisionTreeRegressor
 from mlkit.utils._loss import _LOSSES
-from mlkit.utils._ops import NumericalConstants, safe_divide
+from mlkit.utils._ops import NumericalConstants, encode_class_labels, safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -160,8 +160,19 @@ class GradientBoostingClassifier(
             return super().fit(x, y, sample_weight)
 
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=False)
+        warm_classes, warm_n_classes, y_enc = encode_class_labels(y_arr)
 
-        self._fit_ensemble(x_arr, y_arr, sw_arr)
+        if warm_n_classes != self.n_classes_:
+            raise ValueError(
+                f"Expected target with the same number of classes ({self.n_classes_}) after warm start run, got {warm_n_classes}"
+            )
+
+        if (warm_classes != self.classes_).any():
+            raise ValueError(
+                f"Expected target with the same classes ({self.classes_!r}) after warm start run, got {warm_classes!r}"
+            )
+
+        self._fit_ensemble(x_arr, y_enc, sw_arr)
 
         return self
 
@@ -325,8 +336,7 @@ class GradientBoostingClassifier(
 
     def _predict(self, x: Float2D) -> Int1D:
         proba = self._predict_proba(x)
-        class_idx = proba.argmax(axis=-1)
-        return self.classes_[class_idx]
+        return proba.argmax(axis=-1)
 
     def _predict_proba(self, x: Float2D) -> Float2D:
         scores = self._decision_function(x)

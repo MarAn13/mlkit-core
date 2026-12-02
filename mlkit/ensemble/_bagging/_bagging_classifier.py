@@ -14,7 +14,7 @@ from mlkit.base import (
 )
 from mlkit.metrics import accuracy
 from mlkit.tree import DecisionTreeClassifier
-from mlkit.utils._ops import NumericalConstants, safe_divide
+from mlkit.utils._ops import NumericalConstants, encode_class_labels, safe_divide
 from mlkit.utils._typing import (
     Float1D,
     Float2D,
@@ -119,8 +119,19 @@ class BaggingClassifier(
             return super().fit(x, y, sample_weight)
 
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=False)
+        warm_classes, warm_n_classes, y_enc = encode_class_labels(y_arr)
 
-        self._fit(x_arr, y_arr, sw_arr)
+        if warm_n_classes != self.n_classes_:
+            raise ValueError(
+                f"Expected target with the same number of classes ({self.n_classes_}) after warm start run, got {warm_n_classes}"
+            )
+
+        if (warm_classes != self.classes_).any():
+            raise ValueError(
+                f"Expected target with the same classes ({self.classes_!r}) after warm start run, got {warm_classes!r}"
+            )
+
+        self._fit(x_arr, y_enc, sw_arr)
 
         return self
 
@@ -240,8 +251,7 @@ class BaggingClassifier(
 
     def _predict(self, x: Float2D) -> Int1D:
         votes = self._get_votes(x)
-        class_idx = votes.argmax(axis=-1)
-        return self.classes_[class_idx]
+        return votes.argmax(axis=-1)
 
     def _get_votes(self, x: Float2D) -> Int2D:
         """Computes votes using all estimators.
