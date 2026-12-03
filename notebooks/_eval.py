@@ -1,0 +1,217 @@
+import copy
+from dataclasses import dataclass
+from typing import Literal
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from numpy.typing import ArrayLike
+from sklearn.inspection import DecisionBoundaryDisplay
+
+from mlkit import metrics
+from mlkit.base import BaseEstimator
+
+ProblemType = Literal["regression", "classification", "clustering", "projection"]
+DatasetMap = dict[str, tuple[ArrayLike, ArrayLike]]
+
+
+@dataclass(slots=True)
+class FitResult:
+    model: BaseEstimator
+    y_pred: ArrayLike
+    y_proba: ArrayLike | None = None
+
+
+def _fit_one(
+    model: BaseEstimator,
+    problem: ProblemType,
+    x: ArrayLike,
+    y: ArrayLike,
+) -> FitResult:
+    m = copy.deepcopy(model)
+
+    match problem:
+        case "regression":
+            m.fit(x, y)
+            return FitResult(m, m.predict(x))
+        case "classification":
+            m.fit(x, y)
+            proba = m.predict_proba(x) if hasattr(m, "predict_proba") else None
+            return FitResult(m, m.predict(x), proba)
+        case "clustering":
+            y_pred = (
+                m.fit_predict(x) if hasattr(m, "fit_predict") else m.fit(x).predict(x)
+            )
+            return FitResult(m, y_pred)
+        case "projection":
+            y_pred = (
+                m.fit_transform(x)
+                if hasattr(m, "fit_transform")
+                else m.fit(x).transform(x)
+            )
+            return FitResult(m, y_pred)
+
+
+# --- Plotting ---
+
+
+def _plot_raw(
+    ax: plt.Axes,
+    fig: plt.Figure,
+    problem: ProblemType,
+    x: ArrayLike,
+    y: ArrayLike,
+    cmap: plt.Colormap,
+    class_names: list[str] | None = None,
+) -> None:
+    match problem:
+        case "regression":
+            ax.scatter(x.ravel(), y, color="dimgray", alpha=0.7, label="Data")
+            ax.legend()
+        case "classification" | "clustering":
+            _scatter_classes(ax, x, y, cmap, class_names)
+        case "projection":
+            sc = ax.scatter(x[:, 0], x[:, 1], x[:, 2], c=y, cmap="viridis", s=45)
+            fig.colorbar(sc, ax=ax, pad=0.1, shrink=0.6)
+            for spine in (ax.xaxis, ax.yaxis, ax.zaxis):
+                spine.set_pane_color((1.0, 1.0, 1.0, 0.0))
+
+
+def _scatter_classes(
+    ax: plt.Axes,
+    x: ArrayLike,
+    y: ArrayLike,
+    cmap: plt.Colormap,
+    class_names: list[str] | None = None,
+) -> None:
+    classes = np.unique(y)
+    names = class_names or [str(c) for c in classes]
+    n = max(1, len(names) - 1) if len(names) > 1 else 1
+
+    for i, (c, name) in enumerate(zip(classes, names)):
+        ax.scatter(
+            x[y == c, 0],
+            x[y == c, 1],
+            color=cmap(i / n),
+            label=name,
+            edgecolors="white",
+            linewidths=0.5,
+            zorder=3,
+        )
+    ax.legend()
+
+
+def _scatter_clusters(
+    ax: plt.Axes,
+    x: ArrayLike,
+    labels: ArrayLike,
+    cmap: plt.Colormap,
+) -> None:
+    unique_clusters = np.unique(labels)
+    non_noise = [c for c in unique_clusters if c != -1]
+    denom = max(1, len(non_noise) - 1)
+
+    for i, cluster_id in enumerate(unique_clusters):
+        mask = labels == cluster_id
+        is_noise = cluster_id == -1
+        ax.scatter(
+            x[mask, 0],
+            x[mask, 1],
+            color="dimgray" if is_noise else cmap(i / denom),
+            label="Noise" if is_noise else f"Cluster {cluster_id}",
+            edgecolors="white",
+            linewidths=0.5,
+            zorder=3,
+        )
+    ax.legend()
+
+
+def _plot_boundary(
+    ax: plt.Axes,
+    model: BaseEstimator,
+    x: ArrayLike,
+    response_method: str,
+    plot_method: str,
+    kw: dict,
+) -> None:
+    if not hasattr(model, "predict"):
+        return
+    DecisionBoundaryDisplay.from_estimator(
+        model,
+        x,
+        ax=ax,
+        response_method=response_method,
+        plot_method=plot_method,
+        grid_resolution=100,
+        eps=1.0,
+        **kw,
+    )
+
+
+# --- Performance ---
+
+
+def _compute_regression_metrics(
+    x: ArrayLike, y_true: ArrayLike, y_pred: ArrayLike
+) -> pd.Series:
+    return pd.Series(
+        {
+            "MSE": metrics.mean_squared_error(y_true, y_pred),
+            "RMSE": metrics.root_mean_squared_error(y_true, y_pred),
+            "MAE": metrics.mean_absolute_error(y_true, y_pred),
+            "MAPE": metrics.mean_absolute_percentage_error(y_true, y_pred),
+            "R2": metrics.coefficient_of_determination(y_true, y_pred),
+            "R2 adj": metrics.coefficient_of_determination_adjusted(
+                y_true, y_pred, n_features=x.shape[1]
+            ),
+        }
+    )
+
+
+def _compute_classification_metrics(y_true: ArrayLike, y_pred: ArrayLike) -> pd.Series:
+    p_macro = metrics.precision(y_true, y_pred, average="macro")
+    r_macro = metrics.recall(y_true, y_pred, average="macro")
+    f1_macro = metrics.fbeta_score(y_true, y_pred, beta=1, average="macro")
+
+    p_weighted = metrics.precision(y_true, y_pred, average="weighted")
+    r_weighted = metrics.recall(y_true, y_pred, average="weighted")
+    f1_weighted = metrics.fbeta_score(y_true, y_pred, beta=1, average="weighted")
+
+    return pd.Series(
+        {
+            "Accuracy": metrics.accuracy(y_true, y_pred),
+            "Balanced accuracy": metrics.balanced_accuracy(y_true, y_pred),
+            "Precision (macro)": p_macro,
+            "Recall (macro)": r_macro,
+            "F1 (macro)": f1_macro,
+            "Precision (weighted)": p_weighted,
+            "Recall (weighted)": r_weighted,
+            "F1 (weighted)": f1_weighted,
+        }
+    )
+
+
+def _compute_clustering_metrics(
+    x: ArrayLike, labels_true: ArrayLike, labels_pred: ArrayLike
+) -> pd.Series:
+    return pd.Series(
+        {
+            "RI": metrics.rand_index(labels_true, labels_pred),
+            "ARI": metrics.adjusted_rand_index(labels_true, labels_pred),
+            "MI": metrics.mutual_information(labels_true, labels_pred),
+            "AMI": metrics.adjusted_mutual_information(labels_true, labels_pred),
+            "Silhouette": metrics.silhouette_score(x, labels_pred),
+            "Geodesic Silhouette ": metrics.geodesic_silhouette_score(x, labels_pred),
+        }
+    )
+
+
+def _compute_projection_metrics(x: ArrayLike, x_emb: ArrayLike) -> pd.Series:
+    return pd.Series(
+        {
+            "Continuity": metrics.continuity(x, x_emb),
+            "Shepard Correlation": metrics.shepard_correlation(x, x_emb),
+            "Stress": metrics.stress(x, x_emb, scale=True),
+            "Trustworthiness": metrics.trustworthiness(x, x_emb),
+        }
+    )
