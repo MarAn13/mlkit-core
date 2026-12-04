@@ -123,6 +123,7 @@ class FactorAnalysis(
         self.verbose_interval = verbose_interval
         self.verbose = verbose
 
+    @log_estimator_scope
     def _fit(self, x: Float2D) -> None:
         n_samples, n_features = x.shape
 
