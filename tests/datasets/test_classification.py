@@ -23,6 +23,7 @@ KNOWN_VALIDATION_ERRORS = [
     "hypercube vertices constraint",
     "(n_features - n_informative - n_redundant - n_repeated)",
     "non-negative numeric np.ndarray for weights",
+    "Expected non-zero sum for weights",
     "numeric np.ndarray for shift",
     "positive numeric np.ndarray for scale",
 ]

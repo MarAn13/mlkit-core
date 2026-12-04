@@ -1,8 +1,9 @@
 import numpy as np
+from numpy.typing import ArrayLike
 
-from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import Float1D, Float2D, Int1D, RandomStateType
-from mlkit.utils._validation import Interval, validate_params
+from mlkit.utils._ops import NumericalConstants, safe_divide
+from mlkit.utils._typing import Float2D, Int1D, RandomStateType
+from mlkit.utils._validation import Interval, _validate_array, validate_params
 
 
 @validate_params(
@@ -14,11 +15,11 @@ from mlkit.utils._validation import Interval, validate_params
         "n_repeated": (Interval(int, 0, None, "left"),),
         "n_classes": (Interval(int, 1, None, "left"),),
         "n_clusters_per_class": (Interval(int, 1, None, "left"),),
-        "weights": (Float1D, None),
+        "weights": (ArrayLike, None),
         "flip_y": (Interval(float, 0.0, 1.0, "both"),),
         "class_sep": (Interval(float, 0.0, None, "neither"),),
-        "shift": (float, Int1D, Float1D, None),
-        "scale": (Interval(float, 0.0, None, "neither"), Int1D, Float1D, None),
+        "shift": (float, ArrayLike, None),
+        "scale": (Interval(float, 0.0, None, "neither"), ArrayLike, None),
         "shuffle": (bool,),
         "random_state": (RandomStateType,),
     }
@@ -32,11 +33,11 @@ def make_classification(
     n_repeated: int = 0,
     n_classes: int = 2,
     n_clusters_per_class: int = 2,
-    weights: Float1D | None = None,
+    weights: ArrayLike | None = None,
     flip_y: float = 0.01,
     class_sep: float = 1.0,
-    shift: float | Int1D | Float1D | None = 0.0,
-    scale: float | Int1D | Float1D | None = 1.0,
+    shift: float | ArrayLike | None = 0.0,
+    scale: float | ArrayLike | None = 1.0,
     shuffle: bool = True,
     random_state: RandomStateType = None,
 ) -> tuple[Float2D, Int1D]:
@@ -50,7 +51,7 @@ def make_classification(
         n_repeated: Number of duplicated features, drawn randomly from the informative and the redundant features.
         n_classes: Number of classes.
         n_clusters_per_class: Number of clusters per class.
-        weights: The proportions of samples assigned to each class. If `None`, then classes are balanced. If floating-valued `np.ndarray` of shape `(n_classes,)`, then the weights are normalized to sum up to 1.0.
+        weights: The proportions of samples assigned to each class. If `None`, then classes are balanced. If array-like of shape `(n_classes,)`, then the weights are normalized to sum up to 1.0.
         flip_y: The fraction of samples whose class is assigned randomly. Larger values introduce noise in the labels and make the classification task harder.
         class_sep: The factor multiplying the hypercube size. Larger values spread out the clusters/classes and make the classification task easier.
         shift: Shift features by the specified value. If `None`, then features are shifted by a random value drawn in `[-class_sep, class_sep]`. Otherwise, a scalar or `(n_features,)` shape is expected.
@@ -79,44 +80,49 @@ def make_classification(
     match weights:
         case None:
             weights_ = np.full(n_classes, fill_value=1.0 / n_classes)
-        case np.ndarray():
-            if weights.size != n_classes or (weights < 0.0).any():
+        case _:
+            weights_ = _validate_array(
+                weights, ndim=1, dtype=np.float64, allow_nan=False
+            )
+
+            if weights_.size != n_classes or (weights_ < 0.0).any():
                 raise ValueError(
                     "Expected non-negative numeric np.ndarray for weights of shape (n_classes,)"
                 )
 
+            if weights_.sum() <= NumericalConstants.EPS_64:
+                raise ValueError(
+                    f"Expected non-zero sum for weights, got {weights_.sum()}"
+                )
+
             # normalize
-            weights_ = weights / weights.sum()
+            weights_ = weights_ / weights_.sum()
 
     match shift:
         case None:
             shift_ = rng.uniform(low=-class_sep, high=class_sep + 1)
-
         case float():
             shift_ = shift
+        case _:
+            shift_ = _validate_array(shift, ndim=1, dtype=np.float64, allow_nan=False)
 
-        case np.ndarray():
-            if not np.issubdtype(shift, np.number) or shift.size != n_features:
+            if shift_.size != n_features:
                 raise ValueError(
                     "Expected numeric np.ndarray for shift with shape (n_features,)"
                 )
 
-            shift_ = shift.astype(np.float64)
-
     match scale:
         case None:
             scale_ = rng.uniform(low=1, high=101)
-
         case float():
             scale_ = scale
+        case _:
+            scale_ = _validate_array(scale, ndim=1, dtype=np.float64, allow_nan=False)
 
-        case np.ndarray():
-            if scale.size != n_features or (scale < 0.0).any():
+            if scale_.size != n_features or (scale_ <= 0.0).any():
                 raise ValueError(
                     "Expected positive numeric np.ndarray for scale with shape (n_features,)"
                 )
-
-            scale_ = scale.astype(np.float64)
 
     # sample vertices from hypercube
     # to be used as cluster centers

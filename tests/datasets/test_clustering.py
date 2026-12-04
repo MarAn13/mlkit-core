@@ -17,7 +17,7 @@ KNOWN_VALIDATION_ERRORS = {
     "BLOBS": [
         "center_box to have (min, max)",
         "positive np.ndarray for n_samples",
-        "n_samples to be a scalar integer",
+        "n_samples to be an integer-valued scalar",
         "centers of shape (n_centers, n_features)",
         "n_samples and centers to have equal length",
         "cluster_std of shape (n_clusters,)",

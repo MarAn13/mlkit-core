@@ -1,7 +1,7 @@
 import functools
 import inspect
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypeAliasType, Union, get_args, get_origin
 
 import numpy as np
@@ -164,8 +164,26 @@ def _check_numpy_generic(val: Any, shape_arg: Any, dtype_arg: Any) -> bool:
     return True
 
 
+def _check_is_array_like(val: Any) -> bool:
+    """Validate generic array-like container (lists, tuples, arrays, Series/DataFrames)."""
+    if isinstance(val, (str, bytes, bytearray)):
+        return False
+
+    if (
+        hasattr(val, "__array__")
+        or hasattr(val, "__array_interface__")
+        or hasattr(val, "__dlpack__")
+    ):
+        return getattr(val, "ndim", 1) > 0
+
+    return isinstance(val, Sequence)
+
+
 def _match_type(val: Any, expected: Any) -> bool:
     """Recursively validate a value against types, aliases, and containers."""
+    if expected is ArrayLike:
+        return _check_is_array_like(val)
+
     # unwrap type aliases
     while isinstance(expected, TypeAliasType):
         expected = expected.__value__

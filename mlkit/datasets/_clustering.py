@@ -1,15 +1,16 @@
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.utils._typing import Float1D, Float2D, Int1D, RandomStateType
-from mlkit.utils._validation import Interval, validate_params
+from mlkit.utils._validation import Interval, _validate_array, validate_params
 
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"), Int1D),
+        "n_samples": (Interval(int, 1, None, "left"), ArrayLike),
         "n_features": (Interval(int, 1, None, "left"),),
         "centers": (Interval(int, 1, None, "left"), Float2D, None),
-        "cluster_std": (Interval(float, 0.0, None, "neither"), Float1D),
+        "cluster_std": (Interval(float, 0.0, None, "neither"), ArrayLike),
         "center_box": (tuple[float, float],),
         "shuffle": (bool,),
         "random_state": (RandomStateType,),
@@ -17,11 +18,11 @@ from mlkit.utils._validation import Interval, validate_params
     }
 )
 def make_blobs(
-    n_samples: int | Int1D = 100,
+    n_samples: int | ArrayLike = 100,
     n_features: int = 2,
     *,
     centers: int | Float2D | None = None,
-    cluster_std: float | Float1D = 1.0,
+    cluster_std: float | ArrayLike = 1.0,
     center_box: tuple[float, float] = (-10.0, 10.0),
     shuffle: bool = True,
     random_state: RandomStateType = None,
@@ -32,10 +33,10 @@ def make_blobs(
     Args:
         n_samples: The total number of samples, or the number of samples per cluster.
             - if `int`, it is the total number of points equally divided among clusters
-            - if integer-valued `np.ndarray`, each element of the sequence indicates the number of samples per cluster. Expected shape is `(n_clusters,)`
+            - if array-like, each element of the sequence indicates the number of samples per cluster. Expected shape is `(n_clusters,)`
         n_features: Number of features for each sample.
         centers: The number of centers to generate, or the fixed center locations. If `n_samples` is an `int` and `centers` is `None`, 3 centers are generated. If `n_samples` is integer-value `np.ndarray`, `centers` must be either `None` or a floating-valued `np.ndarray` of length equal to the length of `n_samples`. In case of `centers` being a floating-valued `np.ndarray`, the expected shape is `(n_centers, n_features)`.
-        cluster_std: The standard deviation of the clusters. Expects a float scalar, or a floating-valued `np.ndarray` of shape `(n_clusters,)`.
+        cluster_std: The standard deviation of the clusters. Expects a float scalar, or an array-like of shape `(n_clusters,)`.
         center_box: The bounding box for each cluster center when centers are generated at random. Expected a floating-valued 2-element tuple with format `(min,max)`.
         shuffle: Shuffle the samples.
         random_state: Determines random number generation for dataset creation.
@@ -53,41 +54,46 @@ def make_blobs(
 
     match n_samples:
         case int():
-            n_samples_ = n_samples
-        case np.ndarray():
-            if (n_samples < 0).any():
+            n_samples_arr = None
+            n_samples_total = n_samples
+        case _:
+            n_samples_arr = _validate_array(
+                n_samples, ndim=1, dtype=np.int64, allow_nan=False
+            )
+
+            if (n_samples_arr < 0).any():
                 raise ValueError("Expected positive np.ndarray for n_samples")
 
-            n_samples_ = n_samples.sum()
+            n_samples_total = n_samples_arr.sum()
 
     match centers:
         case None:
-            if isinstance(n_samples, np.ndarray):
-                n_clusters = n_samples.size
-                samples_per_cluster = n_samples
-            else:
+            if n_samples_arr is None:
                 n_clusters = 3
                 samples_per_cluster = np.full(
-                    n_clusters, fill_value=n_samples_ // n_clusters, dtype=np.int64
+                    n_clusters, fill_value=n_samples_total // n_clusters, dtype=np.int64
                 )
 
-                samples_rem = n_samples_ - samples_per_cluster.sum()
+                samples_rem = n_samples_total - samples_per_cluster.sum()
                 np.add.at(
                     samples_per_cluster, rng.choice(n_clusters, size=samples_rem), 1
                 )
+            else:
+                n_clusters = n_samples_arr.size
+                samples_per_cluster = n_samples_arr
 
             centers_ = rng.uniform(*center_box, size=(n_clusters, n_features))
 
         case int():
-            if isinstance(n_samples, np.ndarray):
-                raise ValueError("Expected n_samples to be a scalar integer")
+            if n_samples_arr is not None:
+                raise ValueError("Expected n_samples to be an integer-valued scalar")
 
             n_clusters = centers
             samples_per_cluster = np.full(
-                n_clusters, fill_value=n_samples_ // n_clusters, dtype=np.int64
+                n_clusters, fill_value=n_samples_total // n_clusters, dtype=np.int64
             )
 
-            samples_rem = n_samples_ - samples_per_cluster.sum()
+            samples_rem = n_samples_total - samples_per_cluster.sum()
             np.add.at(samples_per_cluster, rng.choice(n_clusters, size=samples_rem), 1)
 
             centers_ = rng.uniform(*center_box, size=(n_clusters, n_features))
@@ -98,19 +104,19 @@ def make_blobs(
 
             n_clusters = centers.shape[0]
 
-            if isinstance(n_samples, np.ndarray):
-                if n_samples.size != n_clusters:
+            if n_samples_arr is not None:
+                if n_samples_arr.size != n_clusters:
                     raise ValueError(
                         "Expected n_samples and centers to have equal length"
                     )
 
-                samples_per_cluster = n_samples
+                samples_per_cluster = n_samples_arr
             else:
                 samples_per_cluster = np.full(
-                    n_clusters, fill_value=n_samples_ // n_clusters, dtype=np.int64
+                    n_clusters, fill_value=n_samples_total // n_clusters, dtype=np.int64
                 )
 
-                samples_rem = n_samples_ - samples_per_cluster.sum()
+                samples_rem = n_samples_total - samples_per_cluster.sum()
                 np.add.at(
                     samples_per_cluster, rng.choice(n_clusters, size=samples_rem), 1
                 )
@@ -120,13 +126,15 @@ def make_blobs(
     match cluster_std:
         case float():
             cluster_std_ = np.full(n_clusters, fill_value=cluster_std, dtype=np.float64)
-        case np.ndarray():
-            if cluster_std.size != n_clusters:
+        case _:
+            cluster_std_ = _validate_array(
+                cluster_std, ndim=1, dtype=np.float64, allow_nan=False
+            )
+
+            if cluster_std_.size != n_clusters:
                 raise ValueError("Expected cluster_std of shape (n_clusters,)")
 
-            cluster_std_ = cluster_std
-
-    x = np.empty((n_samples_, n_features), dtype=np.float64)
+    x = np.empty((n_samples_total, n_features), dtype=np.float64)
     index_k = 0
     for k in range(n_clusters):
         samples_k = samples_per_cluster[k]
@@ -141,7 +149,7 @@ def make_blobs(
     y = np.arange(n_clusters, dtype=np.int64).repeat(samples_per_cluster)
 
     if shuffle:
-        indices = np.arange(n_samples_)
+        indices = np.arange(n_samples_total)
         rng.shuffle(indices)
         x = x[indices]
         y = y[indices]
@@ -154,19 +162,19 @@ def make_blobs(
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"), Int1D),
+        "n_samples": (Interval(int, 1, None, "left"), ArrayLike),
         "n_circles": (Interval(int, 1, None, "left"),),
-        "factor": (Interval(float, 0.0, 1.0, "neither"), Float1D),
+        "factor": (Interval(float, 0.0, 1.0, "neither"), ArrayLike),
         "noise": (Interval(float, 0.0, None, "neither"), None),
         "shuffle": (bool,),
         "random_state": (RandomStateType,),
     }
 )
 def make_circles(
-    n_samples: int | Int1D = 100,
+    n_samples: int | ArrayLike = 100,
     n_circles: int = 2,
     *,
-    factor: float | Float1D = 0.8,
+    factor: float | ArrayLike = 0.8,
     noise: float | None = None,
     shuffle: bool = True,
     random_state: RandomStateType = None,
@@ -176,11 +184,11 @@ def make_circles(
     Args:
         n_samples: The total number of samples, or the number of samples per circle.
             - if `int`, it is the total number of points generated
-            - if integer-valued `np.ndarray`, each element of the sequence indicates the number of samples per circle, starting from the outermost one. Expected shape is `(n_circles,)`
+            - if array-like, each element of the sequence indicates the number of samples per circle, starting from the outermost one. Expected shape is `(n_circles,)`
         n_circles: The number of circles to generate.
         factor: Scale factor between inner and outer circle in the range `(0, 1)`.
             - if `float`, each following circle in the sequence would have `factor * radius` where `radius` is the radius of the previous circle in the sequence
-            - if floating-valued `np.ndarray`, each element of the sequence indicates the radius factor of the `i`-th circle compared to the `i-1`-th one. For the first circle, the factor is against the base radius of 1.0. Expected shape is `(n_circles,)`
+            - if array-like, each element of the sequence indicates the radius factor of the `i`-th circle compared to the `i-1`-th one. For the first circle, the factor is against the base radius of 1.0. Expected shape is `(n_circles,)`
         noise: Standard deviation of Gaussian noise added to the data.
         shuffle: Whether to shuffle the samples.
         random_state: Determines random number generation for dataset shuffling and noise.
@@ -193,37 +201,43 @@ def make_circles(
 
     match n_samples:
         case int():
-            n_samples_ = n_samples
+            n_samples_arr = None
+            n_samples_total = n_samples
+
             samples_per_circle = np.full(
-                n_circles, fill_value=n_samples // n_circles, dtype=np.int64
+                n_circles, fill_value=n_samples_total // n_circles, dtype=np.int64
             )
-            samples_rem = n_samples - samples_per_circle.sum()
+            samples_rem = n_samples_total - samples_per_circle.sum()
             np.add.at(samples_per_circle, rng.choice(n_circles, size=samples_rem), 1)
-        case np.ndarray():
-            if n_samples.size != n_circles:
+        case _:
+            n_samples_arr = _validate_array(
+                n_samples, ndim=1, dtype=np.int64, allow_nan=False
+            )
+            n_samples_total = n_samples_arr.sum()
+
+            if n_samples_arr.size != n_circles:
                 raise ValueError("Expected n_samples length to be equal to n_circles")
 
-            if (n_samples < 0).any():
+            if (n_samples_arr <= 0).any():
                 raise ValueError("Expected positive integer-valued np.ndarray")
 
-            n_samples_ = n_samples.sum()
-            samples_per_circle = n_samples
+            samples_per_circle = n_samples_arr
 
     match factor:
         case float():
             factor_ = np.full(n_circles, fill_value=factor, dtype=np.float64)
-        case np.ndarray():
-            if factor.size != n_circles:
+        case _:
+            factor_ = _validate_array(factor, ndim=1, dtype=np.float64, allow_nan=False)
+
+            if factor_.size != n_circles:
                 raise ValueError("Expected factor length to be equal to n_circles")
 
-            if (factor < 0.0).any():
+            if (factor_ < 0.0).any():
                 raise ValueError(
                     "Expected floating-valued np.ndarray in range (0.0, 1.0)"
                 )
 
-            factor_ = factor
-
-    x = np.empty((n_samples_, 2), dtype=np.float64)
+    x = np.empty((n_samples_total, 2), dtype=np.float64)
     cur_radius = 1.0
     index_i = 0
     for i in range(n_circles):
@@ -239,12 +253,12 @@ def make_circles(
 
     # add noise
     if noise is not None:
-        x += rng.normal(scale=noise, size=(n_samples_, 2))
+        x += rng.normal(scale=noise, size=(n_samples_total, 2))
 
     y = np.arange(n_circles, dtype=np.int64).repeat(samples_per_circle)
 
     if shuffle:
-        indices = np.arange(n_samples_)
+        indices = np.arange(n_samples_total)
         rng.shuffle(indices)
         x = x[indices]
         y = y[indices]
