@@ -91,9 +91,6 @@ def plot_performance(
                     _scatter_classes(ax, x, y, cmap, class_names)
 
                 case "clustering":
-                    _plot_boundary(
-                        ax, res.model, x, "predict", plot_method, kw | {"zorder": 1}
-                    )
                     _scatter_clusters(ax, x, res.y_pred, cmap)
 
                 case "projection":
