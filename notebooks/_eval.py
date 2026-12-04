@@ -1,6 +1,7 @@
 import copy
+import warnings
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -130,22 +131,56 @@ def _plot_boundary(
     ax: plt.Axes,
     model: BaseEstimator,
     x: ArrayLike,
-    response_method: str,
-    plot_method: str,
-    kw: dict,
+    response_method: Literal["predict", "predict_proba"],
+    plot_method: Literal["pcolormesh", "contourf", "contour"],
+    kw: dict[str, Any],
 ) -> None:
-    if not hasattr(model, "predict"):
-        return
-    DecisionBoundaryDisplay.from_estimator(
-        model,
-        x,
-        ax=ax,
-        response_method=response_method,
-        plot_method=plot_method,
-        grid_resolution=100,
-        eps=1.0,
-        **kw,
+    if response_method == "predict_proba" and not hasattr(model, "predict_proba"):
+        warnings.warn(
+            f"{type(model).__name__} does not implement 'predict_proba'; falling back to 'predict'",
+            UserWarning,
+            stacklevel=2,
+        )
+        response_method = "predict"
+
+    if not hasattr(model, response_method):
+        raise ValueError(
+            f"{type(model).__name__} has neither 'predict_proba' nor 'predict'"
+        )
+
+    x_arr = np.asarray(x)
+    x0_min, x0_max = x_arr[:, 0].min() - 1.0, x_arr[:, 0].max() + 1.0
+    x1_min, x1_max = x_arr[:, 1].min() - 1.0, x_arr[:, 1].max() + 1.0
+
+    xx0, xx1 = np.meshgrid(
+        np.linspace(x0_min, x0_max, 100),
+        np.linspace(x1_min, x1_max, 100),
     )
+    grid = np.column_stack((xx0.ravel(), xx1.ravel()))
+
+    match response_method:
+        case "predict":
+            response = model.predict(grid)
+            classes = getattr(model, "classes_", None)
+            n_classes = (
+                len(classes) if classes is not None else int(np.unique(response).size)
+            )
+            disp_response = response.reshape(xx0.shape)
+        case "predict_proba":
+            proba = model.predict_proba(grid)
+            n_classes = proba.shape[1]
+            if n_classes == 2:
+                disp_response = proba[:, 1].reshape(xx0.shape)
+            else:
+                disp_response = proba.reshape(*xx0.shape, n_classes)
+
+    disp = DecisionBoundaryDisplay(
+        xx0=xx0,
+        xx1=xx1,
+        n_classes=max(n_classes, 2),  # prevent color normalization when n_classes=1
+        response=disp_response,
+    )
+    disp.plot(ax=ax, plot_method=plot_method, **kw)
 
 
 # --- Performance ---
