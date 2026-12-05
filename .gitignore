@@ -10,7 +10,7 @@ __pycache__/
 
 # user-defined
 data/
-models/
+pipelines/
 neural_network.ipynb
 
 # secrets
