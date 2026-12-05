@@ -101,6 +101,7 @@ class _NumericValidationProtocol(Protocol):
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
         skip_feature_check: bool = False,
+        allow_nan: bool = False,
     ) -> tuple[Float2D, ClassLabels1D | Int1D | Float1D | None, Float1D]: ...
 
 
@@ -151,6 +152,8 @@ class _DecisionFunctionMixinProtocol(_ClassifierProtocol, Protocol):
 class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
     _EstimatorProtocol, _NumericValidationProtocol, Protocol
 ):
+    _allow_nan: ClassVar[bool] = False
+
     def transform(self, x: ArrayLike) -> ReturnType: ...
     def _transform(self, x: Float2D) -> ReturnType: ...
 
@@ -158,6 +161,8 @@ class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
 class _InverseTransformerMixinProtocol[XType: (Float2D, Int2D)](
     _EstimatorProtocol, _NumericValidationProtocol, Protocol
 ):
+    _allow_nan: ClassVar[bool] = False
+
     def inverse_transform(self, x: ArrayLike) -> Float2D: ...
     def _inverse_transform(self, x: XType) -> Float2D: ...
 
@@ -287,9 +292,11 @@ class DecisionFunctionMixin(ABC):
 class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
     """Mixin for estimators that can transform new data."""
 
+    _allow_nan: ClassVar[bool] = False
+
     def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> ReturnType:
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, allow_nan=self._allow_nan)
         return self._transform(x_arr)
 
     @abstractmethod
@@ -299,11 +306,15 @@ class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
 class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
     """Mixin for estimators that can invert a transformation."""
 
+    _allow_nan: ClassVar[bool] = False
+
     def inverse_transform(
         self: _InverseTransformerMixinProtocol, x: ArrayLike
     ) -> Float2D:
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x, skip_feature_check=True)
+        x_arr, _, _ = self._validate_data(
+            x, skip_feature_check=True, allow_nan=self._allow_nan
+        )
         return self._inverse_transform(x_arr)
 
     @abstractmethod
@@ -324,6 +335,7 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
         skip_feature_check: bool = False,
+        allow_nan: bool = False,
     ) -> tuple[Float2D, None, Float1D]: ...
 
     @overload
@@ -334,6 +346,7 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
         skip_feature_check: bool = False,
+        allow_nan: bool = False,
     ) -> tuple[Float2D, TargetT, Float1D]: ...
 
     def _validate_data(
@@ -343,6 +356,7 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
         skip_feature_check: bool = False,
+        allow_nan: bool = False,
     ) -> tuple[Float2D, TargetT | None, Float1D]:
         """Validate input data, target labels, sample weights, and feature count.
 
@@ -352,11 +366,12 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
             sample_weight: Sample weights of shape `(n_samples,)`.
             reset: Whether to set `n_features_in_` or validate against the existing `n_features_in_`.
             skip_feature_check: Whether to skip the `n_features_in_` check when `reset=False`.
+            allow_nan: Whether `nan` values are permitted in `x`.
 
         Returns:
             Tuple of validated `(x_arr, y_arr, sw_arr)` arrays.
         """
-        x_arr = _validate_array(x, ndim=2, dtype=np.float64, allow_nan=False)
+        x_arr = _validate_array(x, ndim=2, dtype=np.float64, allow_nan=allow_nan)
         n_samples, n_features = x_arr.shape
 
         if y is not None:
