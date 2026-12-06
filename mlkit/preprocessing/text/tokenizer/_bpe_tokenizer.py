@@ -82,7 +82,8 @@ class BPETokenizer(BaseTokenizer):
         splits = {token: [c for c in token] for token in token_freqs.keys()}
 
         self.rules_ = {}
-        while len(unique_tokens) > self.vocab_size:
+        target_vocab_size = self.vocab_size - len(self.tokens_special_)
+        while len(unique_tokens) < target_vocab_size:
             pair_freqs = defaultdict(int)
             for token, freq in token_freqs.items():
                 split = splits[token]
