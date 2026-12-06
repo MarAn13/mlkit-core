@@ -7,6 +7,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from kaggle.api.kaggle_api_extended import KaggleApi
+from scipy.sparse import csr_matrix
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.impute import KNNImputer
 from sklearn.model_selection import KFold
@@ -126,7 +127,7 @@ def fetch_data(
 
 
 class TitanicFeatureProcessor(BaseEstimator, TransformerMixin):
-    """Custom sklearn transformer for Titanic dataset preprocessing."""
+    """Custom transformer for Titanic dataset features preprocessing."""
 
     imputer_: KNNImputer
     encoder_: OneHotEncoder
@@ -213,71 +214,74 @@ class TitanicTargetProcessor(BaseEstimator, TransformerMixin):
 
 
 class SMSFeatureProcessor(BaseEstimator, TransformerMixin):
-    """
-    Custom transfromer for SMS dataset features preprocessing.
-    Adheres to sklearn API for compatibility with Pipeline.
-    """
+    """Custom transfromer for SMS dataset features preprocessing."""
+
+    tokenizer_: BPETokenizer
+    embedder_: TFIDFVectorizer
+    final_columns_: list[str]
+    feature_names_out_: np.ndarray[tuple[int], np.dtype[np.str_]]
 
     def __init__(
         self,
-        tokenizer_type: Literal["classic", "modern"] = "modern",
-        max_len: int = 12,
+        max_len: int = 80,
+        vocab_size: int = 2000,
+        max_features: int = 1000,
     ) -> None:
-        self.tokenizer_type = tokenizer_type
         self.max_len = max_len
+        self.vocab_size = vocab_size
+        self.max_features = max_features
 
-        self.tokenizer_ = None
-        self.embedder_ = None
-        self.scaler_ = None
-        self.final_columns_ = None
-        self.feature_names_out_ = None
+    def _stateless_preprocess(self, x: pd.DataFrame) -> pd.Series:
+        return x["v2"].astype(str).rename("email")
 
-    def fit(self, x: pd.DataFrame, y=None) -> Self:
-        x_clean = x[["v2"]].rename(columns={"v2": "email"})
+    def fit(self, x: pd.DataFrame, y: pd.Series | None = None) -> Self:
+        x_clean = self._stateless_preprocess(x)
 
         self.tokenizer_ = BPETokenizer(
-            vocab_size=1000, stop_words="english", max_len=self.max_len
+            vocab_size=self.vocab_size,
+            stop_words="english",
+            max_len=self.max_len,
         )
-        x_clean = self.tokenizer_.fit_transform(x_clean)
+        token_ids = self.tokenizer_.fit(x_clean).encode(x_clean)
 
-        self.embedder_ = TFIDFVectorizer(max_features=1000)
-        x_clean = self.embedder_.fit_transform(x_clean)
+        self.embedder_ = TFIDFVectorizer(
+            max_df=0.95,  # drop most [PAD] tokens
+            min_df=2,  # drop rare subwords
+            max_features=self.max_features,
+            norm="l2",
+            smooth_idf=True,
+        )
+        embeddings = self.embedder_.fit_transform(token_ids)
 
         if hasattr(self.embedder_, "get_feature_names_out"):
             self.final_columns_ = list(self.embedder_.get_feature_names_out())
         else:
-            self.final_columns_ = [f"token_{i}" for i in range(x_clean.shape[1])]
+            self.final_columns_ = [f"token_{i}" for i in range(embeddings.shape[1])]
 
-        self.feature_names_out_ = np.array(self.final_columns_)
-
-        self.scaler_ = StandardScaler()
-        self.scaler_.fit(x_clean)
+        self.feature_names_out_ = np.asarray(self.final_columns_, dtype=str)
 
         return self
 
-    def transform(self, x: pd.DataFrame) -> pd.DataFrame:
-        x_clean = x[["v2"]].rename(columns={"v2": "email"})
-        x_clean = self.tokenizer_.transform(x_clean)
-        x_clean = self.embedder_.transform(x_clean)
-        x_clean = self.scaler_.transform(x_clean)
-        return pd.DataFrame(x_clean, columns=self.final_columns_, index=x.index)
+    def transform(self, x: pd.DataFrame, y: pd.Series | None = None) -> csr_matrix:
+        check_is_fitted(self, ["tokenizer_", "embedder_", "final_columns_"])
+
+        x_clean = self._stateless_preprocess(x)
+        token_ids = self.tokenizer_.encode(x_clean)
+        return self.embedder_.transform(token_ids)
 
     def get_feature_names_out(
-        self, input_features=None
+        self, input_features: list[str] | None = None
     ) -> np.ndarray[tuple[int], np.dtype[np.str_]]:
+        check_is_fitted(self, ["feature_names_out_"])
         return self.feature_names_out_
 
 
 class SMSTargetProcessor(BaseEstimator, TransformerMixin):
-    """
-    Custom transformer for SMS dataset target preprocessing.
-    Adheres to sklearn API for compatibility with Pipeline.
-    """
+    """Custom transformer for SMS dataset target preprocessing."""
 
-    def __init__(self) -> None:
-        self.encoder_ = None
+    encoder_: OneHotEncoder
 
-    def fit(self, y: pd.Series, x=None) -> Self:
+    def fit(self, y: pd.Series) -> Self:
         y_2d = np.asarray(y).reshape(-1, 1)
 
         self.encoder_ = OneHotEncoder(drop="if_binary", sparse_output=False)
@@ -286,9 +290,12 @@ class SMSTargetProcessor(BaseEstimator, TransformerMixin):
         return self
 
     def transform(self, y: pd.Series) -> pd.Series:
+        check_is_fitted(self, ["encoder_"])
+
         y_2d = np.asarray(y).reshape(-1, 1)
-        y_clean = self.encoder_.transform(y_2d)
-        return y_clean.ravel().astype(np.int64)
+        y_clean = self.encoder_.transform(y_2d).ravel().astype(np.int64)
+
+        return pd.Series(y_clean, index=y.index, name=y.name)
 
 
 class ObesityFeatureProcessor(BaseEstimator, TransformerMixin):
