@@ -136,6 +136,9 @@ class BPETokenizer(BaseTokenizer):
 
         return tokens
 
+    def _normalize_for_filter(self, token: str) -> str:
+        return token.lstrip(self.whitespace_token).lower()
+
     def _encode(self, x: list[str]) -> TokenIDSeq:
         x_norm = self._normalize(x)
         x_pt = self._pre_tokenize(x_norm)

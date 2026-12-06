@@ -140,6 +140,10 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         """
         return [sample.split() for sample in x]
 
+    def _normalize_for_filter(self, token: str) -> str:
+        """Hook for subclasses to strip special prefixes/markers before stop-word lookup."""
+        return token
+
     def _filter_tokens(self, tokens: TokenSeq) -> TokenSeq:
         """Filter out empty or invalid tokens.
 
@@ -153,7 +157,10 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         for sample in tokens:
             sample_clean = []
             for token in sample:
-                if len(token) > 0 and token not in self.stop_words_:
+                if (
+                    len(token) > 0
+                    and self._normalize_for_filter(token) not in self.stop_words_
+                ):
                     sample_clean.append(token)
 
             tokens_clean.append(sample_clean)
