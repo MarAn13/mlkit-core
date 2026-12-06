@@ -208,3 +208,7 @@ class TFIDFVectorizer(BaseEstimator):
         return csr_matrix(
             (data, (rows, cols)), shape=(n_samples, self.vocab_size_), dtype=np.float64
         )
+
+    def fit_transform(self, token_ids: TokenIDSeq) -> csr_matrix:
+        self.fit(token_ids)
+        return self.transform(token_ids)

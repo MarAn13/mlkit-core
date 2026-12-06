@@ -216,13 +216,6 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
                     self.max_len - tokens_len
                 )
 
-        sample_lengths = np.array(sample_lengths, dtype=np.int64)
-        if abs(sample_lengths.mean() - self.max_len) > self.max_len * 0.2:
-            warnings.warn(
-                f"The average representation length differs by at least 20% ({(self.max_len * 0.2):.2f}) relative to the defined max_len. \nConsider tweaking the parameter. \nMean: {sample_lengths.mean():.4f} | Min: {sample_lengths.min()} | Max: {sample_lengths.max()}",
-                stacklevel=2,
-            )
-
         return token_ids
 
     def _validate_tokens(self, tokens: TokenSeq) -> TokenSeq:
