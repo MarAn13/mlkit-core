@@ -88,7 +88,9 @@ def _build_benchmark_estimators(
                 mk_lm.LogisticRegression(penalty="l1", C=1.0, random_state=42),
                 mk_lm.LogisticRegression(penalty="l2", C=1.0, random_state=42),
                 mk_da.LDA(),
-                mk_da.QDA(),
+                # SMS Spam has fewer samples per class than TF-IDF features
+                # requiring shrinkage to avoid singular covariance matrices
+                mk_da.QDA(shrinkage=0.9) if dataset == "spam" else mk_da.QDA(),
                 mk_svm.SVC(kernel="rbf", C=1.0, random_state=42),
                 mk_nb.GaussianNB(),
                 mk_tree.DecisionTreeClassifier(max_depth=20, random_state=42),
@@ -114,7 +116,11 @@ def _build_benchmark_estimators(
                 ),
                 sk_lm.LogisticRegression(l1_ratio=0, C=1.0, random_state=42),
                 sk_da.LinearDiscriminantAnalysis(),
-                sk_da.QuadraticDiscriminantAnalysis(),
+                # SMS Spam has fewer samples per class than TF-IDF features
+                # requiring shrinkage to avoid singular covariance matrices
+                sk_da.QuadraticDiscriminantAnalysis(solver="eigen", shrinkage=0.9)
+                if dataset == "spam"
+                else sk_da.QuadraticDiscriminantAnalysis(),
                 sk_svm.SVC(kernel="rbf", C=1.0, random_state=42),
                 sk_nb.GaussianNB(),
                 sk_tree.DecisionTreeClassifier(max_depth=20, random_state=42),
