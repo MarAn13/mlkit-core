@@ -51,12 +51,13 @@ class LogisticRegression(
 
     Args:
         penalty: The regularization used.
-            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent).
-            - `"l2"`: The L2 regularization (Ridge regression).
-            - `None`: No regularization applied.
+            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent)
+            - `"l2"`: The L2 regularization (Ridge regression)
+            - `None`: No regularization applied
         solver: The algorithm used to optimize the coefficients.
-            - `"newton"`: Use the Newton-Raphson method. Recommended as the default option for small-medium datasets for faster convergence.
-            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets.
+            - `"auto"`: Automatically selects `"gradient"` when `penalty="l1"` and `"newton"` otherwise (`"l2"` or `None`)
+            - `"newton"`: Use the Newton-Raphson method. Recommended as the default option for small-medium datasets for faster convergence
+            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets
         C: Inverse of regularization strength. Smaller valuers specify stronger regularization. `C=np.inf` results in no regularization. Ignored when `penalty=None`.
         eta: Learning rate.
         tol: Tolerance for stopping criterion.
@@ -79,7 +80,7 @@ class LogisticRegression(
 
     _parameter_constraints: ClassVar[dict] = {
         "penalty": ("l1", "l2", None),
-        "solver": ("newton", "gradient"),
+        "solver": ("auto", "newton", "gradient"),
         "C": (Interval(float, 0.0, None, "neither"),),
         "eta": (Interval(float, 0.0, None, "neither"),),
         "tol": (Interval(float, 0.0, None, "left"),),
@@ -102,7 +103,7 @@ class LogisticRegression(
     def __init__(
         self,
         penalty: Literal["l1", "l2"] | None = None,
-        solver: Literal["newton", "gradient"] = "newton",
+        solver: Literal["auto", "newton", "gradient"] = "auto",
         C: float = 100.0,
         eta: float = 0.1,
         tol: float = 1e-6,
@@ -182,22 +183,32 @@ class LogisticRegression(
 
         y_float = y.astype(np.float64)
 
-        match self.solver:
+        if self.solver == "newton" and self.penalty == "l1":
+            raise ValueError(
+                "Solver 'newton' supports only 'l2' or None penalties, got 'l1'. Use solver='gradient' or solver='auto'"
+            )
+
+        effective_solver = (
+            ("gradient" if self.penalty == "l1" else "newton")
+            if self.solver == "auto"
+            else self.solver
+        )
+
+        match effective_solver:
             case "newton":
-                logger.info("Fitting using the Newton's method...")
+                logger.info("Fitting using Newton's method...")
                 self._fit_newton_method(x, y_float, sample_weight)
             case "gradient":
-                logger.info("Fitting using the gradient descent...")
+                logger.info(
+                    "Fitting using accelerated proximal gradient descent (FISTA)..."
+                )
                 self._fit_gradient(x, y_float, sample_weight)
 
     @log_estimator_scope
     def _fit_newton_method(
         self, x: Float2D, y: Float1D, sample_weight: Float1D
     ) -> None:
-        """Newton-Raphson solver.
-
-        Supports l1 and l2 penalties. For l1, a Hessian-scaled variant of the ISTA is used to avoid near-zero oscillations inherent to subgradient methods.
-        ISTA source: https://junwei-lu.github.io/bst236/chapter_optimization/proximal_gradient_descent/#example-lasso.
+        """Newton-Raphson solver for smooth objectives (`"l2"` and `None` penalties).
 
         To lower Hessian computation complexity a block-diagonal approximation is used that ignores cross-class correlations (omit the off-diagonal entries).
         The raw Hessian is computed directly from the model predictions (without expanding the hypothesis) and projected into the feature space.
@@ -224,10 +235,6 @@ class LogisticRegression(
         match self.penalty:
             case None:
                 penalty_cost = lambda w: 0.0
-                penalty_grad = lambda w: 0.0
-                penalty_hessian = 0.0
-            case "l1":
-                penalty_cost = lambda w: reg_strength * np.sum(np.abs(w))
                 penalty_grad = lambda w: 0.0
                 penalty_hessian = 0.0
             case "l2":
@@ -282,8 +289,7 @@ class LogisticRegression(
                 hessian_out=raw_hessian_view,
             )
 
-            grad[:] = X.T @ raw_grad
-            grad[:] = safe_divide(grad, sw_sum)
+            grad[:] = safe_divide(X.T @ raw_grad, sw_sum)
 
             if self.fit_intercept:
                 grad[1:] += penalty_grad(self.theta_.T)
@@ -314,13 +320,6 @@ class LogisticRegression(
                     self.theta_[k] -= newton_step_k[1:]
                 else:
                     self.theta_[k] -= newton_step_k
-
-                if self.penalty == "l1":
-                    h_diag = np.diag(H_k)[1:] if self.fit_intercept else np.diag(H_k)
-                    threshold = reg_strength / h_diag
-                    self.theta_[k] = np.sign(self.theta_[k]) * np.maximum(
-                        np.abs(self.theta_[k]) - threshold, 0.0
-                    )
 
             cost += penalty_cost(self.theta_)
 
@@ -511,7 +510,7 @@ class LogisticRegression(
 
         pbar.close()
 
-        if cur_iter == self.max_iter:
+        if cur_iter == self.max_iter - 1:
             logger.warning(
                 "Failed to converge, stopping criterion (maximum number of epochs) reached"
             )
