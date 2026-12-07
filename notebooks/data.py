@@ -496,40 +496,56 @@ class VehicleTargetProcessor(BaseEstimator, TransformerMixin):
 class ObesityFeatureProcessor(BaseEstimator, TransformerMixin):
     """Custom transformer for Obesity Levels dataset features preprocessing."""
 
-    def __init__(self, n_neighbors=17):
-        self.n_neighbors = n_neighbors
+    ordinal_encoder_: OrdinalEncoder
+    onehot_encoder_: OneHotEncoder
+    scaler_: StandardScaler
+    final_columns_: list[str]
+    feature_names_out_: np.ndarray[tuple[int], np.dtype[np.str_]]
 
-        self.onehot_cols_ = [
-            "Gender",
-            "family_history_with_overweight",
-            "FAVC",
-            "CAEC",
-            "SMOKE",
-            "SCC",
-            "CALC",
-            "MTRANS",
-        ]
-        self.onehot_encoder_ = None
-        self.scaler_ = None
-        self.final_columns_ = None
-        self.feature_names_out_ = None
+    _ORDINAL_COLS = ["CAEC", "CALC"]
+    _ORDINAL_CATEGORIES = [
+        ["no", "Sometimes", "Frequently", "Always"],
+        ["no", "Sometimes", "Frequently", "Always"],
+    ]
+    _ONEHOT_COLS = [
+        "Gender",
+        "family_history_with_overweight",
+        "FAVC",
+        "SMOKE",
+        "SCC",
+        "MTRANS",
+    ]
 
     def fit(self, x: pd.DataFrame, y: pd.Series | None = None) -> Self:
         x_clean = x.copy()
 
-        self.onehot_encoder_ = []
-        for col in self.onehot_cols_:
-            onehot = OneHotEncoder(drop="if_binary", sparse_output=False)
-            encoded_cols = onehot.fit_transform(x_clean[[col]])
-            self.onehot_encoder_.append(onehot)
+        # ordinal encoding for ranked frequency features
+        self.ordinal_encoder_ = OrdinalEncoder(
+            categories=self._ORDINAL_CATEGORIES,
+            handle_unknown="use_encoded_value",
+            unknown_value=np.nan,
+        )
+        x_clean[self._ORDINAL_COLS] = self.ordinal_encoder_.fit_transform(
+            x_clean[self._ORDINAL_COLS]
+        )
 
-            x_clean.drop(col, axis=1, inplace=True)
-            x_clean[onehot.get_feature_names_out([col])] = encoded_cols
+        # one-hot encoding for binary and nominal features
+        self.onehot_encoder_ = OneHotEncoder(
+            drop="if_binary",
+            sparse_output=False,
+            handle_unknown="ignore",
+        )
+        encoded_arr = self.onehot_encoder_.fit_transform(x_clean[self._ONEHOT_COLS])
+        encoded_cols = self.onehot_encoder_.get_feature_names_out(
+            self._ONEHOT_COLS
+        ).tolist()
 
+        x_clean = x_clean.drop(columns=self._ONEHOT_COLS)
+        x_clean[encoded_cols] = encoded_arr
         x_clean = x_clean.astype(np.float64)
 
         self.final_columns_ = x_clean.columns.tolist()
-        self.feature_names_out_ = np.array(self.final_columns_)
+        self.feature_names_out_ = np.asarray(self.final_columns_, dtype=str)
 
         self.scaler_ = StandardScaler()
         self.scaler_.fit(x_clean)
@@ -537,49 +553,77 @@ class ObesityFeatureProcessor(BaseEstimator, TransformerMixin):
         return self
 
     def transform(self, x: pd.DataFrame) -> pd.DataFrame:
+        check_is_fitted(
+            self, ["ordinal_encoder_", "onehot_encoder_", "scaler_", "final_columns_"]
+        )
+
         x_clean = x.copy()
 
-        for i, col in enumerate(self.onehot_cols_):
-            encoded_cols = self.onehot_encoder_[i].transform(x_clean[[col]])
-            x_clean.drop(col, axis=1, inplace=True)
-            x_clean[self.onehot_encoder_[i].get_feature_names_out([col])] = encoded_cols
+        x_clean[self._ORDINAL_COLS] = self.ordinal_encoder_.transform(
+            x_clean[self._ORDINAL_COLS]
+        )
 
-        x_clean = x_clean.astype(np.float64)
+        encoded_arr = self.onehot_encoder_.transform(x_clean[self._ONEHOT_COLS])
+        encoded_cols = self.onehot_encoder_.get_feature_names_out(
+            self._ONEHOT_COLS
+        ).tolist()
+
+        x_clean = x_clean.drop(columns=self._ONEHOT_COLS)
+        x_clean[encoded_cols] = encoded_arr
+
+        # Enforce exact training column order and dtype
+        x_clean = x_clean.reindex(columns=self.final_columns_, fill_value=0.0).astype(
+            np.float64
+        )
 
         scaled_arr = self.scaler_.transform(x_clean)
 
         return pd.DataFrame(scaled_arr, columns=self.final_columns_, index=x.index)
 
     def get_feature_names_out(
-        self, input_features=None
+        self, input_features: list[str] | None = None
     ) -> np.ndarray[tuple[int], np.dtype[np.str_]]:
+        check_is_fitted(self, ["feature_names_out_"])
         return self.feature_names_out_
 
 
 class ObesityTargetProcessor(BaseEstimator, TransformerMixin):
-    """Custom transformer for Obesity Levels dataset target preprocessing.
-    Adheres to sklearn API for compatibility with Pipeline.
-    """
+    """Custom transformer for Obesity Levels dataset target preprocessing."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.label_encoder_ = None
+    encoder_: OrdinalEncoder
 
-    def fit(self, y: pd.Series, x=None) -> Self:
-        self.label_encoder_ = LabelEncoder()
-        self.label_encoder_.fit(y)
+    _CLASS_ORDER = [
+        [
+            "Insufficient_Weight",
+            "Normal_Weight",
+            "Overweight_Level_I",
+            "Overweight_Level_II",
+            "Obesity_Type_I",
+            "Obesity_Type_II",
+            "Obesity_Type_III",
+        ]
+    ]
 
+    def fit(self, y: pd.Series) -> Self:
+        self.encoder_ = OrdinalEncoder(categories=self._CLASS_ORDER)
+        self.encoder_.fit(np.asarray(y).reshape(-1, 1))
         return self
 
     def transform(self, y: pd.Series) -> pd.Series:
-        y_clean_arr = self.label_encoder_.transform(y)
-        y_clean = pd.Series(y_clean_arr, index=y.index, name=y.name)
-        return y_clean.astype(np.int64)
+        check_is_fitted(self, ["encoder_"])
+        encoded_arr = (
+            self.encoder_.transform(np.asarray(y).reshape(-1, 1))
+            .ravel()
+            .astype(np.int64)
+        )
+        return pd.Series(encoded_arr, index=y.index, name=y.name)
 
     def inverse_transform(self, y: pd.Series) -> pd.Series:
-        y_clean_arr = self.label_encoder_.inverse_transform(y)
-        y_clean = pd.Series(y_clean_arr, index=y.index, name=y.name)
-        return y_clean
+        check_is_fitted(self, ["encoder_"])
+        decoded_arr = self.encoder_.inverse_transform(
+            np.asarray(y).reshape(-1, 1)
+        ).ravel()
+        return pd.Series(decoded_arr, index=y.index, name=y.name)
 
 
 def save_pipelines(
