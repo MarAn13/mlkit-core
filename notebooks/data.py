@@ -298,11 +298,203 @@ class SMSTargetProcessor(BaseEstimator, TransformerMixin):
         return pd.Series(y_clean, index=y.index, name=y.name)
 
 
+class VehicleFeatureProcessor(BaseEstimator, TransformerMixin):
+    """Custom transformer for Vehicle dataset features preprocessing."""
+
+    top_categories_: dict[str, set[str]]
+    target_encoders_: dict[str, TargetEncoder]
+    ordinal_encoders_: dict[str, OrdinalEncoder]
+    onehot_encoders_: dict[str, OneHotEncoder]
+    scaler_: StandardScaler
+    imputer_: KNNImputer
+    final_columns_: list[str]
+    feature_names_out_: np.ndarray[tuple[int], np.dtype[np.str_]]
+
+    _TARGET_COLS = ("Make", "Model", "Location", "Color")
+    _ORDINAL_CATEGORIES = {
+        "Owner": [
+            "4 or More",
+            "Fourth",
+            "Third",
+            "Second",
+            "First",
+            "UnRegistered Car",
+        ],
+        "Drivetrain": ["FWD", "AWD", "RWD"],
+    }
+    _ONEHOT_COLS = ("Transmission", "Fuel Type", "Seller Type")
+
+    def __init__(self, top_k: int = 20, n_neighbors: int = 17) -> None:
+        self.top_k = top_k
+        self.n_neighbors = n_neighbors
+
+    def _stateless_preprocess(self, x: pd.DataFrame) -> pd.DataFrame:
+        x_clean = x.copy()
+
+        # clean strings and convert to numeric
+        if "Engine" in x_clean.columns:
+            x_clean["Engine"] = pd.to_numeric(
+                x_clean["Engine"]
+                .astype("string")
+                .str.replace("cc", "", regex=False)
+                .str.strip(),
+                errors="coerce",
+            )
+
+        # extract the first matching number (for bhp/Nm)
+        for col in ("Max Power", "Max Torque"):
+            if col in x_clean.columns:
+                x_clean[col] = pd.to_numeric(
+                    x_clean[col]
+                    .astype("string")
+                    .str.extract(r"(\d+\.?\d*)", expand=False),
+                    errors="coerce",
+                )
+
+        return x_clean
+
+    def _fit_and_encode(self, x: pd.DataFrame, y: pd.Series) -> np.ndarray:
+        x_clean = self._stateless_preprocess(x)
+
+        self.top_categories_ = {}
+        self.target_encoders_ = {}
+        self.ordinal_encoders_ = {}
+        self.onehot_encoders_ = {}
+
+        # target encoding (top-k)
+        cv = KFold(n_splits=5, shuffle=True, random_state=42)
+        for col in self._TARGET_COLS:
+            if col in x_clean.columns:
+                top_vals = set(x_clean[col].value_counts().index[: self.top_k])
+                self.top_categories_[col] = top_vals
+                x_clean[col] = x_clean[col].where(x_clean[col].isin(top_vals), "Other")
+
+                enc = TargetEncoder(target_type="continuous", cv=cv)
+                x_clean[col] = enc.fit_transform(x_clean[[col]], y)
+                self.target_encoders_[col] = enc
+
+        # ordinal encoding
+        for col, cats in self._ORDINAL_CATEGORIES.items():
+            if col in x_clean.columns:
+                enc = OrdinalEncoder(
+                    categories=[cats],
+                    handle_unknown="use_encoded_value",
+                    unknown_value=np.nan,
+                )
+                x_clean[col] = enc.fit_transform(x_clean[[col]])
+                self.ordinal_encoders_[col] = enc
+
+        # one-hot encoding
+        for col in self._ONEHOT_COLS:
+            if col in x_clean.columns:
+                enc = (
+                    OneHotEncoder(
+                        categories=[["Manual", "Automatic"]],
+                        drop="if_binary",
+                        sparse_output=False,
+                        handle_unknown="ignore",
+                    )
+                    if col == "Transmission"
+                    else OneHotEncoder(sparse_output=False, handle_unknown="ignore")
+                )
+                encoded = enc.fit_transform(x_clean[[col]])
+                out_cols = enc.get_feature_names_out([col]).tolist()
+                x_clean = x_clean.drop(columns=[col])
+                x_clean[out_cols] = encoded
+                self.onehot_encoders_[col] = enc
+
+        x_clean = x_clean.astype(np.float64)
+        self.final_columns_ = x_clean.columns.tolist()
+        self.feature_names_out_ = np.asarray(self.final_columns_, dtype=str)
+
+        # scale before imputing so large-magnitude features don't dominate KNN distances
+        self.scaler_ = StandardScaler()
+        scaled_arr = self.scaler_.fit_transform(x_clean)
+
+        self.imputer_ = KNNImputer(n_neighbors=self.n_neighbors)
+        return self.imputer_.fit_transform(scaled_arr)
+
+    def fit(self, x: pd.DataFrame, y: pd.Series) -> Self:
+        self._fit_and_encode(x, y)
+        return self
+
+    def transform(self, x: pd.DataFrame) -> pd.DataFrame:
+        check_is_fitted(self, ["imputer_", "scaler_", "final_columns_"])
+
+        x_clean = self._stateless_preprocess(x)
+
+        for col, enc in self.target_encoders_.items():
+            if col in x_clean.columns:
+                x_clean[col] = x_clean[col].where(
+                    x_clean[col].isin(self.top_categories_[col]), "Other"
+                )
+                x_clean[col] = enc.transform(x_clean[[col]])
+
+        for col, enc in self.ordinal_encoders_.items():
+            if col in x_clean.columns:
+                x_clean[col] = enc.transform(x_clean[[col]])
+
+        for col, enc in self.onehot_encoders_.items():
+            if col in x_clean.columns:
+                encoded = enc.transform(x_clean[[col]])
+                out_cols = enc.get_feature_names_out([col]).tolist()
+                x_clean = x_clean.drop(columns=[col])
+                x_clean[out_cols] = encoded
+
+        # ensure any unseen missing columns exist and enforce exact training order/dtype
+        x_clean = x_clean.reindex(columns=self.final_columns_, fill_value=0.0).astype(
+            np.float64
+        )
+
+        scaled_arr = self.scaler_.transform(x_clean)
+        imputed_arr = self.imputer_.transform(scaled_arr)
+
+        return pd.DataFrame(imputed_arr, columns=self.final_columns_, index=x.index)
+
+    def fit_transform(
+        self, x: pd.DataFrame, y: pd.Series, **fit_params: object
+    ) -> pd.DataFrame:
+        """Leak-free fit+transform on training data (prevent target leakage)."""
+        imputed_arr = self._fit_and_encode(x, y)
+        return pd.DataFrame(imputed_arr, columns=self.final_columns_, index=x.index)
+
+    def get_feature_names_out(
+        self, input_features: list[str] | None = None
+    ) -> np.ndarray[tuple[int], np.dtype[np.str_]]:
+        check_is_fitted(self, ["feature_names_out_"])
+        return self.feature_names_out_
+
+
+class VehicleTargetProcessor(BaseEstimator, TransformerMixin):
+    """Custom transformer for Vehicle dataset target preprocessing."""
+
+    scaler_: StandardScaler
+
+    def fit(self, y: pd.Series) -> Self:
+        # convert to log-scale to reduce impact of right-skewed price distribution
+        y_log = np.log1p(np.asarray(y, dtype=np.float64)).reshape(-1, 1)
+        self.scaler_ = StandardScaler()
+        self.scaler_.fit(y_log)
+
+        return self
+
+    def transform(self, y: pd.Series) -> pd.Series:
+        check_is_fitted(self, ["scaler_"])
+        y_log = np.log1p(np.asarray(y, dtype=np.float64)).reshape(-1, 1)
+        scaled_arr = self.scaler_.transform(y_log).ravel()
+        return pd.Series(scaled_arr, index=y.index, name=y.name)
+
+    def inverse_transform(self, y: pd.Series) -> pd.Series:
+        check_is_fitted(self, ["scaler_"])
+        unscaled_log = self.scaler_.inverse_transform(
+            np.asarray(y, dtype=np.float64).reshape(-1, 1)
+        ).ravel()
+        original_price = np.expm1(unscaled_log)
+        return pd.Series(original_price, index=y.index, name=y.name)
+
+
 class ObesityFeatureProcessor(BaseEstimator, TransformerMixin):
-    """
-    Custom transformer for Obesity Levels dataset features preprocessing.
-    Adheres to sklearn API for compatibility with Pipeline.
-    """
+    """Custom transformer for Obesity Levels dataset features preprocessing."""
 
     def __init__(self, n_neighbors=17):
         self.n_neighbors = n_neighbors
@@ -365,8 +557,7 @@ class ObesityFeatureProcessor(BaseEstimator, TransformerMixin):
 
 
 class ObesityTargetProcessor(BaseEstimator, TransformerMixin):
-    """
-    Custom transformer for Obesity Levels dataset target preprocessing.
+    """Custom transformer for Obesity Levels dataset target preprocessing.
     Adheres to sklearn API for compatibility with Pipeline.
     """
 
@@ -389,214 +580,6 @@ class ObesityTargetProcessor(BaseEstimator, TransformerMixin):
         y_clean_arr = self.label_encoder_.inverse_transform(y)
         y_clean = pd.Series(y_clean_arr, index=y.index, name=y.name)
         return y_clean
-
-
-class VehicleFeatureProcessor(BaseEstimator, TransformerMixin):
-    """
-    Custom transfromer for Vehicle dataset features preprocessing.
-    Adheres to sklearn API for compatibility with Pipeline.
-    """
-
-    def __init__(self, top_k: int = 20, n_neighbors: int = 17) -> None:
-        super().__init__()
-        self.top_k = top_k
-        self.n_neighbors = n_neighbors
-
-        self.top_categories_ = {}
-        self.target_encoders_ = {}
-        self.ordinal_encoders_ = {}
-        self.onehot_encoders_ = {}
-        self.imputer_ = None
-        self.scaler_ = None
-        self.final_columns_ = None
-        self.feature_names_out_ = None
-        self.x_fitted_ = None
-
-    def fit(self, x: pd.DataFrame, y: pd.Series) -> Self:
-        x_clean = x.copy()
-        y_clean = y.copy()
-
-        x_clean["Engine"] = x_clean["Engine"].map(
-            lambda el: el.replace("cc", "").strip(), na_action="ignore"
-        )
-        x_clean["Engine"] = pd.to_numeric(x_clean["Engine"], errors="coerce")
-
-        for col in ["Max Power", "Max Torque"]:
-            # extract the first matching number (for bhp/Nm)
-            x_clean[col] = (
-                x_clean[col].astype(str).str.extract(r"(\d+\.?\d*)").astype(float)
-            )
-
-        # target encoding (top-k)
-        enc_target_cols = [
-            "Make",
-            "Model",
-            "Location",
-            "Color",
-        ]
-        for col in enc_target_cols:
-            if col in x_clean.columns:
-                # top-k
-                max_index = min(self.top_k, x_clean[col].nunique())
-                vals = x_clean[col].value_counts().index[:max_index]
-                self.top_categories_[col] = set(vals)
-
-                x_clean[col] = x_clean[col].map(
-                    lambda el: el if el in self.top_categories_[col] else "Other"
-                )
-
-                cv = KFold(n_splits=5, shuffle=True, random_state=42)
-                enc = TargetEncoder(target_type="continuous", cv=cv)
-                x_clean[col] = enc.fit_transform(x_clean[[col]], y_clean)
-                self.target_encoders_[col] = enc
-
-        # ordinal encoding
-        enc_ord = {
-            "Owner": [
-                "4 or More",
-                "Fourth",
-                "Third",
-                "Second",
-                "First",
-                "UnRegistered Car",
-            ],
-            "Drivetrain": ["FWD", "AWD", "RWD"],
-        }
-        for col, cats in enc_ord.items():
-            if col in x_clean.columns:
-                enc = OrdinalEncoder(
-                    categories=[cats],
-                    handle_unknown="use_encoded_value",
-                    unknown_value=np.nan,
-                )
-                x_clean[col] = enc.fit_transform(x_clean[[col]])
-                self.ordinal_encoders_[col] = enc
-
-        # one hot encoding
-        enc_hot_cols = ["Transmission", "Fuel Type", "Seller Type"]
-        for col in enc_hot_cols:
-            if col in x_clean.columns:
-                if col == "Transmission":
-                    enc = OneHotEncoder(
-                        categories=[["Manual", "Automatic"]],
-                        drop="if_binary",
-                        sparse_output=False,
-                    )
-                else:
-                    enc = OneHotEncoder(sparse_output=False, handle_unknown="ignore")
-
-                enc.set_output(transform="pandas")
-                enc.fit(x_clean[[col]])
-                self.onehot_encoders_[col] = enc
-
-                enc_col = enc.transform(x_clean[[col]])
-                x_clean.drop(col, axis=1, inplace=True)
-                x_clean = pd.concat([x_clean, enc_col], axis=1)
-
-        x_clean = x_clean.astype(np.float64)
-
-        self.imputer_ = KNNImputer(n_neighbors=self.n_neighbors)
-        x_imputed_arr = self.imputer_.fit_transform(x_clean)
-
-        self.scaler_ = StandardScaler()
-        x_imputed_arr = self.scaler_.fit_transform(x_imputed_arr)
-
-        self.final_columns_ = x_clean.columns.tolist()
-        self.feature_names_out_ = np.array(self.final_columns_)
-
-        self.x_fitted_ = pd.DataFrame(
-            x_imputed_arr, columns=self.final_columns_, index=x.index
-        )
-
-        return self
-
-    def transform(self, x: pd.DataFrame) -> pd.DataFrame:
-        x_clean = x.copy()
-
-        if "Engine" in x_clean.columns:
-            x_clean["Engine"] = x_clean["Engine"].map(
-                lambda el: el.replace("cc", "").strip(), na_action="ignore"
-            )
-            x_clean["Engine"] = pd.to_numeric(x_clean["Engine"], errors="coerce")
-
-        for col in ["Max Power", "Max Torque"]:
-            if col in x_clean.columns:
-                x_clean[col] = (
-                    x_clean[col].astype(str).str.extract(r"(\d+\.?\d*)").astype(float)
-                )
-
-        for col, enc in self.target_encoders_.items():
-            if col in x_clean.columns:
-                x_clean[col] = x_clean[col].map(
-                    lambda el: el if el in self.top_categories_[col] else "Other"
-                )
-                x_clean[col] = enc.transform(x_clean[[col]])
-
-        for col, enc in self.ordinal_encoders_.items():
-            if col in x_clean.columns:
-                x_clean[col] = enc.transform(x_clean[[col]])
-
-        for col, enc in self.onehot_encoders_.items():
-            if col in x_clean.columns:
-                enc_col = enc.transform(x_clean[[col]])
-                x_clean.drop(col, axis=1, inplace=True)
-                x_clean = pd.concat([x_clean, enc_col], axis=1)
-
-        # fill missing columns
-        for col in self.final_columns_:
-            if col not in x_clean.columns:
-                x_clean[col] = 0.0
-
-        x_clean = x_clean[self.final_columns_]
-
-        x_clean = x_clean.astype(np.float64)
-
-        x_imputed_arr = self.imputer_.transform(x_clean)
-        x_imputed_arr = self.scaler_.transform(x_imputed_arr)
-
-        return pd.DataFrame(x_imputed_arr, columns=self.final_columns_, index=x.index)
-
-    def fit_transform(
-        self, x: pd.DataFrame, y: pd.Series, **fit_params
-    ) -> pd.DataFrame:
-        """
-        Returns the leak-free, cross-fitted DataFrame during training.
-        """
-        self.fit(x, y)
-        return self.x_fitted_
-
-    def get_feature_names_out(
-        self, input_features=None
-    ) -> np.ndarray[tuple[int], np.dtype[np.str_]]:
-        return self.feature_names_out_
-
-
-class VehicleTargetProcessor(BaseEstimator, TransformerMixin):
-    """
-    Custom transformer for Vehicle dataset target preprocessing.
-    Adheres to sklearn API for compatibility with Pipeline.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.scaler_ = None
-
-    def fit(self, y: pd.Series, x=None) -> Self:
-        self.scaler_ = StandardScaler()
-        y_2d = np.asarray(y).reshape(-1, 1)
-        self.scaler_.fit(y_2d)
-
-        return self
-
-    def transform(self, y: pd.Series) -> pd.Series:
-        y_2d = np.asarray(y).reshape(-1, 1)
-        scaled_arr = self.scaler_.transform(y_2d).ravel()
-        return pd.Series(scaled_arr, index=y.index, name=y.name)
-
-    def inverse_transform(self, y: pd.Series) -> pd.Series:
-        y_2d = np.asarray(y).reshape(-1, 1)
-        scaled_arr = self.scaler_.inverse_transform(y_2d).ravel()
-        return pd.Series(scaled_arr, index=y.index, name=y.name)
 
 
 def save_pipelines(
