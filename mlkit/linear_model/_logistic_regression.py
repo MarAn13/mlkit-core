@@ -218,24 +218,22 @@ class LogisticRegression(
 
         n_features_X = X.shape[1]
 
+        sw_sum = sample_weight.sum()
+        reg_strength = 1.0 / (self.C * sw_sum)
+
         match self.penalty:
-            case "l1":
-                penalty_cost = lambda w: (1.0 / self.C) * np.sum(np.abs(w))
-                penalty_grad = lambda w: 0.0
-                penalty_hessian = 0.0
-                penalty_proximal_step = lambda w: (
-                    np.sign(w) * np.maximum(np.abs(w) - (1.0 / self.C), 0.0)
-                )
-            case "l2":
-                penalty_cost = lambda w: (0.5 / self.C) * np.sum(w**2)
-                penalty_grad = lambda w: (1.0 / self.C) * w
-                penalty_hessian = 1.0 / self.C
-                penalty_proximal_step = lambda w: w
             case None:
                 penalty_cost = lambda w: 0.0
                 penalty_grad = lambda w: 0.0
                 penalty_hessian = 0.0
-                penalty_proximal_step = lambda w: w
+            case "l1":
+                penalty_cost = lambda w: reg_strength * np.sum(np.abs(w))
+                penalty_grad = lambda w: 0.0
+                penalty_hessian = 0.0
+            case "l2":
+                penalty_cost = lambda w: 0.5 * reg_strength * np.sum(w**2)
+                penalty_grad = lambda w: reg_strength * w
+                penalty_hessian = reg_strength
 
         # stopping criterion
         n_iter_no_change = 5
@@ -250,8 +248,6 @@ class LogisticRegression(
             mininterval=0.5,
             disable=self.verbose == VerboseLevel.SILENT,
         )
-
-        sw_sum = sample_weight.sum()
 
         raw_grad = np.empty((n_samples, self.n_components_), dtype=np.float64)
         grad = np.empty((n_features_X, self.n_components_), dtype=np.float64)
@@ -319,7 +315,13 @@ class LogisticRegression(
                 else:
                     self.theta_[k] -= newton_step_k
 
-            self.theta_ = penalty_proximal_step(self.theta_)
+                if self.penalty == "l1":
+                    h_diag = np.diag(H_k)[1:] if self.fit_intercept else np.diag(H_k)
+                    threshold = reg_strength / h_diag
+                    self.theta_[k] = np.sign(self.theta_[k]) * np.maximum(
+                        np.abs(self.theta_[k]) - threshold, 0.0
+                    )
+
             cost += penalty_cost(self.theta_)
 
             # stopping criterion
@@ -377,21 +379,23 @@ class LogisticRegression(
         else:
             X = x
 
+        sw_sum = sample_weight.sum()
+        reg_strength = 1.0 / (self.C * sw_sum)
+
         match self.penalty:
+            case None:
+                penalty_cost = lambda w: 0.0
+                penalty_grad = lambda w: 0.0
+                penalty_proximal_step = lambda w, _: w
             case "l1":
-                penalty_cost = lambda w: (1.0 / self.C) * np.abs(w).sum()
-                # penalty_grad = lambda w: (1.0 / self.C) * np.sign(w)
+                penalty_cost = lambda w: reg_strength * np.abs(w).sum()
                 penalty_grad = lambda w: 0.0
                 penalty_proximal_step = lambda w, threshold: (
                     np.sign(w) * np.maximum(np.abs(w) - threshold, 0.0)
                 )
             case "l2":
-                penalty_cost = lambda w: (0.5 / self.C) * np.sum(w**2)
-                penalty_grad = lambda w: (1.0 / self.C) * w
-                penalty_proximal_step = lambda w, _: w
-            case None:
-                penalty_cost = lambda w: 0.0
-                penalty_grad = lambda w: 0.0
+                penalty_cost = lambda w: 0.5 * reg_strength * np.sum(w**2)
+                penalty_grad = lambda w: reg_strength * w
                 penalty_proximal_step = lambda w, _: w
 
         indices = np.arange(n_samples)
@@ -458,22 +462,24 @@ class LogisticRegression(
                 grad = b_X.T @ full_raw_grad[:b_len]
                 grad[:] = safe_divide(grad, b_w.sum())
 
+                batch_ratio = b_w.sum() / sw_sum
+
                 if self.fit_intercept:
                     self.intercept_ -= self.eta_ * grad[0]
                     self.theta_ -= self.eta_ * (
-                        grad[1:].T + penalty_grad(self.theta_) / n_batches
+                        grad[1:].T + penalty_grad(self.theta_) * batch_ratio
                     )
                 else:
                     self.theta_ -= self.eta_ * (
-                        grad.T + penalty_grad(self.theta_) / n_batches
+                        grad.T + penalty_grad(self.theta_) * batch_ratio
                     )
 
                 # proximal step for L1, identity otherwise
                 self.theta_[:] = penalty_proximal_step(
-                    self.theta_, self.eta_ / (self.C * n_batches)
+                    self.theta_, self.eta_ * reg_strength * batch_ratio
                 )
 
-            cost = cost / sample_weight.sum() + penalty_cost(self.theta_)
+            cost = cost / sw_sum + penalty_cost(self.theta_)
             # stopping criterion
             if cost < best_cost:
                 if cost < best_cost - self.tol:
