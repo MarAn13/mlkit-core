@@ -187,7 +187,7 @@ def _plot_boundary(
 
 
 def _compute_regression_metrics(
-    x: ArrayLike, y_true: ArrayLike, y_pred: ArrayLike
+    y_true: ArrayLike, y_pred: ArrayLike, n_features: int
 ) -> pd.Series:
     return pd.Series(
         {
@@ -197,7 +197,7 @@ def _compute_regression_metrics(
             "MAPE": metrics.mean_absolute_percentage_error(y_true, y_pred),
             "R2": metrics.coefficient_of_determination(y_true, y_pred),
             "R2 adj": metrics.coefficient_of_determination_adjusted(
-                y_true, y_pred, n_features=x.shape[1]
+                y_true, y_pred, n_features=n_features
             ),
         }
     )
@@ -356,7 +356,7 @@ def get_performance_report(
             match problem:
                 case "regression":
                     frames[(model_name, ds_name)] = _compute_regression_metrics(
-                        x, y, y_pred
+                        y, y_pred, n_features=x.shape[1]
                     )
                 case "classification":
                     frames[(model_name, ds_name)] = _compute_classification_metrics(

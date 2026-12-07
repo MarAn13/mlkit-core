@@ -11,12 +11,7 @@ from scipy.sparse import csr_matrix
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.impute import KNNImputer
 from sklearn.model_selection import KFold
-from sklearn.preprocessing import (
-    LabelEncoder,
-    OneHotEncoder,
-    OrdinalEncoder,
-    TargetEncoder,
-)
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, TargetEncoder
 from sklearn.utils.validation import check_is_fitted
 
 from mlkit.preprocessing import StandardScaler
@@ -659,3 +654,37 @@ def save_pipelines(
 
     logger.info(f"Saved pipelines for {dataset!r} to {output_dir.resolve()!r}")
     return features_path, target_path
+
+
+def load_pipelines(
+    dataset: DatasetName,
+    pipelines_dir: str | Path = "pipelines",
+) -> tuple[BaseEstimator, BaseEstimator]:
+    """Load serialized feature and target preprocessing pipelines from disk.
+
+    Args:
+        dataset: Dataset identifier used as the subdirectory name.
+        pipelines_dir: Base directory where pipeline artifacts are stored.
+
+    Returns:
+        Tuple of `(pipeline_features, pipeline_target)` loaded from `.joblib` files.
+    """
+    if dataset not in _DATASET_CONFIGS:
+        raise ValueError(
+            f"Expected one of {list(_DATASET_CONFIGS.keys())!r}, got {dataset!r}"
+        )
+
+    input_dir = Path(pipelines_dir) / dataset
+    features_path = input_dir / "pipeline_features.joblib"
+    target_path = input_dir / "pipeline_target.joblib"
+
+    if not features_path.exists() or not target_path.exists():
+        raise FileNotFoundError(
+            f"Pipelines for {dataset!r} not found in {input_dir.resolve()!r}"
+        )
+
+    pipeline_features: BaseEstimator = joblib.load(features_path)
+    pipeline_target: BaseEstimator = joblib.load(target_path)
+
+    logger.info(f"Loaded pipelines for {dataset!r} from {input_dir.resolve()!r}")
+    return pipeline_features, pipeline_target
