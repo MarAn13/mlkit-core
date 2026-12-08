@@ -511,10 +511,10 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
         """Predict the cluster labels for the data.
 
         Returns:
-            Labels of shape `(n_samples,)`.
+            Cluster labels of shape `(n_samples,)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         return self._predict(x_arr)
 
@@ -531,7 +531,7 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
             Assignment probabilities of shape `(n_samples, n_clusters)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         return self._predict_proba(x_arr)
 

@@ -411,7 +411,7 @@ class FastICA(
             Estimated sources obtained by transforming the data with the estimated unmixing matrix, of shape `(n_samples, n_components)`.
         """
         if self.whiten:
-            x -= self.mean_
+            x = x - self.mean_
 
         return x @ self.components_.T
 

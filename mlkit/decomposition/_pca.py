@@ -196,7 +196,7 @@ class PCA(
             Log-likelihood of each sample under the current model of shape `(n_samples,)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         x_arr = self._process_data(x_arr)
         cov = self.get_covariance()
@@ -241,7 +241,7 @@ class PCA(
             Average log-likelihood of the samples under the current model.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
         return float(np.mean(self.score_samples(x_arr)))
 
     def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
