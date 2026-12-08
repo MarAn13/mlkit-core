@@ -201,7 +201,8 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
             y = np.concat([y, np.zeros(n_features, dtype=np.float64)])
 
         Q, R = np.linalg.qr(X, mode="reduced")
-        Theta = np.linalg.solve(R, Q.T @ y)
+        # use lstsq instead of solve to avoid exploding error on collinear features
+        Theta, *_ = np.linalg.lstsq(R, Q.T @ y, rcond=None)
 
         if self.fit_intercept:
             self.intercept_ = Theta[0]
