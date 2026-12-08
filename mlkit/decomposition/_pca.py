@@ -108,7 +108,12 @@ class PCA(
         self.components_ = EVec_k
         self.explained_variance_ = EVal_k
         self.explained_variance_ratio_ = EVal_k / EVal.sum()
-        self.noise_variance_ = float(np.mean(EVal[self.n_components_ :]))
+
+        if self.n_components_ < len(EVal):
+            self.noise_variance_ = float(np.mean(EVal[self.n_components_ :]))
+        else:
+            self.noise_variance_ = 0.0
+
         self.singular_values_ = S[: self.n_components_]
 
     def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
