@@ -131,7 +131,7 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
         """Apply the Ledoit-Wolf shrinkage transformation."""
         n_features = cov.shape[0]
 
-        F = np.eye(n_features) * np.linalg.trace(cov).mean()
+        F = np.eye(n_features) * np.linalg.trace(cov) / n_features
         cov_shrink = self.shrinkage_ * F + (1.0 - self.shrinkage_) * cov
 
         return cov_shrink
