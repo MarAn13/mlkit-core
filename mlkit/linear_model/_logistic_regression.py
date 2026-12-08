@@ -361,7 +361,7 @@ class LogisticRegression(
 
         pbar.close()
 
-        if cur_iter == self.max_iter:
+        if cur_iter == self.max_iter - 1:
             logger.warning(
                 "Failed to converge, stopping criterion (maximum number of epochs) reached"
             )
@@ -376,7 +376,6 @@ class LogisticRegression(
         ISTA source: https://junwei-lu.github.io/bst236/chapter_optimization/proximal_gradient_descent/#example-lasso.
         """
         n_samples, n_features = x.shape
-
         is_warm_start = self._is_fitted and self.warm_start
 
         # init the coefficients
@@ -410,14 +409,27 @@ class LogisticRegression(
                 penalty_grad = lambda w: reg_strength * w
                 penalty_proximal_step = lambda w, _: w
 
+        # preallocate batch buffers
+        full_loss = np.empty(self.batch_size_, dtype=np.float64)
+        full_raw_grad = np.empty(
+            (self.batch_size_, self.n_components_), dtype=np.float64
+        )
+
+        # adapt to both binary and multiclass
+        # only use as effictive link for the loss class
+        if self.n_components_ == 1:
+            full_raw_grad_view = full_raw_grad[:, 0]
+        else:
+            full_raw_grad_view = full_raw_grad
+
+        # batch and convergence state
         indices = np.arange(n_samples)
-        # take all data (with possible incomplete latest batch)
-        n_batches = (n_samples + self.batch_size_ - 1) // self.batch_size_
-
-        # stopping criterion
+        n_batches = (
+            n_samples + self.batch_size_ - 1
+        ) // self.batch_size_  # take all data (with possible incomplete latest batch)
         n_iter_no_change = 10
-
         cur_iter_no_change = 0
+        prev_cost = np.inf
         best_cost = np.inf
         verbose_interval = 10
 
@@ -428,20 +440,6 @@ class LogisticRegression(
             disable=self._verbose == VerboseLevel.SILENT,
         )
 
-        # loss and raw gradient placeholder on the full batch size
-        full_loss = np.empty(self.batch_size_, dtype=np.float64)
-        full_raw_grad = np.empty(
-            (self.batch_size_, self.n_components_), dtype=np.float64
-        )
-
-        # adapt to both binary and multiclass
-        # only use as effictive link for Loss class
-        if self.n_components_ == 1:
-            full_raw_grad_view = full_raw_grad[:, 0]
-        else:
-            full_raw_grad_view = full_raw_grad
-
-        prev_cost = np.inf
         cur_iter = 0
         for cur_iter in range(self.max_iter):
             self._rng.shuffle(indices)
