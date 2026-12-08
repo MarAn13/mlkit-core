@@ -70,11 +70,11 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
 
     @property
     def _copy_x(self) -> bool:
-        return self.solver == "normal_eq"
+        return self.solver in {"auto", "normal_eq"}
 
     @property
     def _copy_y(self) -> bool:
-        return self.solver == "normal_eq"
+        return self.solver in {"auto", "normal_eq"}
 
     def __init__(
         self,
