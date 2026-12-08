@@ -163,7 +163,7 @@ class LogisticRegression(
             )
 
         n_samples = x.shape[0]
-        sample_weight *= compute_class_weight(
+        sample_weight = sample_weight * compute_class_weight(
             class_weight_meta=self.class_weight,
             y=self.classes_[y],
             classes=self.classes_,

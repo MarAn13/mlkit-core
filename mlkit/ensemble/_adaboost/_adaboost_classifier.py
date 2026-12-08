@@ -95,6 +95,8 @@ class AdaBoostClassifier(
         self.estimator_weights_ = np.empty(self.n_estimators, dtype=np.float64)
         self.estimator_errors_ = np.empty(self.n_estimators, dtype=np.float64)
 
+        sample_weight = sample_weight.copy()
+
         pbar = tqdm(
             desc="Training weak classifiers...",
             total=self.n_estimators,
