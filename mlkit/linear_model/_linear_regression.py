@@ -27,12 +27,13 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
 
     Args:
         penalty: The regularization used.
-            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent).
-            - `"l2"`: The L2 regularization (Ridge regression).
-            - `None`: No regularization applied.
+            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent)
+            - `"l2"`: The L2 regularization (Ridge regression)
+            - `None`: No regularization applied
         solver: The algorithm used to optimize the coefficients.
-            - `"normal_eq"`: Use the normal equations. Recommended as the default option for small-medium datasets.
-            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets.
+            - `"auto"`: Automatically selects `"gradient"` when `penalty="l1"` and `"normal_eq"` otherwise (`"l2"` or `None`)
+            - `"normal_eq"`: Use the normal equations. Recommended as the default option for small-medium datasets
+            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets
         C: Inverse of regularization strength. Smaller valuers specify stronger regularization. `C=np.inf` results in no regularization. Ignored when `penalty=None`.
         eta: Learning rate.
         tol: Tolerance for stopping criterion.
@@ -51,7 +52,7 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
 
     _parameter_constraints: ClassVar[dict] = {
         "penalty": ("l1", "l2", None),
-        "solver": ("normal_eq", "gradient"),
+        "solver": ("auto", "normal_eq", "gradient"),
         "C": (Interval(float, 0.0, None, "neither"),),
         "eta": (Interval(float, 0.0, None, "neither"),),
         "tol": (Interval(float, 0.0, None, "left"),),
@@ -78,7 +79,7 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
     def __init__(
         self,
         penalty: Literal["l1", "l2"] | None = None,
-        solver: Literal["normal_eq", "gradient"] = "normal_eq",
+        solver: Literal["auto", "normal_eq", "gradient"] = "auto",
         C: float = 100.0,
         eta: float = 0.1,
         tol: float = 1e-6,
@@ -103,9 +104,9 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
 
     @log_estimator_scope
     def _fit(self, x: Float2D, y: Float1D, sample_weight: Float1D) -> None:
-        if self.penalty == "l1" and self.solver == "normal_eq":
+        if self.solver == "normal_eq" and self.penalty == "l1":
             raise ValueError(
-                f"L1 penalty is only supported by the 'gradient' solver, got {self.solver!r}"
+                "Solver 'normal_eq' supports only 'l2' or None penalties, got 'l1'. Use solver='gradient' or solver='auto'"
             )
 
         match self.batch_size:
@@ -117,7 +118,13 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
 
         self.loss_ = HalfSquaredError()
 
-        match self.solver:
+        effective_solver = (
+            ("gradient" if self.penalty == "l1" else "normal_eq")
+            if self.solver == "auto"
+            else self.solver
+        )
+
+        match effective_solver:
             case "normal_eq":
                 logger.info("Fitting using the normal equations...")
                 self._fit_normal_equations_qr(x, y, sample_weight)
