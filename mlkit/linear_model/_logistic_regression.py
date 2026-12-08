@@ -35,7 +35,7 @@ from mlkit.utils._typing import (
 )
 from mlkit.utils._validation import Interval
 
-from ._ops import init_batch_size
+from ._ops import init_batch_size, line_search
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +157,11 @@ class LogisticRegression(
 
     @log_estimator_scope
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        if self.solver == "newton" and self.penalty == "l1":
+            raise ValueError(
+                "Solver 'newton' supports only 'l2' or None penalties, got 'l1'. Use solver='gradient' or solver='auto'"
+            )
+
         n_samples = x.shape[0]
         sample_weight *= compute_class_weight(
             class_weight_meta=self.class_weight,
@@ -182,11 +187,6 @@ class LogisticRegression(
                 self.loss_ = BCELoss()
 
         y_float = y.astype(np.float64)
-
-        if self.solver == "newton" and self.penalty == "l1":
-            raise ValueError(
-                "Solver 'newton' supports only 'l2' or None penalties, got 'l1'. Use solver='gradient' or solver='auto'"
-            )
 
         effective_solver = (
             ("gradient" if self.penalty == "l1" else "newton")
@@ -214,7 +214,6 @@ class LogisticRegression(
         The raw Hessian is computed directly from the model predictions (without expanding the hypothesis) and projected into the feature space.
         """
         n_samples, n_features = x.shape
-
         is_warm_start = self._is_fitted and self.warm_start
 
         # init the coefficients
@@ -242,10 +241,30 @@ class LogisticRegression(
                 penalty_grad = lambda w: reg_strength * w
                 penalty_hessian = reg_strength
 
-        # stopping criterion
-        n_iter_no_change = 5
+        def _objective_fn(b: Float1D, w: Float2D) -> float:
+            logits = self._raw_decision_function(x, intercept=b, theta=w)
+            return float(self.loss_(y, logits, sample_weight)) + penalty_cost(w)
 
+        # preallocate solver buffers
+        raw_grad = np.empty((n_samples, self.n_components_), dtype=np.float64)
+        grad = np.empty((n_features_X, self.n_components_), dtype=np.float64)
+        raw_hessian = np.empty((n_samples, self.n_components_), dtype=np.float64)
+        H_k = np.empty((n_features_X, n_features_X), dtype=np.float64)
+        newton_step = np.empty((n_features_X, self.n_components_), dtype=np.float64)
+
+        # adapt to both binary and multiclass
+        # only use as effictive links for the loss class
+        if self.n_components_ == 1:
+            raw_grad_view = raw_grad[:, 0]
+            raw_hessian_view = raw_hessian[:, 0]
+        else:
+            raw_grad_view = raw_grad
+            raw_hessian_view = raw_hessian
+
+        # convergence and logging
+        n_iter_no_change = 5
         cur_iter_no_change = 0
+        prev_cost = np.inf
         best_cost = np.inf
         verbose_interval = 10
 
@@ -256,21 +275,6 @@ class LogisticRegression(
             disable=self.verbose == VerboseLevel.SILENT,
         )
 
-        raw_grad = np.empty((n_samples, self.n_components_), dtype=np.float64)
-        grad = np.empty((n_features_X, self.n_components_), dtype=np.float64)
-        raw_hessian = np.empty((n_samples, self.n_components_), dtype=np.float64)
-        H_k = np.empty((n_features_X, n_features_X), dtype=np.float64)
-
-        # adapt to both binary and multiclass
-        # only use as effictive links for Loss class
-        if self.n_components_ == 1:
-            raw_grad_view = raw_grad[:, 0]
-            raw_hessian_view = raw_hessian[:, 0]
-        else:
-            raw_grad_view = raw_grad
-            raw_hessian_view = raw_hessian
-
-        prev_cost = np.inf
         cur_iter = 0
         for cur_iter in range(self.max_iter):
             if self.fit_intercept:
@@ -279,7 +283,7 @@ class LogisticRegression(
             else:
                 y_logits = self._raw_decision_function(X)
 
-            cost = self.loss_(y, y_logits, sample_weight)
+            cost = self.loss_(y, y_logits, sample_weight) + penalty_cost(self.theta_)
 
             self.loss_.gradient_hessian(
                 y_true=y,
@@ -314,14 +318,23 @@ class LogisticRegression(
                         penalty_hessian
                     )
 
-                newton_step_k = (np.linalg.pinv(H_k) @ grad[:, k]).ravel()
-                if self.fit_intercept:
-                    self.intercept_[k] -= newton_step_k[0]
-                    self.theta_[k] -= newton_step_k[1:]
-                else:
-                    self.theta_[k] -= newton_step_k
+                newton_step[:, k] = (np.linalg.pinv(H_k) @ grad[:, k]).ravel()
 
-            cost += penalty_cost(self.theta_)
+            alpha, cost = line_search(
+                objective_fn=_objective_fn,
+                intercept=self.intercept_,
+                theta=self.theta_,
+                grad=grad,
+                step=newton_step,
+                current_cost=cost,
+                fit_intercept=self.fit_intercept,
+            )
+
+            if self.fit_intercept:
+                self.intercept_ -= alpha * newton_step[0]
+                self.theta_ -= alpha * newton_step[1:].T
+            else:
+                self.theta_ -= alpha * newton_step.T
 
             # stopping criterion
             if cost < best_cost:
@@ -517,8 +530,13 @@ class LogisticRegression(
 
         logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
 
-    def _raw_decision_function(self, x: Float2D) -> Float1D | Float2D:
-        z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
+    def _raw_decision_function(
+        self, x: Float2D, intercept: Float1D | None = None, theta: Float2D | None = None
+    ) -> Float1D | Float2D:
+        b = self.intercept_ if intercept is None else intercept
+        w = self.theta_ if theta is None else theta
+        z = (b[:, np.newaxis] + w @ x.T).T
+
         if z.shape[1] == 1:
             return z.ravel()
 
