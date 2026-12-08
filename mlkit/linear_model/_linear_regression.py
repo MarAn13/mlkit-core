@@ -67,6 +67,14 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
     batch_size_: int
     loss_: HalfSquaredError
 
+    @property
+    def _copy_x(self) -> bool:
+        return self.solver == "normal_eq"
+
+    @property
+    def _copy_y(self) -> bool:
+        return self.solver == "normal_eq"
+
     def __init__(
         self,
         penalty: Literal["l1", "l2"] | None = None,

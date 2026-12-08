@@ -282,19 +282,20 @@ def validate_params(constraints: dict[str, list[Any] | tuple[Any, ...]]) -> Call
 
 
 def _check_array(
-    x: ArrayLike, *, ndim: int | tuple[int, ...] | None = 2
+    x: ArrayLike, *, ndim: int | tuple[int, ...] | None = 2, copy: bool = False
 ) -> np.ndarray[Any, Any]:
     """Validate that the input is coercible to `np.ndarray`, non-empty, and of expected dimensionality.
 
     Args:
         x: Input array-like object to validate.
         ndim: Expected number of dimensions (or tuple of allowed dimensions). If `None`, any dimensionality is accepted.
+        copy: If `True`, forces a new writeable copy of the array.
 
     Returns:
         Converted `np.ndarray`.
     """
     try:
-        x_arr = np.asarray(x)
+        x_arr = np.asarray(x, copy=True if copy else None)
     except (ValueError, TypeError) as e:
         raise ValueError(
             f"Expected array-like coercible to np.ndarray, got {type(x).__name__}"
@@ -379,9 +380,10 @@ def _validate_array(
     ndim: int | tuple[int, ...] | None = 2,
     dtype: DTypeLike | tuple[DTypeLike, ...] | None = np.float64,
     allow_nan: bool = False,
+    copy: bool = False,
 ) -> np.ndarray[Any, Any]:
     """Validate array coercibility, dimensionality, dtype, and finiteness."""
-    x_arr = _check_array(x, ndim=ndim)
+    x_arr = _check_array(x, ndim=ndim, copy=copy)
     x_arr = _check_array_dtype(x_arr, dtype=dtype)
     _check_array_finiteness(x_arr, allow_nan=allow_nan)
     return x_arr

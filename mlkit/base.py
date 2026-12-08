@@ -94,6 +94,14 @@ class _EstimatorProtocol(Protocol):
 
 
 class _NumericValidationProtocol(Protocol):
+    @property
+    def _copy_x(self) -> bool:
+        return False
+
+    @property
+    def _copy_y(self) -> bool:
+        return False
+
     def _validate_data(
         self,
         x: ArrayLike,
@@ -102,6 +110,8 @@ class _NumericValidationProtocol(Protocol):
         reset: bool = False,
         skip_feature_check: bool = False,
         allow_nan: bool = False,
+        copy_x: bool | None = None,
+        copy_y: bool | None = None,
     ) -> tuple[Float2D, ClassLabels1D | Int1D | Float1D | None, Float1D]: ...
 
 
@@ -240,7 +250,7 @@ class ProbabilityMixin(ABC):
             Probabilities of shape `(n_samples, n_classes)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
         return self._predict_proba(x_arr)
 
     @abstractmethod
@@ -256,7 +266,7 @@ class ProbabilityMixin(ABC):
             Log-probabilities of shape `(n_samples, n_classes)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
         return self._predict_log_proba(x_arr)
 
     @abstractmethod
@@ -281,7 +291,7 @@ class DecisionFunctionMixin(ABC):
             Scores of shape `(n_samples, n_classes)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         return self._decision_function(x_arr)
 
@@ -296,7 +306,7 @@ class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
 
     def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> ReturnType:
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x, allow_nan=self._allow_nan)
+        x_arr, _, _ = self._validate_data(x, allow_nan=self._allow_nan, copy_x=False)
         return self._transform(x_arr)
 
     @abstractmethod
@@ -313,7 +323,7 @@ class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
     ) -> Float2D:
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(
-            x, skip_feature_check=True, allow_nan=self._allow_nan
+            x, skip_feature_check=True, allow_nan=self._allow_nan, copy_x=False
         )
         return self._inverse_transform(x_arr)
 
@@ -327,6 +337,14 @@ class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
 class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
     """Mixin that provides numerical data validation and feature-count tracking."""
 
+    @property
+    def _copy_x(self) -> bool:
+        return False
+
+    @property
+    def _copy_y(self) -> bool:
+        return False
+
     @overload
     def _validate_data(
         self,
@@ -336,6 +354,8 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
         reset: bool = False,
         skip_feature_check: bool = False,
         allow_nan: bool = False,
+        copy_x: bool | None = None,
+        copy_y: bool | None = None,
     ) -> tuple[Float2D, None, Float1D]: ...
 
     @overload
@@ -347,6 +367,8 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
         reset: bool = False,
         skip_feature_check: bool = False,
         allow_nan: bool = False,
+        copy_x: bool | None = None,
+        copy_y: bool | None = None,
     ) -> tuple[Float2D, TargetT, Float1D]: ...
 
     def _validate_data(
@@ -357,6 +379,8 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
         reset: bool = False,
         skip_feature_check: bool = False,
         allow_nan: bool = False,
+        copy_x: bool | None = None,
+        copy_y: bool | None = None,
     ) -> tuple[Float2D, TargetT | None, Float1D]:
         """Validate input data, target labels, sample weights, and feature count.
 
@@ -367,11 +391,18 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
             reset: Whether to set `n_features_in_` or validate against the existing `n_features_in_`.
             skip_feature_check: Whether to skip the `n_features_in_` check when `reset=False`.
             allow_nan: Whether `nan` values are permitted in `x`.
+            copy_x: If `True`, forces a new writeable copy of `x`. If `None`, falls back to `self._copy_x`.
+            copy_y: If `True`, forces a new writeable copy of `y`. If `None`, falls back to `self._copy_y`.
 
         Returns:
             Tuple of validated `(x_arr, y_arr, sw_arr)` arrays.
         """
-        x_arr = _validate_array(x, ndim=2, dtype=np.float64, allow_nan=allow_nan)
+        should_copy_x = getattr(self, "_copy_x", False) if copy_x is None else copy_x
+        should_copy_y = getattr(self, "_copy_y", False) if copy_y is None else copy_y
+
+        x_arr = _validate_array(
+            x, ndim=2, dtype=np.float64, allow_nan=allow_nan, copy=should_copy_x
+        )
         n_samples, n_features = x_arr.shape
 
         if y is not None:
@@ -383,7 +414,7 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
                     )
                 case "regressor":
                     y_arr = _validate_array(
-                        y, ndim=1, dtype=np.float64, allow_nan=False
+                        y, ndim=1, dtype=np.float64, allow_nan=False, copy=should_copy_y
                     )
                 case "classifier":
                     y_arr = _check_class_labels(y)
@@ -391,7 +422,7 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
                     y_arr = _check_cluster_labels(y)
                 case _:
                     y_arr = _validate_array(
-                        y, ndim=1, dtype=np.float64, allow_nan=False
+                        y, ndim=1, dtype=np.float64, allow_nan=False, copy=should_copy_y
                     )
 
             if len(x_arr) != len(y_arr):
@@ -491,7 +522,7 @@ class BaseClassifier(BaseEstimator, _NumericValidationMixin[ClassLabels1D]):
 
     def predict(self, x: ArrayLike) -> ClassLabels1D:
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         class_indices = self._predict(x_arr)
         return self.classes_[class_indices]
@@ -503,7 +534,9 @@ class BaseClassifier(BaseEstimator, _NumericValidationMixin[ClassLabels1D]):
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> float:
         self._check_is_fitted()
-        x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight)
+        x_arr, y_arr, sw_arr = self._validate_data(
+            x, y, sample_weight, copy_x=False, copy_y=False
+        )
         return self._score(x_arr, y_arr, sw_arr)
 
     def _score(self, x: Float2D, y: ClassLabels1D, sample_weight: Float1D) -> float:
@@ -546,7 +579,7 @@ class BaseRegressor(BaseEstimator, _NumericValidationMixin[Float1D]):
 
     def predict(self, x: ArrayLike) -> Float1D:
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
         return self._predict(x_arr)
 
     @abstractmethod
@@ -556,7 +589,9 @@ class BaseRegressor(BaseEstimator, _NumericValidationMixin[Float1D]):
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> float:
         self._check_is_fitted()
-        x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight)
+        x_arr, y_arr, sw_arr = self._validate_data(
+            x, y, sample_weight, copy_x=False, copy_y=False
+        )
 
         return self._score(x_arr, y_arr, sw_arr)
 
