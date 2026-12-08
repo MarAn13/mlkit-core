@@ -157,7 +157,7 @@ class HistGradientBoostingClassifier(
                     f"Expected target with the same classes ({self.classes_!r}) after warm start run, got {warm_classes!r}"
                 )
 
-        if x_val is not None or y_val is not None or sample_weight is not None:
+        if x_val is not None or y_val is not None or sample_weight_val is not None:
             if x_val is None or y_val is None:
                 raise ValueError(
                     "Both x_val and y_val are expected to be passed for early stopping validation"
@@ -233,10 +233,10 @@ class HistGradientBoostingClassifier(
                 else:
                     weight_per_sample_val = None
 
-        sample_weight *= weight_per_sample
+        sample_weight = sample_weight * weight_per_sample
 
         if do_validation:
-            sample_weight_val *= weight_per_sample_val
+            sample_weight_val = sample_weight_val * weight_per_sample_val
 
         is_warm_start = self._is_fitted and self.warm_start
 
