@@ -532,7 +532,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixi
             y=self.classes_[y],
             classes=self.classes_,
         )
-        sample_weight *= self.class_weight_
+        sample_weight = sample_weight * self.class_weight_
 
         pairs_gen = self._get_ovo_pairs(x, y)
 

@@ -97,7 +97,7 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree, ProbabilityMixin)
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         n_features = x.shape[1]
         y_float = y.astype(np.float64)
-        sample_weight *= compute_class_weight(
+        sample_weight = sample_weight * compute_class_weight(
             class_weight_meta=self.class_weight,
             y=self.classes_[y],
             classes=self.classes_,

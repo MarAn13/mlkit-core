@@ -201,7 +201,7 @@ class BaseDecisionTree(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
     def apply(self, x: ArrayLike) -> Int1D:
         """Returns the index of the leaf that each sample is predicted as."""
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         x_node_id, _ = self.tree_.traverse(x_arr)
         return x_node_id
@@ -209,6 +209,6 @@ class BaseDecisionTree(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
     def decision_path(self, x: ArrayLike) -> scipy.sparse.csr_matrix:
         """Returns the decision path in the tree."""
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         return self.tree_.decision_path(x_arr)

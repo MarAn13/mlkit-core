@@ -37,6 +37,7 @@ class MinMaxScaler(
     }
 
     _estimator_type: ClassVar[Literal["preprocessor"]] = "preprocessor"
+    _allow_nan: ClassVar[bool] = True
 
     scale_: Float1D
     shift_: Float1D
@@ -55,7 +56,7 @@ class MinMaxScaler(
 
     @_fit_context
     def fit(self, x: ArrayLike) -> Self:
-        x_arr, _, _ = self._validate_data(x, reset=True)
+        x_arr, _, _ = self._validate_data(x, reset=True, allow_nan=True)
 
         self._fit(x_arr)
         self._is_fitted = True
@@ -70,12 +71,20 @@ class MinMaxScaler(
                 "Expected floating-valued 2-element tuple in the format (min, max)"
             )
 
-        x_max, x_min = x.max(axis=0), x.min(axis=0)
+        x_max = np.nanmax(x, axis=0)
+        x_min = np.nanmin(x, axis=0)
+
         self.scale_ = safe_divide(
             feat_max - feat_min,
             x_max - x_min,
         )
         self.shift_ = feat_min - x_min * self.scale_
+
+        # fallback to identity transform for all-nan
+        all_nan = np.isnan(x_min)
+        if np.any(all_nan):
+            self.scale_ = np.where(all_nan, 1.0, self.scale_)
+            self.shift_ = np.where(all_nan, 0.0, self.shift_)
 
     def _transform(self, x: Float2D) -> Float2D:
         x_scaled = x * self.scale_ + self.shift_

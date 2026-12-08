@@ -108,7 +108,12 @@ class PCA(
         self.components_ = EVec_k
         self.explained_variance_ = EVal_k
         self.explained_variance_ratio_ = EVal_k / EVal.sum()
-        self.noise_variance_ = float(np.mean(EVal[self.n_components_ :]))
+
+        if self.n_components_ < len(EVal):
+            self.noise_variance_ = float(np.mean(EVal[self.n_components_ :]))
+        else:
+            self.noise_variance_ = 0.0
+
         self.singular_values_ = S[: self.n_components_]
 
     def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
@@ -196,7 +201,7 @@ class PCA(
             Log-likelihood of each sample under the current model of shape `(n_samples,)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         x_arr = self._process_data(x_arr)
         cov = self.get_covariance()
@@ -241,7 +246,7 @@ class PCA(
             Average log-likelihood of the samples under the current model.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
         return float(np.mean(self.score_samples(x_arr)))
 
     def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:

@@ -81,7 +81,7 @@ class BaseNB(BaseClassifier, ProbabilityMixin):
             Joint log-probabilities of shape `(n_samples, n_classes)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         return self._predict_joint_log_proba(x_arr)
 

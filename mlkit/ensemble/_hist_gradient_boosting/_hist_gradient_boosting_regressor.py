@@ -128,7 +128,7 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
             x, y, sample_weight, reset=not is_warm_start
         )
 
-        if x_val is not None or y_val is not None or sample_weight is not None:
+        if x_val is not None or y_val is not None or sample_weight_val is not None:
             if x_val is None or y_val is None:
                 raise ValueError(
                     "Both x_val and y_val are expected to be passed for early stopping validation"

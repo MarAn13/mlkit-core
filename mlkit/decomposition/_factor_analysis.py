@@ -123,6 +123,7 @@ class FactorAnalysis(
         self.verbose_interval = verbose_interval
         self.verbose = verbose
 
+    @log_estimator_scope
     def _fit(self, x: Float2D) -> None:
         n_samples, n_features = x.shape
 
@@ -458,7 +459,7 @@ class FactorAnalysis(
             Log-likelihood of each sample under the current model; shape `(n_samples,)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         x_centered = x_arr - self.mean_
         cov = self.get_covariance()
@@ -475,5 +476,5 @@ class FactorAnalysis(
             Average log-likelihood of the samples under the current model.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
         return float(np.mean(self.score_samples(x_arr)))

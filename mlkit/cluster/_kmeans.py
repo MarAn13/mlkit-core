@@ -231,10 +231,10 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
         """Predict the cluster labels for the data.
 
         Returns:
-            Labels of shape `(n_samples,)`.
+            Cluster labels of shape `(n_samples,)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         return self._predict(x_arr)
 
@@ -249,7 +249,7 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
         In the new space, each dimension is the distance (Euclidean) to the cluster centers.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         return self._transform(x_arr)
 

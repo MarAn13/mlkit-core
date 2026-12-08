@@ -35,7 +35,7 @@ from mlkit.utils._typing import (
 )
 from mlkit.utils._validation import Interval
 
-from ._ops import init_batch_size
+from ._ops import init_batch_size, line_search
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +51,13 @@ class LogisticRegression(
 
     Args:
         penalty: The regularization used.
-            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent).
-            - `"l2"`: The L2 regularization (Ridge regression).
-            - `None`: No regularization applied.
+            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent)
+            - `"l2"`: The L2 regularization (Ridge regression)
+            - `None`: No regularization applied
         solver: The algorithm used to optimize the coefficients.
-            - `"newton"`: Use the Newton-Raphson method. Recommended as the default option for small-medium datasets for faster convergence.
-            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets.
+            - `"auto"`: Automatically selects `"gradient"` when `penalty="l1"` and `"newton"` otherwise (`"l2"` or `None`)
+            - `"newton"`: Use the Newton-Raphson method. Recommended as the default option for small-medium datasets for faster convergence
+            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets
         C: Inverse of regularization strength. Smaller valuers specify stronger regularization. `C=np.inf` results in no regularization. Ignored when `penalty=None`.
         eta: Learning rate.
         tol: Tolerance for stopping criterion.
@@ -79,7 +80,7 @@ class LogisticRegression(
 
     _parameter_constraints: ClassVar[dict] = {
         "penalty": ("l1", "l2", None),
-        "solver": ("newton", "gradient"),
+        "solver": ("auto", "newton", "gradient"),
         "C": (Interval(float, 0.0, None, "neither"),),
         "eta": (Interval(float, 0.0, None, "neither"),),
         "tol": (Interval(float, 0.0, None, "left"),),
@@ -102,7 +103,7 @@ class LogisticRegression(
     def __init__(
         self,
         penalty: Literal["l1", "l2"] | None = None,
-        solver: Literal["newton", "gradient"] = "newton",
+        solver: Literal["auto", "newton", "gradient"] = "auto",
         C: float = 100.0,
         eta: float = 0.1,
         tol: float = 1e-6,
@@ -156,8 +157,13 @@ class LogisticRegression(
 
     @log_estimator_scope
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
+        if self.solver == "newton" and self.penalty == "l1":
+            raise ValueError(
+                "Solver 'newton' supports only 'l2' or None penalties, got 'l1'. Use solver='gradient' or solver='auto'"
+            )
+
         n_samples = x.shape[0]
-        sample_weight *= compute_class_weight(
+        sample_weight = sample_weight * compute_class_weight(
             class_weight_meta=self.class_weight,
             y=self.classes_[y],
             classes=self.classes_,
@@ -182,28 +188,32 @@ class LogisticRegression(
 
         y_float = y.astype(np.float64)
 
-        match self.solver:
+        effective_solver = (
+            ("gradient" if self.penalty == "l1" else "newton")
+            if self.solver == "auto"
+            else self.solver
+        )
+
+        match effective_solver:
             case "newton":
-                logger.info("Fitting using the Newton's method...")
+                logger.info("Fitting using Newton's method...")
                 self._fit_newton_method(x, y_float, sample_weight)
             case "gradient":
-                logger.info("Fitting using the gradient descent...")
+                logger.info(
+                    "Fitting using accelerated proximal gradient descent (FISTA)..."
+                )
                 self._fit_gradient(x, y_float, sample_weight)
 
     @log_estimator_scope
     def _fit_newton_method(
         self, x: Float2D, y: Float1D, sample_weight: Float1D
     ) -> None:
-        """Newton-Raphson solver.
-
-        Supports l1 and l2 penalties. For l1, a Hessian-scaled variant of the ISTA is used to avoid near-zero oscillations inherent to subgradient methods.
-        ISTA source: https://junwei-lu.github.io/bst236/chapter_optimization/proximal_gradient_descent/#example-lasso.
+        """Newton-Raphson solver for smooth objectives (`"l2"` and `None` penalties).
 
         To lower Hessian computation complexity a block-diagonal approximation is used that ignores cross-class correlations (omit the off-diagonal entries).
         The raw Hessian is computed directly from the model predictions (without expanding the hypothesis) and projected into the feature space.
         """
         n_samples, n_features = x.shape
-
         is_warm_start = self._is_fitted and self.warm_start
 
         # init the coefficients
@@ -218,29 +228,43 @@ class LogisticRegression(
 
         n_features_X = X.shape[1]
 
+        sw_sum = sample_weight.sum()
+        reg_strength = 1.0 / (self.C * sw_sum)
+
         match self.penalty:
-            case "l1":
-                penalty_cost = lambda w: (1.0 / self.C) * np.sum(np.abs(w))
-                penalty_grad = lambda w: 0.0
-                penalty_hessian = 0.0
-                penalty_proximal_step = lambda w: (
-                    np.sign(w) * np.maximum(np.abs(w) - (1.0 / self.C), 0.0)
-                )
-            case "l2":
-                penalty_cost = lambda w: (0.5 / self.C) * np.sum(w**2)
-                penalty_grad = lambda w: (1.0 / self.C) * w
-                penalty_hessian = 1.0 / self.C
-                penalty_proximal_step = lambda w: w
             case None:
                 penalty_cost = lambda w: 0.0
                 penalty_grad = lambda w: 0.0
                 penalty_hessian = 0.0
-                penalty_proximal_step = lambda w: w
+            case "l2":
+                penalty_cost = lambda w: 0.5 * reg_strength * np.sum(w**2)
+                penalty_grad = lambda w: reg_strength * w
+                penalty_hessian = reg_strength
 
-        # stopping criterion
+        def _objective_fn(b: Float1D, w: Float2D) -> float:
+            logits = self._raw_decision_function(x, intercept=b, theta=w)
+            return float(self.loss_(y, logits, sample_weight)) + penalty_cost(w)
+
+        # preallocate solver buffers
+        raw_grad = np.empty((n_samples, self.n_components_), dtype=np.float64)
+        grad = np.empty((n_features_X, self.n_components_), dtype=np.float64)
+        raw_hessian = np.empty((n_samples, self.n_components_), dtype=np.float64)
+        H_k = np.empty((n_features_X, n_features_X), dtype=np.float64)
+        newton_step = np.empty((n_features_X, self.n_components_), dtype=np.float64)
+
+        # adapt to both binary and multiclass
+        # only use as effictive links for the loss class
+        if self.n_components_ == 1:
+            raw_grad_view = raw_grad[:, 0]
+            raw_hessian_view = raw_hessian[:, 0]
+        else:
+            raw_grad_view = raw_grad
+            raw_hessian_view = raw_hessian
+
+        # convergence and logging
         n_iter_no_change = 5
-
         cur_iter_no_change = 0
+        prev_cost = np.inf
         best_cost = np.inf
         verbose_interval = 10
 
@@ -251,23 +275,6 @@ class LogisticRegression(
             disable=self.verbose == VerboseLevel.SILENT,
         )
 
-        sw_sum = sample_weight.sum()
-
-        raw_grad = np.empty((n_samples, self.n_components_), dtype=np.float64)
-        grad = np.empty((n_features_X, self.n_components_), dtype=np.float64)
-        raw_hessian = np.empty((n_samples, self.n_components_), dtype=np.float64)
-        H_k = np.empty((n_features_X, n_features_X), dtype=np.float64)
-
-        # adapt to both binary and multiclass
-        # only use as effictive links for Loss class
-        if self.n_components_ == 1:
-            raw_grad_view = raw_grad[:, 0]
-            raw_hessian_view = raw_hessian[:, 0]
-        else:
-            raw_grad_view = raw_grad
-            raw_hessian_view = raw_hessian
-
-        prev_cost = np.inf
         cur_iter = 0
         for cur_iter in range(self.max_iter):
             if self.fit_intercept:
@@ -276,7 +283,7 @@ class LogisticRegression(
             else:
                 y_logits = self._raw_decision_function(X)
 
-            cost = self.loss_(y, y_logits, sample_weight)
+            cost = self.loss_(y, y_logits, sample_weight) + penalty_cost(self.theta_)
 
             self.loss_.gradient_hessian(
                 y_true=y,
@@ -286,8 +293,7 @@ class LogisticRegression(
                 hessian_out=raw_hessian_view,
             )
 
-            grad[:] = X.T @ raw_grad
-            grad[:] = safe_divide(grad, sw_sum)
+            grad[:] = safe_divide(X.T @ raw_grad, sw_sum)
 
             if self.fit_intercept:
                 grad[1:] += penalty_grad(self.theta_.T)
@@ -312,15 +318,23 @@ class LogisticRegression(
                         penalty_hessian
                     )
 
-                newton_step_k = (np.linalg.pinv(H_k) @ grad[:, k]).ravel()
-                if self.fit_intercept:
-                    self.intercept_[k] -= newton_step_k[0]
-                    self.theta_[k] -= newton_step_k[1:]
-                else:
-                    self.theta_[k] -= newton_step_k
+                newton_step[:, k] = (np.linalg.pinv(H_k) @ grad[:, k]).ravel()
 
-            self.theta_ = penalty_proximal_step(self.theta_)
-            cost += penalty_cost(self.theta_)
+            alpha, cost = line_search(
+                objective_fn=_objective_fn,
+                intercept=self.intercept_,
+                theta=self.theta_,
+                grad=grad,
+                step=newton_step,
+                current_cost=cost,
+                fit_intercept=self.fit_intercept,
+            )
+
+            if self.fit_intercept:
+                self.intercept_ -= alpha * newton_step[0]
+                self.theta_ -= alpha * newton_step[1:].T
+            else:
+                self.theta_ -= alpha * newton_step.T
 
             # stopping criterion
             if cost < best_cost:
@@ -347,7 +361,7 @@ class LogisticRegression(
 
         pbar.close()
 
-        if cur_iter == self.max_iter:
+        if cur_iter == self.max_iter - 1:
             logger.warning(
                 "Failed to converge, stopping criterion (maximum number of epochs) reached"
             )
@@ -362,7 +376,6 @@ class LogisticRegression(
         ISTA source: https://junwei-lu.github.io/bst236/chapter_optimization/proximal_gradient_descent/#example-lasso.
         """
         n_samples, n_features = x.shape
-
         is_warm_start = self._is_fitted and self.warm_start
 
         # init the coefficients
@@ -377,31 +390,46 @@ class LogisticRegression(
         else:
             X = x
 
+        sw_sum = sample_weight.sum()
+        reg_strength = 1.0 / (self.C * sw_sum)
+
         match self.penalty:
+            case None:
+                penalty_cost = lambda w: 0.0
+                penalty_grad = lambda w: 0.0
+                penalty_proximal_step = lambda w, _: w
             case "l1":
-                penalty_cost = lambda w: (1.0 / self.C) * np.abs(w).sum()
-                # penalty_grad = lambda w: (1.0 / self.C) * np.sign(w)
+                penalty_cost = lambda w: reg_strength * np.abs(w).sum()
                 penalty_grad = lambda w: 0.0
                 penalty_proximal_step = lambda w, threshold: (
                     np.sign(w) * np.maximum(np.abs(w) - threshold, 0.0)
                 )
             case "l2":
-                penalty_cost = lambda w: (0.5 / self.C) * np.sum(w**2)
-                penalty_grad = lambda w: (1.0 / self.C) * w
-                penalty_proximal_step = lambda w, _: w
-            case None:
-                penalty_cost = lambda w: 0.0
-                penalty_grad = lambda w: 0.0
+                penalty_cost = lambda w: 0.5 * reg_strength * np.sum(w**2)
+                penalty_grad = lambda w: reg_strength * w
                 penalty_proximal_step = lambda w, _: w
 
+        # preallocate batch buffers
+        full_loss = np.empty(self.batch_size_, dtype=np.float64)
+        full_raw_grad = np.empty(
+            (self.batch_size_, self.n_components_), dtype=np.float64
+        )
+
+        # adapt to both binary and multiclass
+        # only use as effictive link for the loss class
+        if self.n_components_ == 1:
+            full_raw_grad_view = full_raw_grad[:, 0]
+        else:
+            full_raw_grad_view = full_raw_grad
+
+        # batch and convergence state
         indices = np.arange(n_samples)
-        # take all data (with possible incomplete latest batch)
-        n_batches = (n_samples + self.batch_size_ - 1) // self.batch_size_
-
-        # stopping criterion
+        n_batches = (
+            n_samples + self.batch_size_ - 1
+        ) // self.batch_size_  # take all data (with possible incomplete latest batch)
         n_iter_no_change = 10
-
         cur_iter_no_change = 0
+        prev_cost = np.inf
         best_cost = np.inf
         verbose_interval = 10
 
@@ -412,20 +440,6 @@ class LogisticRegression(
             disable=self._verbose == VerboseLevel.SILENT,
         )
 
-        # loss and raw gradient placeholder on the full batch size
-        full_loss = np.empty(self.batch_size_, dtype=np.float64)
-        full_raw_grad = np.empty(
-            (self.batch_size_, self.n_components_), dtype=np.float64
-        )
-
-        # adapt to both binary and multiclass
-        # only use as effictive link for Loss class
-        if self.n_components_ == 1:
-            full_raw_grad_view = full_raw_grad[:, 0]
-        else:
-            full_raw_grad_view = full_raw_grad
-
-        prev_cost = np.inf
         cur_iter = 0
         for cur_iter in range(self.max_iter):
             self._rng.shuffle(indices)
@@ -458,22 +472,24 @@ class LogisticRegression(
                 grad = b_X.T @ full_raw_grad[:b_len]
                 grad[:] = safe_divide(grad, b_w.sum())
 
+                batch_ratio = b_w.sum() / sw_sum
+
                 if self.fit_intercept:
                     self.intercept_ -= self.eta_ * grad[0]
                     self.theta_ -= self.eta_ * (
-                        grad[1:].T + penalty_grad(self.theta_) / n_batches
+                        grad[1:].T + penalty_grad(self.theta_) * batch_ratio
                     )
                 else:
                     self.theta_ -= self.eta_ * (
-                        grad.T + penalty_grad(self.theta_) / n_batches
+                        grad.T + penalty_grad(self.theta_) * batch_ratio
                     )
 
                 # proximal step for L1, identity otherwise
                 self.theta_[:] = penalty_proximal_step(
-                    self.theta_, self.eta_ / (self.C * n_batches)
+                    self.theta_, self.eta_ * reg_strength * batch_ratio
                 )
 
-            cost = cost / sample_weight.sum() + penalty_cost(self.theta_)
+            cost = cost / sw_sum + penalty_cost(self.theta_)
             # stopping criterion
             if cost < best_cost:
                 if cost < best_cost - self.tol:
@@ -505,15 +521,20 @@ class LogisticRegression(
 
         pbar.close()
 
-        if cur_iter == self.max_iter:
+        if cur_iter == self.max_iter - 1:
             logger.warning(
                 "Failed to converge, stopping criterion (maximum number of epochs) reached"
             )
 
         logger.info(f"Epochs trained: {cur_iter} | Final cost: {cost:.6f}")
 
-    def _raw_decision_function(self, x: Float2D) -> Float1D | Float2D:
-        z = (self.intercept_[:, np.newaxis] + self.theta_ @ x.T).T
+    def _raw_decision_function(
+        self, x: Float2D, intercept: Float1D | None = None, theta: Float2D | None = None
+    ) -> Float1D | Float2D:
+        b = self.intercept_ if intercept is None else intercept
+        w = self.theta_ if theta is None else theta
+        z = (b[:, np.newaxis] + w @ x.T).T
+
         if z.shape[1] == 1:
             return z.ravel()
 

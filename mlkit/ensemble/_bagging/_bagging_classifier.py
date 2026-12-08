@@ -224,7 +224,7 @@ class BaggingClassifier(
             Scores of shape `(n_samples, n_classes)`.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         return self._decision_function(x_arr)
 

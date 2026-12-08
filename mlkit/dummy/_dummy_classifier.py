@@ -103,6 +103,6 @@ class DummyClassifier(BaseClassifier, ProbabilityMixin, _RandomStateMixin):
         return proba
 
     def _predict_log_proba(self, x: Float2D) -> Float2D:
-        proba = self.predict_proba(x)
+        proba = self._predict_proba(x)
         proba_clip = np.clip(proba, NumericalConstants.EPS_64, None)
         return np.log(proba_clip)

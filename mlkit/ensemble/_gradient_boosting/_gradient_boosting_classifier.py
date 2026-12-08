@@ -300,7 +300,7 @@ class GradientBoostingClassifier(
             Node ids of shape `(n_samples, n_estimators, n_classes)` with `n_classes=1` in binary case.
         """
         self._check_is_fitted()
-        x_arr, _, _ = self._validate_data(x)
+        x_arr, _, _ = self._validate_data(x, copy_x=False)
 
         n_samples = x_arr.shape[0]
         ensemble_node_ids = np.empty(

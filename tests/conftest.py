@@ -1,4 +1,5 @@
 import importlib
+import itertools
 from typing import Literal
 
 import numpy as np
@@ -179,6 +180,17 @@ def _base_data_generator(
     results["nonlinear"]["data"] = x_nlin, y_nlin
 
     return results
+
+
+@pytest.fixture(
+    scope="module",
+    params=list(
+        dict.fromkeys(itertools.chain.from_iterable(_ESTIMATORS_SPECS.values()))
+    ),
+    ids=lambda spec: spec.split(":")[1],
+)
+def estimator_cls(request):
+    return _load_cls(request.param)
 
 
 # ==========================

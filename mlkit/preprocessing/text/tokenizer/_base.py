@@ -1,9 +1,9 @@
+import itertools
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import Any, ClassVar, Literal, Self
 
-import numpy as np
 import pandas as pd
 
 from mlkit.base import (
@@ -82,6 +82,8 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         stop_words_: Effective set of stop words. If `stop_words=None`, the set is empty.
         token_to_id_: `{token: id}` vocabulary built during the training phase.
         id_to_token_: `{id: token}` vocabulary built during the training phase.
+        pad_token_id_: Vocabulary ID reserved for padding (`"[PAD]"`).
+        unk_token_id_: Vocabulary ID reserved for out-of-vocabulary tokens (`"[UNK]"`).
     """
 
     _parameter_constraints: ClassVar[dict[str, tuple[Any, ...]]] = {
@@ -93,6 +95,8 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
     stop_words_: set[str]
     token_to_id_: dict[str, int]
     id_to_token_: dict[int, str]
+    pad_token_id_: int
+    unk_token_id_: int
 
     def __init__(
         self,
@@ -105,6 +109,28 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         self.max_len = max_len
 
         self.set_special_tokens({"[PAD]": 0, "[UNK]": 1})
+
+    def set_special_tokens(self, tokens_special: dict[str, int]) -> None:
+        """Configure special tokens and cache reserved `"[PAD]"` / `"[UNK]"` IDs."""
+        self.tokens_special_ = dict(tokens_special)
+        taken_ids = set(self.tokens_special_.values())
+        free_ids = (i for i in itertools.count() if i not in taken_ids)
+
+        for token in ("[PAD]", "[UNK]"):
+            if token not in self.tokens_special_:
+                token_id = next(free_ids)
+                self.tokens_special_[token] = token_id
+                taken_ids.add(token_id)
+
+        self.pad_token_id_ = self.tokens_special_["[PAD]"]
+        self.unk_token_id_ = self.tokens_special_["[UNK]"]
+
+        if getattr(self, "_is_fitted", False):
+            warnings.warn(
+                "Special vocabulary is reset while the tokenizer is already fitted. Refit the tokenizer to apply the new special vocabulary",
+                stacklevel=2,
+            )
+            self._is_fitted = False
 
     @_fit_context
     def fit(self, x: TextSeq) -> Self:
@@ -140,6 +166,10 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         """
         return [sample.split() for sample in x]
 
+    def _normalize_for_filter(self, token: str) -> str:
+        """Hook for subclasses to strip special prefixes/markers before stop-word lookup."""
+        return token
+
     def _filter_tokens(self, tokens: TokenSeq) -> TokenSeq:
         """Filter out empty or invalid tokens.
 
@@ -153,7 +183,10 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         for sample in tokens:
             sample_clean = []
             for token in sample:
-                if len(token) > 0 and token not in self.stop_words_:
+                if (
+                    len(token) > 0
+                    and self._normalize_for_filter(token) not in self.stop_words_
+                ):
                     sample_clean.append(token)
 
             tokens_clean.append(sample_clean)
@@ -171,21 +204,15 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         Returns:
             The complete token-to-ID mapping.
         """
-        taken_token_ids = set(self.tokens_special_.values())
-
-        free_token_ids = []
-        needed = len(unique_tokens)
-
-        cur_id = 0
-        while len(free_token_ids) != needed:
-            if cur_id not in taken_token_ids:
-                free_token_ids.append(cur_id)
-
-            cur_id += 1
+        corpus_tokens = unique_tokens - self.tokens_special_.keys()
+        taken_ids = set(self.tokens_special_.values())
+        free_ids = itertools.islice(
+            (i for i in itertools.count() if i not in taken_ids), len(corpus_tokens)
+        )
 
         return {
             **self.tokens_special_,
-            **dict(zip(unique_tokens, free_token_ids)),
+            **dict(zip(corpus_tokens, free_ids)),
         }
 
     def _pad_tokens(self, token_ids: TokenIDSeq) -> TokenIDSeq:
@@ -197,29 +224,15 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         Returns:
             2D sequence where every sample has a fixed length equal to `max_len`.
         """
-        sample_lengths = []
-        for i, tokens in enumerate(token_ids):
-            tokens_len = len(tokens)
-            sample_lengths.append(tokens_len)
-
-            if tokens_len > self.max_len:
-                token_ids[i] = tokens[: self.max_len]
-            else:
-                token_ids[i] = tokens + [self.token_to_id_["[PAD]"]] * (
-                    self.max_len - tokens_len
-                )
-
-        sample_lengths = np.array(sample_lengths, dtype=np.int64)
-        if abs(sample_lengths.mean() - self.max_len) > self.max_len * 0.2:
-            warnings.warn(
-                f"The average representation length differs by at least 20% ({(self.max_len * 0.2):.2f}) relative to the defined max_len. \nConsider tweaking the parameter. \nMean: {sample_lengths.mean():.4f} | Min: {sample_lengths.min()} | Max: {sample_lengths.max()}",
-                stacklevel=2,
-            )
-
-        return token_ids
+        return [
+            tokens[: self.max_len]
+            if len(tokens) >= self.max_len
+            else tokens + [self.pad_token_id_] * (self.max_len - len(tokens))
+            for tokens in token_ids
+        ]
 
     def _validate_tokens(self, tokens: TokenSeq) -> TokenSeq:
-        """Validate the structure and vocabulary presence of token sequences.
+        """Validate the structure and types of token sequences.
 
         Args:
             tokens: 2D sequence of extracted token strings to validate.
@@ -237,11 +250,6 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
                 if not isinstance(token, str):
                     raise TypeError(
                         "Not all elements in the tokens are strings. Mixed types are not supported"
-                    )
-
-                if token not in self.token_to_id_:
-                    raise ValueError(
-                        f"Unexpected token encountered. Token {token!r} is not in the vocabulary"
                     )
 
         return tokens
@@ -320,11 +328,11 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         self._check_is_fitted()
         tokens = self._validate_tokens(tokens)
 
-        token_ids = []
-        for sample in tokens:
-            token_ids.append([self.token_to_id_[token] for token in sample])
-
-        return token_ids
+        unk_id = self.unk_token_id_
+        return [
+            [self.token_to_id_.get(token, unk_id) for token in sample]
+            for sample in tokens
+        ]
 
     def convert_ids_to_tokens(self, token_ids: TokenIDSeq) -> TokenSeq:
         """Convert a 2D sequence of token identifiers back into their token strings.
@@ -338,35 +346,6 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         self._check_is_fitted()
         token_ids = self._validate_token_ids(token_ids)
 
-        tokens = []
-        for sample in token_ids:
-            tokens.append([self.id_to_token_[token_id] for token_id in sample])
-
-        return tokens
-
-    def set_special_tokens(self, special_vocab: dict[str, int]) -> None:
-        """Configure or reset the set of special tokens and their reserved identifiers."""
-        if len(special_vocab) == 0:
-            raise ValueError(
-                "Found tokens with 0 samples. Can't process an empty sequence"
-            )
-
-        for token, token_id in special_vocab.items():
-            if not isinstance(token, str):
-                raise TypeError(
-                    "Not all elements in the tokens are strings. Mixed types are not supported"
-                )
-
-            if not isinstance(token_id, int):
-                raise TypeError(
-                    "Not all elements in the token IDs are integers. Mixed types are not supported"
-                )
-
-        self.tokens_special_ = special_vocab
-
-        if self._is_fitted:
-            warnings.warn(
-                "Special vocabulary is reset while the tokenizer is already fitted. Refit the tokenizer to apply the new special vocabulary",
-                stacklevel=2,
-            )
-            self._is_fitted = False
+        return [
+            [self.id_to_token_[token_id] for token_id in sample] for sample in token_ids
+        ]

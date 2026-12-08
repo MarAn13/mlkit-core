@@ -37,6 +37,7 @@ class StandardScaler(
     }
 
     _estimator_type: ClassVar[Literal["preprocessor"]] = "preprocessor"
+    _allow_nan: ClassVar[bool] = True
 
     mean_: Float1D
     std_: Float1D
@@ -53,7 +54,7 @@ class StandardScaler(
 
     @_fit_context
     def fit(self, x: ArrayLike) -> Self:
-        x_arr, _, _ = self._validate_data(x, reset=True)
+        x_arr, _, _ = self._validate_data(x, reset=True, allow_nan=True)
 
         self._fit(x_arr)
         self._is_fitted = True
@@ -62,12 +63,14 @@ class StandardScaler(
 
     def _fit(self, x: Float2D) -> None:
         if self.with_mean:
-            self.mean_ = x.mean(axis=0)
+            self.mean_ = np.nanmean(x, axis=0)
+            self.mean_ = np.nan_to_num(self.mean_, nan=0.0)
         else:
             self.mean_ = np.zeros(self.n_features_in_, dtype=np.float64)
 
         if self.with_std:
-            self.std_ = x.std(axis=0)
+            self.std_ = np.nanstd(x, axis=0)
+            self.std_ = np.nan_to_num(self.std_, nan=1.0)
         else:
             self.std_ = np.ones(self.n_features_in_, dtype=np.float64)
 
