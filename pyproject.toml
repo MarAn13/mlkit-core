@@ -5,13 +5,29 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ml-algorithms"
 version = "0.1.0"
-description = "Custom implementation of CS229 (and more) ML algorithms with adherence to sklearn API"
+description = "Custom implementation of CS229 (and more) ML algorithms"
 readme = "README.md"
-requires-python = ">=3.13,<3.14"
-dependencies = []
+authors = [{ name = "maran13", email = "maremianin@gmail.com" }]
+requires-python = ">=3.14,<3.15"
+# core runtime dependencies
+dependencies = [
+    "numpy>=2.5",
+    "numba",
+    "scipy",
+    "joblib",
+    "pandas",
+    "scikit-learn",
+    "nltk",
+    "tqdm",
+]
 
-[tool.setuptools]
-packages = ["mlkit"]
+[tool.setuptools.packages.find]
+include = ["mlkit*"]
+exclude = ["data*", "notebooks*", "tests*", "examples*"]
+
+# ==============================================================================
+# TOOL CONFIGURATIONS
+# ==============================================================================
 
 [tool.ruff]
 exclude = [
@@ -19,7 +35,7 @@ exclude = [
     ".env",
     ".pixi",
     "__pycache__",
-    "data"
+    "data",
 ]
 
 [tool.ruff.lint]
@@ -33,7 +49,7 @@ exclude = [
     "**/__pycache__",
     "**/.pixi",
     "**/.env",
-    "**/data"
+    "**/data",
 ]
 typeCheckingMode = "basic"
 reportMissingImports = true
@@ -43,3 +59,54 @@ pythonpath = ["."]
 addopts = ["--import-mode=importlib", "--color=yes", "-v"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+
+# ==============================================================================
+# PIXI CONFIGURATION
+# ==============================================================================
+
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64"]
+
+[tool.pixi.dependencies]
+python = "3.14.*"
+numpy = "2.5.*"
+numba = "*"
+scipy = "*"
+joblib = "*"
+pandas = "*"
+scikit-learn = "*"
+nltk = "*"
+tqdm = "*"
+
+[tool.pixi.pypi-dependencies]
+ml-algorithms = { path = ".", editable = true }
+
+[tool.pixi.feature.test.dependencies]
+pytest = "*"
+pytest-xdist = "*"
+psutil = "*"
+ruff = "*"
+allpairspy = "*"
+
+[tool.pixi.feature.test.tasks]
+test = { depends-on = ["test-ruff", "test-pytest"] }
+test-ruff = "ruff check mlkit/ tests/"
+test-pytest = { cmd = "pytest tests -v -n auto --dist worksteal --color=yes", env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" } }
+
+[tool.pixi.feature.notebook.dependencies]
+ipykernel = "<7"
+ipywidgets = "*"
+matplotlib = "*"
+python-dotenv = "*"
+kaggle = "*"
+six = "*"
+wordcloud = "*"
+pyarrow = "*"
+graphviz = "*"
+python-graphviz = "*"
+
+[tool.pixi.environments]
+default = { solve-group = "default" }
+test = { features = ["test"], solve-group = "default" }
+notebook = { features = ["notebook"], solve-group = "default" }

@@ -27,11 +27,11 @@ jobs:
     steps:
       # download repo code
       - name: Clone the repo
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@v7
 
       # install pixi and turn on caching
       - name: Setup Pixi
-        uses: prefix-dev/setup-pixi@v0.10.2
+        uses: prefix-dev/setup-pixi@v0
         with:
           cache: true
           # activate test environment specifically
