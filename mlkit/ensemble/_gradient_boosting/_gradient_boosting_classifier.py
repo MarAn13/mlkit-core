@@ -259,7 +259,7 @@ class GradientBoostingClassifier(
         if fit:
             self.init_.fit(x, y, sample_weight)
 
-        init_proba: Float2D = getattr(self.loss_, "predict_proba")(x)
+        init_proba: Float2D = getattr(self.init_, "predict_proba")(x)
         class_idx = np.searchsorted(self.classes_, self.init_.classes_)
 
         proba = np.zeros((x.shape[0], self.n_classes_), dtype=np.float64)
