@@ -159,12 +159,20 @@ class BaggingClassifier(
         scores = np.zeros((n_samples, self.n_classes_), dtype=np.float64)
         scores_votes = np.zeros(n_samples, dtype=np.int64)
 
+        # used when estimator has only predict method
+        def _predict_as_scores(est: BaseClassifier, x_sub: Float2D) -> Float2D:
+            preds = est.predict(x_sub)
+            pred_idx = np.searchsorted(est.classes_, preds)
+            one_hot = np.zeros((len(x_sub), len(est.classes_)), dtype=np.float64)
+            one_hot[np.arange(len(x_sub)), pred_idx] = 1.0
+            return one_hot
+
         if hasattr(self.estimator_, "decision_function"):
-            method = "decision_function"
+            score_fn = lambda est, x_sub: getattr(est, "decision_function")(x_sub)
         elif hasattr(self.estimator_, "predict_proba"):
-            method = "predict_proba"
+            score_fn = lambda est, x_sub: getattr(est, "predict_proba")(x_sub)
         else:
-            method = "predict"
+            score_fn = _predict_as_scores
 
         for i in range(self.n_estimators):
             base_est = self.estimators_[i]
@@ -178,24 +186,9 @@ class BaggingClassifier(
             if len(oob_indices) == 0:
                 continue
 
-            match method:
-                case "decision_function":
-                    oob_scores = base_est.decision_function(
-                        x[oob_mask][:, est_features]
-                    )
-                    class_idx = np.searchsorted(self.classes_, base_est.classes_)
-                    scores[oob_indices[:, np.newaxis], class_idx] += oob_scores
-
-                case "predict_proba":
-                    oob_scores = base_est.predict_proba(x[oob_mask][:, est_features])
-                    class_idx = np.searchsorted(self.classes_, base_est.classes_)
-                    scores[oob_indices[:, np.newaxis], class_idx] += oob_scores
-
-                case "predict":
-                    est_preds = base_est.predict(x[oob_mask][:, est_features])
-                    pred_idx = np.searchsorted(self.classes_, est_preds)
-                    scores[oob_indices, pred_idx] += 1
-
+            oob_scores = score_fn(base_est, x[oob_mask][:, est_features])
+            class_idx = np.searchsorted(self.classes_, base_est.classes_)
+            scores[oob_indices[:, np.newaxis], class_idx] += oob_scores
             scores_votes[oob_mask] += 1
 
         self.oob_decision_function_ = safe_divide(
@@ -231,10 +224,10 @@ class BaggingClassifier(
     @_available_if(_check_decision_function)
     def _decision_function(self, x: Float2D) -> Float2D:
         scores_all = Parallel(n_jobs=self.n_jobs_)(
-            delayed(self.estimators_[i].decision_function)(
-                x[:, self.estimators_features_[i]]
+            delayed(getattr(est, "decision_function"))(x[:, features])
+            for est, features in zip(
+                self.estimators_, self.estimators_features_, strict=True
             )
-            for i in range(self.n_estimators)
         )
 
         return np.mean(scores_all, axis=0)
@@ -266,10 +259,10 @@ class BaggingClassifier(
     def _predict_proba(self, x: Float2D) -> Float2D:
         if hasattr(self.estimator_, "predict_proba"):
             proba_all = Parallel(n_jobs=self.n_jobs_)(
-                delayed(self.estimators_[i].predict_proba)(
-                    x[:, self.estimators_features_[i]]
+                delayed(getattr(est, "predict_proba"))(x[:, features])
+                for est, features in zip(
+                    self.estimators_, self.estimators_features_, strict=True
                 )
-                for i in range(self.n_estimators)
             )
 
             proba = np.mean(proba_all, axis=0)
