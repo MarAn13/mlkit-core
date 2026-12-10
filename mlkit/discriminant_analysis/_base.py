@@ -2,11 +2,12 @@ from abc import abstractmethod
 from typing import ClassVar
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.base import BaseClassifier, DecisionFunctionMixin, ProbabilityMixin
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import Float1D, Float2D, Float3D, Int1D
-from mlkit.utils._validation import Interval
+from mlkit.utils._validation import Interval, _validate_array
 
 
 class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
@@ -16,7 +17,7 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
         shrinkage: Shrinkage parameter.
             - `None`: no shrinkage
             - `float` between 0 and 1: fixed shrinkage parameter
-        priors: The class prior probabilities. Expects 1D floating-point array of shape `(n_classes,)`. If `None`, priors are inferred empirically.
+        priors: The class prior probabilities. Expects 1D floating-valued array-like of shape `(n_classes,)`. If `None`, priors are inferred empirically.
         tol: Absolute threshold for a singular value of `x` to be considered significant. Dimensions whose singular values are non-significant are discarded.
 
     Attributes:
@@ -36,7 +37,7 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
 
     _parameter_constraints: ClassVar[dict] = {
         "shrinkage": (Interval(float, 0.0, 1.0, "both"), None),
-        "priors": (Float1D, None),
+        "priors": (ArrayLike, None),
         "tol": (Interval(float, 0.0, None, "left"),),
     }
 
@@ -60,17 +61,23 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
         self.tol = tol
 
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
-        if self.priors is not None:
-            if not np.isclose(self.priors.sum(), 1.0):
-                raise ValueError(
-                    f"Expected priors to sum up to 1.0, got {self.priors.sum()}"
+        match self.priors:
+            case None:
+                self.priors_ = np.empty(self.n_classes_, dtype=np.float64)
+                estimate_priors = True
+            case _:
+                self.priors_ = _validate_array(
+                    self.priors, ndim=1, dtype=np.float64, allow_nan=False
                 )
-
-            self.priors_ = self.priors
-            estimate_priors = False
-        else:
-            self.priors_ = np.empty(self.n_classes_, dtype=np.float64)
-            estimate_priors = True
+                if self.priors_.shape != (self.n_classes_,):
+                    raise ValueError(
+                        f"Expected priors array-like of shape (n_classes,)={(self.n_classes_,)}, got {self.priors_.shape}"
+                    )
+                if not np.isclose(self.priors_.sum(), 1.0):
+                    raise ValueError(
+                        f"Expected priors to sum up to 1.0, got {self.priors_.sum()}"
+                    )
+                estimate_priors = False
 
         if self.shrinkage is None:
             self.shrinkage_ = 0.0
