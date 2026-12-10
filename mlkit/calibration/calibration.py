@@ -15,7 +15,7 @@ from mlkit.base import (
     _VerboseMixin,
 )
 from mlkit.linear_model import LogisticRegression
-from mlkit.utils._ops import NumericalConstants, expit, safe_divide, softmax
+from mlkit.utils._ops import NumericalConstants, safe_divide, softmax
 from mlkit.utils._typing import (
     ClassLabels1D,
     Float1D,
@@ -66,7 +66,7 @@ class CalibratedClassifier(
     }
 
     estimators_: list[BaseClassifier]
-    calibrators_: list[LogisticRegression | Callable[[Float2D], Float2D]]
+    calibrators_: list[Callable[[Float2D], Float2D]]
     n_jobs_: int
 
     def __init__(
@@ -146,7 +146,7 @@ class CalibratedClassifier(
 
                     calibrator = LogisticRegression(verbose=VerboseLevel.SILENT)
                     calibrator.fit(proba_raw[:, c1].reshape(-1, 1), y_c)
-                    self.calibrators_.append(calibrator)
+                    self.calibrators_.append(calibrator.predict_proba)
 
             case "temperature":
                 temperature = self._optimize_temperature(y, proba_raw)
@@ -209,7 +209,7 @@ class CalibratedClassifier(
                         (n_samples, self.n_classes_), dtype=np.float64
                     )
                     for k, calibrator in enumerate(self.calibrators_):
-                        proba_calibrated[:, k] += calibrator.predict_proba(
+                        proba_calibrated[:, k] += calibrator(
                             proba_raw[:, k].reshape(-1, 1)
                         )[:, 1]
 
@@ -239,7 +239,7 @@ class CalibratedClassifier(
 
 
 def _predict_proba_uncalibrated(
-    estimator: BaseClassifier, x: Float2D, classes: Int1D, n_classes: int
+    estimator: BaseClassifier, x: Float2D, classes: ClassLabels1D, n_classes: int
 ) -> Float2D:
     """Predicts uncalibrated probabilities using an estimator.
 
