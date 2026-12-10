@@ -95,24 +95,36 @@ class _EstimatorProtocol(Protocol):
 
 class _NumericValidationProtocol(Protocol):
     @property
-    def _copy_x(self) -> bool:
-        return False
+    def _copy_x(self) -> bool: ...
 
     @property
-    def _copy_y(self) -> bool:
-        return False
+    def _copy_y(self) -> bool: ...
 
+    @overload
     def _validate_data(
         self,
         x: ArrayLike,
-        y: ArrayLike | None = None,
+        y: None = None,
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
         skip_feature_check: bool = False,
         allow_nan: bool = False,
         copy_x: bool | None = None,
         copy_y: bool | None = None,
-    ) -> tuple[Float2D, ClassLabels1D | Int1D | Float1D | None, Float1D]: ...
+    ) -> tuple[Float2D, None, Float1D]: ...
+
+    @overload
+    def _validate_data(
+        self,
+        x: ArrayLike,
+        y: ArrayLike,
+        sample_weight: ArrayLike | None = None,
+        reset: bool = False,
+        skip_feature_check: bool = False,
+        allow_nan: bool = False,
+        copy_x: bool | None = None,
+        copy_y: bool | None = None,
+    ) -> tuple[Float2D, Any, Float1D]: ...
 
 
 class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protocol):
@@ -162,7 +174,7 @@ class _DecisionFunctionMixinProtocol(_ClassifierProtocol, Protocol):
 class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
     _EstimatorProtocol, _NumericValidationProtocol, Protocol
 ):
-    _allow_nan: ClassVar[bool] = False
+    _allow_nan: ClassVar[bool]
 
     def transform(self, x: ArrayLike) -> ReturnType: ...
     def _transform(self, x: Float2D) -> ReturnType: ...
@@ -171,7 +183,7 @@ class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
 class _InverseTransformerMixinProtocol[XType: (Float2D, Int2D)](
     _EstimatorProtocol, _NumericValidationProtocol, Protocol
 ):
-    _allow_nan: ClassVar[bool] = False
+    _allow_nan: ClassVar[bool]
 
     def inverse_transform(self, x: ArrayLike) -> Float2D: ...
     def _inverse_transform(self, x: XType) -> Float2D: ...
@@ -304,7 +316,9 @@ class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
 
     _allow_nan: ClassVar[bool] = False
 
-    def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> ReturnType:
+    def transform(
+        self: _TransformerMixinProtocol[ReturnType], x: ArrayLike
+    ) -> ReturnType:
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, allow_nan=self._allow_nan, copy_x=False)
         return self._transform(x_arr)
