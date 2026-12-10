@@ -79,15 +79,16 @@ class PCA(
     def _fit(self, x: Float2D) -> None:
         n_samples, n_features = x.shape
 
-        if self.n_components is None:
-            self.n_components_ = min(n_samples, n_features)
-        else:
-            self.n_components_ = self.n_components
+        match self.n_components:
+            case None:
+                self.n_components_ = min(n_samples, n_features)
+            case int():
+                if self.n_components > min(n_samples, n_features):
+                    raise ValueError(
+                        f"n_components={self.n_components} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
+                    )
 
-        if self.n_components_ > min(n_samples, n_features):
-            raise ValueError(
-                f"n_components={self.n_components_} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
-            )
+                self.n_components_ = self.n_components
 
         self.mean_ = x.mean(axis=0)
 
