@@ -22,7 +22,7 @@ from mlkit.utils._validation import Interval
 from ._base import BaseGradientBoosting
 
 
-class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
+class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting[Float1D]):
     r"""Gradient Boosting Regressor implementation.
 
     Args:
@@ -197,7 +197,7 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting):
     def _get_init_prediction(
         self,
         x: Float2D,
-        y: Float1D | None = None,
+        y: ArrayLike | None = None,
         sample_weight: Float1D | None = None,
         fit: bool = True,
     ) -> Float1D:
