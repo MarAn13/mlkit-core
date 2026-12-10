@@ -358,32 +358,31 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
                 raise ValueError(
                     f"Expected (n_components, n_features) 'means_init' shape, got {means.shape}"
                 )
-        elif self.init_params in ["kmeans", "k-means++"]:
-            kmeans = KMeans(
-                self.n_components,
-                init="k-means++",
-                random_state=self._rng,
-                verbose=VerboseLevel.SILENT,
-            )
-
+        else:
             match self.init_params:
                 case "kmeans":
+                    kmeans = KMeans(
+                        self.n_components,
+                        init="k-means++",
+                        random_state=self._rng,
+                        verbose=VerboseLevel.SILENT,
+                    )
                     kmeans.fit(x)
                     means = kmeans.cluster_centers_
                 case "k-means++":
                     means = init_kmeans_pp(
                         x=x, n_clusters=self.n_components, random_state=self._rng
                     )
-
-        elif self.init_params == "random_from_data":
-            indices = self._rng.choice(n_samples, replace=False, size=self.n_components)
-            means = x[indices]
-        elif self.init_params == "random":
-            # compute responsibilities
-            resp = self._rng.uniform(size=(n_samples, self.n_components))
-            resp /= resp.sum(axis=1, keepdims=True)
-
-            means = safe_divide(resp.T @ x, resp.sum(axis=0, keepdims=True).T)
+                case "random_from_data":
+                    indices = self._rng.choice(
+                        n_samples, replace=False, size=self.n_components
+                    )
+                    means = x[indices]
+                case "random":
+                    # compute responsibilities
+                    resp = self._rng.uniform(size=(n_samples, self.n_components))
+                    resp /= resp.sum(axis=1, keepdims=True)
+                    means = safe_divide(resp.T @ x, resp.sum(axis=0, keepdims=True).T)
 
         distance = pairwise_distances(x, means, metric="euclidean")
         labels = np.argmin(distance, axis=1)
@@ -447,19 +446,22 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
                     precisions = np.empty(
                         (self.n_components, n_features, n_features), dtype=np.float64
                     )
-                    precisions_cholesky = np.empty_like(precisions)
                     for j in range(self.n_components):
                         precisions[j] = np.linalg.inv(covariances[j])
-                        precisions_cholesky[j] = np.linalg.cholesky(precisions[j])
                 case "tied":
                     precisions = np.linalg.inv(covariances)
-                    precisions_cholesky = np.linalg.cholesky(precisions)
-                case "diag":
+                case "diag" | "spherical":
                     precisions = 1.0 / covariances
-                    precisions_cholesky = np.sqrt(precisions)
-                case "spherical":
-                    precisions = 1.0 / covariances
-                    precisions_cholesky = np.sqrt(precisions)
+
+        match self.covariance_type:
+            case "full":
+                precisions_cholesky = np.empty_like(precisions)
+                for j in range(self.n_components):
+                    precisions_cholesky[j] = np.linalg.cholesky(precisions[j])
+            case "tied":
+                precisions_cholesky = np.linalg.cholesky(precisions)
+            case "diag" | "spherical":
+                precisions_cholesky = np.sqrt(precisions)
 
         return means, weights, covariances, precisions, precisions_cholesky
 

@@ -614,26 +614,19 @@ class BaseClusterer(BaseEstimator, _NumericValidationMixin[Int1D]):
         super().__init__()
 
     @_fit_context
-    def fit(
-        self,
-        x: ArrayLike,
-        y: None = None,
-        sample_weight: ArrayLike | None = None,
-    ) -> Self:
-        x_arr, _, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
+        x_arr, _, _ = self._validate_data(x, reset=True)
 
-        self._fit(x_arr, sw_arr)
+        self._fit(x_arr)
         self._is_fitted = True
 
         return self
 
     @abstractmethod
-    def _fit(self, x: Float2D, sample_weight: Float1D) -> None: ...
+    def _fit(self, x: Float2D) -> None: ...
 
     @abstractmethod
-    def fit_predict(
-        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
-    ) -> Int1D: ...
+    def fit_predict(self, x: ArrayLike, y: None = None) -> Int1D: ...
 
 
 class BaseProjection(BaseEstimator, _NumericValidationMixin[Never]):
@@ -660,3 +653,34 @@ class BaseProjection(BaseEstimator, _NumericValidationMixin[Never]):
 
     @abstractmethod
     def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D: ...
+
+
+# --- Composed Base Estimators Children ---
+
+
+class BaseWeightedClusterer(BaseClusterer):
+    """Base abstraction for weighted clusterers.
+
+    Attributes:
+        _estimator_type: Indicates the estimator's type.
+    """
+
+    @_fit_context
+    def fit(
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
+    ) -> Self:
+        x_arr, _, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
+        self._fit_weighted(x_arr, sw_arr)
+        self._is_fitted = True
+        return self
+
+    def _fit(self, x: Float2D) -> None:
+        self._fit_weighted(x, np.ones(x.shape[0], dtype=np.float64))
+
+    @abstractmethod
+    def _fit_weighted(self, x: Float2D, sample_weight: Float1D) -> None: ...
+
+    @abstractmethod
+    def fit_predict(
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
+    ) -> Int1D: ...

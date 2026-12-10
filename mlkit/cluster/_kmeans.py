@@ -7,7 +7,7 @@ from typing import ClassVar, Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.base import BaseClusterer, _RandomStateMixin, _VerboseMixin
+from mlkit.base import BaseWeightedClusterer, _RandomStateMixin, _VerboseMixin
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import safe_divide
@@ -19,12 +19,12 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval
+from mlkit.utils._validation import Interval, _validate_array
 
 logger = logging.getLogger(__name__)
 
 
-class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
+class KMeans(BaseWeightedClusterer, _RandomStateMixin, _VerboseMixin):
     """K-means implementation.
 
     Args:
@@ -45,7 +45,7 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
         labels_: Labels of each point of shape `(n_samples,)`.
         inertia_: Sum of squared distances of samples to their closest cluster center, weighted by the sample weights if provided.
         n_iter_: Number of iterations run.
-        _init_fn: Function to initialize clusters with. Must accept centered `x` and return clusters of shape `(n_clusters, n_features)`.
+        init_fn_: Function to initialize clusters with. Must accept centered `x` and return clusters of shape `(n_clusters, n_features)`.
     """
 
     @dataclass(slots=True, frozen=True)
@@ -63,7 +63,7 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
 
     _parameter_constraints: ClassVar[dict] = {
         "n_clusters": (Interval(int, 1, None, "left"),),
-        "init": ("k-means++", "random", Callable, Float2D),
+        "init": ("k-means++", "random", ArrayLike, Callable),
         "n_init": (
             "auto",
             Interval(int, 1, None, "left"),
@@ -78,12 +78,12 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
     labels_: Int1D
     inertia_: float
     n_iter_: int
-    _init_fn: Callable
+    init_fn_: Callable[[Float2D, int, Float1D, np.random.Generator], Float2D]
 
     def __init__(
         self,
         n_clusters: int = 8,
-        init: Literal["k-means++", "random"] | Callable | Float2D = "k-means++",
+        init: Literal["k-means++", "random"] | ArrayLike | Callable = "k-means++",
         n_init: Literal["auto"] | int = "auto",
         max_iter: int = 300,
         tol: float = 0.0001,
@@ -101,7 +101,7 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
         self.verbose = verbose
 
     @log_estimator_scope
-    def _fit(self, x: Float2D, sample_weight: Float1D) -> None:
+    def _fit_weighted(self, x: Float2D, sample_weight: Float1D) -> None:
         n_samples, n_features = x.shape
 
         if self.n_clusters > n_samples:
@@ -115,7 +115,7 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
 
         match self.init:
             case "k-means++":
-                self._init_fn = lambda x, n_clusters, sample_weight, random_state: (
+                self.init_fn_ = lambda x, n_clusters, sample_weight, random_state: (
                     init_kmeans_pp(
                         x=x,
                         n_clusters=n_clusters,
@@ -124,7 +124,7 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
                     )
                 )
             case "random":
-                self._init_fn = lambda x, n_clusters, sample_weight, random_state: (
+                self.init_fn_ = lambda x, n_clusters, sample_weight, random_state: (
                     init_random(
                         x=x,
                         n_clusters=n_clusters,
@@ -132,22 +132,18 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
                         random_state=random_state,
                     )
                 )
-            case _ as init_arr if (
-                hasattr(init_arr, "ndim")
-                and init_arr.ndim == 2
-                and init_arr.shape
-                == (
-                    self.n_clusters,
-                    n_features,
-                )
-                and np.issubdtype(init_arr.dtype, np.floating)
-            ):
-                self._init_fn = lambda _: self.init
-            case _ if callable(self.init):
-                self._init_fn = self.init
+            case Callable():
+                self.init_fn_ = self.init
             case _:
-                msg = f"Expected 'k-means++', 'random', 'np.ndarray' or callable, got {self.init}"
-                raise ValueError(msg)
+                init_arr = _validate_array(
+                    self.init, ndim=2, dtype=np.float64, allow_nan=False
+                )
+                if init_arr.shape != (self.n_clusters, n_features):
+                    raise ValueError(
+                        f"Expected init array of shape {(self.n_clusters, n_features)}, got {init_arr.shape}"
+                    )
+
+                self.init_fn_ = lambda *_, **__: init_arr
 
         match self.n_init:
             case "auto":
@@ -169,7 +165,7 @@ class KMeans(BaseClusterer, _RandomStateMixin, _VerboseMixin):
                 np.zeros(n_samples, dtype=np.int64),
             )
 
-            clusters = self._init_fn(
+            clusters = self.init_fn_(
                 x_centered, self.n_clusters, sample_weight, self._rng
             )
 
@@ -337,6 +333,7 @@ def init_kmeans_pp(
 
         best_idx = -1
         best_inertia = np.inf
+        best_distance_nearest_sq = distance_nearest_sq
         for j, candidate_index in enumerate(candidates_indices):
             # compute the closest geometric distance from samples to the closest cluster
             new_distance_nearest_sq = np.minimum(

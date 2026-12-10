@@ -5,7 +5,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
-from mlkit.base import BaseClusterer, _VerboseMixin
+from mlkit.base import BaseWeightedClusterer, _VerboseMixin
 from mlkit.metrics import pairwise_distances
 from mlkit.utils._typing import (
     Float1D,
@@ -18,7 +18,7 @@ from mlkit.utils._typing import (
 from mlkit.utils._validation import Interval
 
 
-class DBSCAN(BaseClusterer, _VerboseMixin):
+class DBSCAN(BaseWeightedClusterer, _VerboseMixin):
     """Density-Based Spatial Clustering of Applications with Noise (DBSCAN) implementation.
 
     Args:
@@ -68,7 +68,7 @@ class DBSCAN(BaseClusterer, _VerboseMixin):
         self.p = p
         self.verbose = verbose
 
-    def _fit(self, x: Float2D, sample_weight: Float1D) -> None:
+    def _fit_weighted(self, x: Float2D, sample_weight: Float1D) -> None:
         n_samples = x.shape[0]
 
         if self.p is None:
@@ -85,7 +85,7 @@ class DBSCAN(BaseClusterer, _VerboseMixin):
 
         distance = pairwise_distances(x, y=None, metric=self.metric, **metric_params)
 
-        self.core_sample_indices_ = []
+        core_indices = []
         # init all points as noise
         self.labels_ = np.full(n_samples, fill_value=-1, dtype=np.int64)
         cur_cluster = 0
@@ -109,7 +109,7 @@ class DBSCAN(BaseClusterer, _VerboseMixin):
             if sample_weight[neighbor_mask].sum() < self.min_samples:
                 continue
 
-            self.core_sample_indices_.append(i)
+            core_indices.append(i)
             self.labels_[i] = cur_cluster
 
             # check neighboring points
@@ -123,7 +123,7 @@ class DBSCAN(BaseClusterer, _VerboseMixin):
 
                     sub_neighbor_mask = distance[point_idx] < self.eps
                     if sample_weight[sub_neighbor_mask].sum() >= self.min_samples:
-                        self.core_sample_indices_.append(point_idx)
+                        core_indices.append(point_idx)
 
                         for neighbor_idx in np.flatnonzero(sub_neighbor_mask):
                             if not visited[neighbor_idx]:
@@ -137,13 +137,8 @@ class DBSCAN(BaseClusterer, _VerboseMixin):
 
         pbar.close()
 
-        self.core_sample_indices_ = np.array(
-            sorted(self.core_sample_indices_), dtype=np.int64
-        )
-        if self.core_sample_indices_.size > 0:
-            self.components_ = x[self.core_sample_indices_]
-        else:
-            self.components = np.array([])
+        self.core_sample_indices_ = np.array(sorted(core_indices), dtype=np.int64)
+        self.components_ = x[self.core_sample_indices_]
 
     def fit_predict(
         self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
