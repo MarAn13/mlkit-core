@@ -19,7 +19,7 @@ class Binner(
     BaseEstimator,
     _NumericValidationMixin[Never],
     TransformerMixin[Int2D],
-    InverseTransformerMixin[Int2D],
+    InverseTransformerMixin,
 ):
     """Transform floating-valued 2D arrays into contiguous integer-valued bins.
 
@@ -127,7 +127,7 @@ class Binner(
 
         return bins_indices
 
-    def _inverse_transform(self, x: Int2D) -> Float2D:
+    def _inverse_transform(self, x: Float2D) -> Float2D:
         x_ui = x.astype(np.uint8)
         x_real = np.stack(
             [self.bin_values_[i][x_ui[:, i]] for i in range(self.n_features_in_)],

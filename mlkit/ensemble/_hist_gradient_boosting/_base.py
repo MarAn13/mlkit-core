@@ -51,7 +51,6 @@ class BaseHistGradientBoosting(
     Attributes:
         estimators_: Collection of fitted ensemble trees. Outer list has length `n_iter_`; inner list has length `n_trees_per_iteration_`.
         loss_: Effective loss class.
-        init_: Initial predictor.
         binner_: Binner instance that cuts continuous data into multiple distinct buckets or intervals.
         n_iter_: Number of iterations of the boosting process.
         n_trees_per_iteration_: The number of tree that are built at each iteration.
@@ -83,7 +82,6 @@ class BaseHistGradientBoosting(
 
     estimators_: list[list[HistTreeGrower]]
     loss_: BaseLoss
-    init_: DummyRegressor | DummyClassifier
     binner_: Binner
     n_iter_: int
     n_trees_per_iteration_: int
@@ -147,12 +145,15 @@ class BaseHistGradientBoosting(
         indices = np.arange(n_samples)
         self._rng.shuffle(indices)
 
-        if self.do_early_stopping_:
-            if x_val is not None:
-                x_train = x
-                y_train = y
-                sample_weight_train = sample_weight
-            else:
+        if (
+            self.do_early_stopping_
+            and x_val is not None
+            and y_val is not None
+            and sample_weight_val is not None
+        ):
+            x_train, y_train, sample_weight_train = x, y, sample_weight
+        else:
+            if self.do_early_stopping_:
                 match self.validation_fraction:
                     case None:
                         val_n_samples = None
@@ -170,28 +171,36 @@ class BaseHistGradientBoosting(
                         raise ValueError(
                             f"Expected validation_fraction < n_samples, got {val_n_samples} with n_samples={n_samples}"
                         )
-
                     train_indices, val_indices = (
                         indices[val_n_samples:],
                         indices[:val_n_samples],
                     )
+            else:
+                train_indices = indices
+                val_indices = np.empty(0, dtype=np.intp)
 
-                x_train, x_val = x[train_indices], x[val_indices]
-                y_train, y_val = y[train_indices], y[val_indices]
-                sample_weight_train, sample_weight_val = (
-                    sample_weight[train_indices],
-                    sample_weight[val_indices],
-                )
-        else:
-            x_train, x_val = x, None
-            y_train, y_val = y, None
-            sample_weight_train, sample_weight_val = sample_weight, None
+            x_train, x_val = x[train_indices], x[val_indices]
+            y_train, y_val = y[train_indices], y[val_indices]
+            sample_weight_train, sample_weight_val = (
+                sample_weight[train_indices],
+                sample_weight[val_indices],
+            )
+
+        # floating-valued targets for loss / gradient / hessian computations
+        y_train_float = y_train.astype(np.float64, copy=False)
+        y_val_float = y_val.astype(np.float64, copy=False)
+
+        raw_prediction_val = np.empty(0, dtype=np.float64)
 
         self.binner_ = Binner(self.max_bins, method="quantile")
         self.binner_.fit(x_train)
         n_bins = int(max(self.binner_.n_bins_per_feature_))
         x_train_binned = self.binner_.transform(x_train)
-        x_val_binned = self.binner_.transform(x_val) if x_val is not None else None
+        x_val_binned = (
+            self.binner_.transform(x_val)
+            if x_val.size > 0
+            else np.empty((0, x_val.shape[1]), dtype=x_train_binned.dtype)
+        )
 
         MAX_TRAIN_COST_SAMPLES = 10000
 
@@ -224,7 +233,9 @@ class BaseHistGradientBoosting(
                 # ensure training stability and scale correctness
                 raw_prediction_val = self.loss_.link.link(raw_prediction_val)
 
-                cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+                cost_val = self.loss_(
+                    y_val_float, raw_prediction_val, sample_weight_val
+                )
 
                 if self.validation_fraction is not None:
                     self.validation_score_ = [cost_val]
@@ -239,7 +250,7 @@ class BaseHistGradientBoosting(
                 size=min(y_train.size, MAX_TRAIN_COST_SAMPLES),
             )
             cost_train = self.loss_(
-                y_train[cost_train_indices],
+                y_train_float[cost_train_indices],
                 raw_prediction_train[cost_train_indices],
                 sample_weight_train[cost_train_indices],
             )
@@ -255,7 +266,7 @@ class BaseHistGradientBoosting(
             best_cost = self.validation_score_[best_cost_iter]
             n_iter_no_change = len(self.validation_score_) - 1 - best_cost_iter
         elif self.do_early_stopping_:
-            best_cost = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+            best_cost = self.loss_(y_val_float, raw_prediction_val, sample_weight_val)
             n_iter_no_change = 0
         else:
             best_cost = np.inf
@@ -270,7 +281,9 @@ class BaseHistGradientBoosting(
 
         start_idx = self.n_iter_
         for i in range(start_idx, self.max_iter):
-            grad, hessian = self.loss_.gradient_hessian(y_train, raw_prediction_train)
+            grad, hessian = self.loss_.gradient_hessian(
+                y_train_float, raw_prediction_train
+            )
 
             trees = []
             for tree_idx in range(self.n_trees_per_iteration_):
@@ -328,7 +341,7 @@ class BaseHistGradientBoosting(
             # debug
             if i % 10 == 0:
                 logger.debug(
-                    f"Stage: {i} | Loss: {self.loss_(y_train, raw_prediction_train, sample_weight_train):.7f}"
+                    f"Stage: {i} | Loss: {self.loss_(y_train_float, raw_prediction_train, sample_weight_train):.7f}"
                 )
 
             # stopping criterion
@@ -347,13 +360,15 @@ class BaseHistGradientBoosting(
                     ]
 
                 cost_train = self.loss_(
-                    y_train[cost_train_indices],
+                    y_train_float[cost_train_indices],
                     sub_raw_prediction_train,
                     sample_weight_train[cost_train_indices],
                 )
                 self.train_score_.append(cost_train)
 
-                cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+                cost_val = self.loss_(
+                    y_val_float, raw_prediction_val, sample_weight_val
+                )
 
                 if self.validation_fraction is not None:
                     self.validation_score_.append(cost_val)
