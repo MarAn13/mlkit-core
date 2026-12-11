@@ -4,7 +4,7 @@ from typing import Literal, Self
 import numpy as np
 
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import Float1D, Float2D, Int1D, RandomStateType
+from mlkit.utils._typing import Bool1D, Float1D, Float2D, Int1D, RandomStateType
 
 from ._base import BaseTreeGrower
 from ._criterion import (
@@ -155,7 +155,7 @@ class TreeGrower(BaseTreeGrower[Float2D]):
 
         node_n_samples = len(indices)
         node_n_features = x.shape[1]
-        node_weight = node_sample_weight.sum()
+        node_weight = float(node_sample_weight.sum())
         node_value, node_impurity = self.criterion.value_impurity(
             y=node_y, sample_weight=node_sample_weight
         )
@@ -317,7 +317,7 @@ class TreeGrower(BaseTreeGrower[Float2D]):
         self,
         y_sorted: Float1D,
         w_sorted: Float1D,
-        final_splits_mask: np.ndarray[tuple[int], np.dtype[np.bool]],
+        final_splits_mask: Bool1D,
         w_l: Float1D,
         w_r: Float1D,
         all_indices: Int1D,
@@ -336,6 +336,9 @@ class TreeGrower(BaseTreeGrower[Float2D]):
             Index of the optimal split position.
             The combined weighted impurity score of the best found child configuration.
         """
+        child_impurities_list = []
+        valid_indices = all_indices[final_splits_mask]
+
         if isinstance(self.criterion, BaseClassificationCriterion):
             # memory inefficient solution
             # hard to bypass without switching to Cython (maybe should try converting to Numba)
@@ -343,7 +346,6 @@ class TreeGrower(BaseTreeGrower[Float2D]):
             n_samples = len(y_sorted)
 
             y_int = y_sorted.astype(np.int64)
-            # vectorized class-wise approach
             weighted_one_hot = np.zeros((n_samples, n_classes), dtype=np.float64)
             weighted_one_hot[np.arange(n_samples), y_int] = w_sorted
             cum_bincount = np.cumsum(weighted_one_hot, axis=0)
@@ -354,18 +356,16 @@ class TreeGrower(BaseTreeGrower[Float2D]):
             props_l = class_counts_l / w_l[:, np.newaxis]
             props_r = class_counts_r / w_r[:, np.newaxis]
 
-            impurity_l = self.criterion.impurity(props_l)
-            impurity_r = self.criterion.impurity(props_r)
-
-            child_impurities = self._get_children_impurity(
-                impurity_l, impurity_r, w_l, w_r
-            )
+            for i in range(len(valid_indices)):
+                imp_l = self.criterion.impurity(props_l[i])
+                imp_r = self.criterion.impurity(props_r[i])
+                child_imp = self._get_children_impurity(
+                    imp_l, imp_r, float(w_l[i]), float(w_r[i])
+                )
+                child_impurities_list.append(child_imp)
         else:
             # iterative solution hard to bypass without switching to Cython
-            child_impurities = []
-            valid_indices = all_indices[final_splits_mask]
-
-            for idx in valid_indices:
+            for idx, weight_l, weight_r in zip(valid_indices, w_l, w_r):
                 split_idx = idx + 1
                 y_l, y_r = y_sorted[:split_idx], y_sorted[split_idx:]
                 w_l_node, w_r_node = w_sorted[:split_idx], w_sorted[split_idx:]
@@ -374,12 +374,11 @@ class TreeGrower(BaseTreeGrower[Float2D]):
                 _, imp_r = self.criterion.value_impurity(y_r, w_r_node)
 
                 child_imp = self._get_children_impurity(
-                    imp_l, imp_r, w_l_node.sum(), w_r_node.sum()
+                    imp_l, imp_r, float(weight_l), float(weight_r)
                 )
-                child_impurities.append(child_imp)
+                child_impurities_list.append(child_imp)
 
-            child_impurities = np.array(child_impurities)
-
+        child_impurities = np.array(child_impurities_list, dtype=np.float64)
         best_idx = int(np.argmin(child_impurities))
         return best_idx, float(child_impurities[best_idx])
 
