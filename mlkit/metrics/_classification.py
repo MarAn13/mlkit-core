@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, overload
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -91,6 +91,24 @@ def _classification_counts(
     support = cm.sum(axis=1)[:k]
 
     return TP, FP, FN, TN, support
+
+
+@overload
+def _average_scores(
+    numerator: Float1D,
+    denominator: Float1D,
+    support: Float1D,
+    average: None,
+) -> Float1D: ...
+
+
+@overload
+def _average_scores(
+    numerator: Float1D,
+    denominator: Float1D,
+    support: Float1D,
+    average: Literal["binary", "micro", "macro", "weighted"] = "binary",
+) -> float: ...
 
 
 def _average_scores(
@@ -525,7 +543,7 @@ def classification_report(
     f_cls = _average_scores(f_num, f_den, support, average=None)
     s_cls = _average_scores(TN, TN + FP, support, average=None)
 
-    support_total = support.sum()
+    support_total = float(support.sum())
     accuracy_score = float(safe_divide(TP.sum(), support_total))
 
     f_label = "f1-score" if beta == 1.0 else f"f{beta:g}-score"
@@ -563,10 +581,10 @@ def classification_report(
         *[
             _fmt_row(
                 f"{avg} avg",
-                float(_average_scores(TP, TP + FP, support, average=avg)),
-                float(_average_scores(TP, TP + FN, support, average=avg)),
-                float(_average_scores(f_num, f_den, support, average=avg)),
-                float(_average_scores(TN, TN + FP, support, average=avg)),
+                _average_scores(TP, TP + FP, support, average=avg),
+                _average_scores(TP, TP + FN, support, average=avg),
+                _average_scores(f_num, f_den, support, average=avg),
+                _average_scores(TN, TN + FP, support, average=avg),
                 support_total,
             )
             for avg in ("micro", "macro", "weighted")
