@@ -18,7 +18,7 @@ class StandardScaler(
     BaseEstimator,
     _NumericValidationMixin[Never],
     TransformerMixin[Float2D],
-    InverseTransformerMixin[Float2D],
+    InverseTransformerMixin,
 ):
     """Standardize features by removing the mean and scaling to unit variance.
 

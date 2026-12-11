@@ -25,7 +25,6 @@ def _validate_2d_sequence[T](
         raise ValueError("Found array with 0 samples. Can't process an empty sequence")
 
     x_clean = []
-    has_type_check = ensure_type is not None
 
     for i, seq in enumerate(x):
         if isinstance(seq, str):
@@ -38,7 +37,7 @@ def _validate_2d_sequence[T](
                 f"Expected sample at index {i} to be a Sequence, got {type(seq).__name__}"
             )
 
-        if has_type_check:
+        if ensure_type is not None:
             for item in seq:
                 if type(item) is not ensure_type:
                     raise TypeError(
