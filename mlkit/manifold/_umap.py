@@ -18,7 +18,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval
+from mlkit.utils._validation import Interval, _validate_array
 
 from ._ops import init_pca, init_random, init_spectral
 
@@ -67,7 +67,7 @@ class UMAP(BaseProjection, _RandomStateMixin, _VerboseMixin):
         "min_grad_norm": (Interval(float, 0.0, None, "left"),),
         "metric": (MetricType,),
         "metric_params": (dict, None),
-        "init": ("random", "pca", "spectral", Float2D),
+        "init": ("random", "pca", "spectral", ArrayLike),
         "random_state": (RandomStateType,),
         "verbose": (VerboseType,),
     }
@@ -88,7 +88,7 @@ class UMAP(BaseProjection, _RandomStateMixin, _VerboseMixin):
         min_grad_norm: float = 1e-5,
         metric: MetricType = "euclidean",
         metric_params: dict | None = None,
-        init: Literal["random", "pca", "spectral"] | Float2D = "spectral",
+        init: Literal["random", "pca", "spectral"] | ArrayLike = "spectral",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
@@ -129,7 +129,7 @@ class UMAP(BaseProjection, _RandomStateMixin, _VerboseMixin):
         logger.debug("Initializing low-dimensional feature-space...")
 
         init_method = self.init
-        if self.init == "pca" and self.n_components > min(n_samples, n_features):
+        if init_method == "pca" and self.n_components > min(n_samples, n_features):
             logger.warning(
                 "PCA initialization can't be applied when n_components > min(n_samples, n_features). Falling back to init='spectral'..."
             )
@@ -164,16 +164,14 @@ class UMAP(BaseProjection, _RandomStateMixin, _VerboseMixin):
                             n_components=self.n_components,
                             rng=self._rng,
                         )
-            case _ if isinstance(self.init, np.ndarray):
-                if self.init.shape != (
-                    n_samples,
-                    self.n_components,
-                ):
+            case _:
+                y = _validate_array(
+                    init_method, ndim=2, dtype=np.float32, allow_nan=False, copy=True
+                )
+                if y.shape != (n_samples, self.n_components):
                     raise ValueError(
-                        f"Expected init of shape (n_samples, n_components), got {self.init.shape}"
+                        f"Expected init as 2D floating-valued array-like of shape (n_samples, n_components), got {y.shape}"
                     )
-
-                y = self.init.copy()
 
         y = y.astype(np.float32)
 
@@ -294,7 +292,9 @@ class UMAP(BaseProjection, _RandomStateMixin, _VerboseMixin):
         )
 
         # get 'a' and 'b'
-        popt, _ = curve_fit(target_curve, x_data, y_data, p0=[1.0, 1.0])
+        popt = curve_fit(
+            target_curve, x_data, y_data, p0=[1.0, 1.0], full_output=False
+        )[0]
         a, b = float(popt[0]), float(popt[1])
 
         return a, b

@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 class FastICA(
     BaseProjection,
     TransformerMixin[Float2D],
-    InverseTransformerMixin[Float2D],
+    InverseTransformerMixin,
     _RandomStateMixin,
     _VerboseMixin,
 ):

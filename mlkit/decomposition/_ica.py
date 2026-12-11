@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 class ICA(
     BaseProjection,
     TransformerMixin[Float2D],
-    InverseTransformerMixin[Float2D],
+    InverseTransformerMixin,
     _RandomStateMixin,
     _VerboseMixin,
 ):

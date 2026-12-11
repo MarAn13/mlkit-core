@@ -311,14 +311,14 @@ class DecisionFunctionMixin(ABC):
     def _decision_function(self, x: Float2D) -> Float2D: ...
 
 
-class TransformerMixin[ReturnType: (Float2D, Int2D)](
-    _TransformerMixinProtocol[ReturnType]
-):
+class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
     """Mixin for estimators that can transform new data."""
 
     _allow_nan: ClassVar[bool] = False
 
-    def transform(self, x: ArrayLike) -> ReturnType:
+    def transform(
+        self: _TransformerMixinProtocol[ReturnType], x: ArrayLike
+    ) -> ReturnType:
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, allow_nan=self._allow_nan, copy_x=False)
         return self._transform(x_arr)
@@ -361,7 +361,7 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
 
     @overload
     def _validate_data(
-        self,
+        self: _EstimatorProtocol,
         x: ArrayLike,
         y: None = None,
         sample_weight: ArrayLike | None = None,
@@ -374,7 +374,7 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
 
     @overload
     def _validate_data(
-        self,
+        self: _EstimatorProtocol,
         x: ArrayLike,
         y: ArrayLike,
         sample_weight: ArrayLike | None = None,

@@ -22,7 +22,7 @@ from mlkit.utils._validation import Interval
 class PCA(
     BaseProjection,
     TransformerMixin[Float2D],
-    InverseTransformerMixin[Float2D],
+    InverseTransformerMixin,
     _VerboseMixin,
 ):
     """PCA implementation according to Andrew Ng 2018 CS229.
