@@ -31,6 +31,7 @@ type Str1D = (
 )
 
 type ClassLabels1D = Int1D | Bool1D | Str1D
+type ClassLabel = int | bool | str | np.integer | np.bool | np.str_
 
 
 class VerboseLevel(IntEnum):
