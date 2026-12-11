@@ -135,7 +135,7 @@ class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protoc
 
     _estimator_type: ClassVar[Literal["classifier"]] = "classifier"
 
-    classes_: Int1D
+    classes_: ClassLabels1D
     n_classes_: int
 
     def fit(
@@ -146,9 +146,9 @@ class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protoc
 
     def fit_predict(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Int1D: ...
+    ) -> ClassLabels1D: ...
 
-    def predict(self, x: ArrayLike) -> Int1D: ...
+    def predict(self, x: ArrayLike) -> ClassLabels1D: ...
 
     def _predict(self, x: Float2D) -> Int1D: ...
 
@@ -156,7 +156,7 @@ class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protoc
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> float: ...
 
-    def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float: ...
+    def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> float: ...
 
 
 class _ProbabilityMixinProtocol(_ClassifierProtocol, Protocol):
@@ -311,14 +311,14 @@ class DecisionFunctionMixin(ABC):
     def _decision_function(self, x: Float2D) -> Float2D: ...
 
 
-class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
+class TransformerMixin[ReturnType: (Float2D, Int2D)](
+    _TransformerMixinProtocol[ReturnType]
+):
     """Mixin for estimators that can transform new data."""
 
     _allow_nan: ClassVar[bool] = False
 
-    def transform(
-        self: _TransformerMixinProtocol[ReturnType], x: ArrayLike
-    ) -> ReturnType:
+    def transform(self, x: ArrayLike) -> ReturnType:
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, allow_nan=self._allow_nan, copy_x=False)
         return self._transform(x_arr)
@@ -327,7 +327,7 @@ class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
     def _transform(self, x: Float2D) -> ReturnType: ...
 
 
-class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
+class InverseTransformerMixin(ABC):
     """Mixin for estimators that can invert a transformation."""
 
     _allow_nan: ClassVar[bool] = False
@@ -342,7 +342,7 @@ class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
         return self._inverse_transform(x_arr)
 
     @abstractmethod
-    def _inverse_transform(self, x: XType) -> Float2D: ...
+    def _inverse_transform(self, x: Float2D) -> Float2D: ...
 
 
 # --- Private Mixins ---
