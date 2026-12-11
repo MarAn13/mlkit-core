@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from typing import ClassVar, Literal
 
 import numpy as np
@@ -14,6 +14,7 @@ from mlkit.base import (
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import NumericalConstants, compute_class_weight
 from mlkit.utils._typing import (
+    ClassLabel,
     Float1D,
     Float2D,
     Int1D,
@@ -476,7 +477,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixi
 
     _parameter_constraints: ClassVar[dict] = {
         **_SVCBinary._parameter_constraints,
-        "class_weight": (dict[str, float], "balanced", None),
+        "class_weight": (Mapping[ClassLabel, float], "balanced", None),
     }
 
     models_: list[_SVCBinary]
@@ -497,7 +498,7 @@ class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixi
         degree: int = 3,
         coef0: float = 0.0,
         gamma: Literal["scale", "auto"] | float = "scale",
-        class_weight: dict[str, float] | Literal["balanced"] | None = None,
+        class_weight: Mapping[ClassLabel, float] | Literal["balanced"] | None = None,
         decision_function_shape: Literal["ovo", "ovr"] = "ovr",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
