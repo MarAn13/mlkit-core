@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 class FastICA(
     BaseProjection,
     TransformerMixin[Float2D],
-    InverseTransformerMixin[Float2D],
+    InverseTransformerMixin,
     _RandomStateMixin,
     _VerboseMixin,
 ):
@@ -133,15 +133,16 @@ class FastICA(
     def _fit(self, x: Float2D) -> None:
         n_samples, n_features = x.shape
 
-        if self.n_components is None:
-            self.n_components_ = min(n_samples, n_features)
-        else:
-            self.n_components_ = self.n_components
+        match self.n_components:
+            case None:
+                self.n_components_ = min(n_samples, n_features)
+            case int():
+                if self.n_components > min(n_samples, n_features):
+                    raise ValueError(
+                        f"n_components={self.n_components} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
+                    )
 
-        if self.n_components_ > min(n_samples, n_features):
-            raise ValueError(
-                f"n_components={self.n_components_} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
-            )
+                self.n_components_ = self.n_components
 
         match self.fun:
             case _ if callable(self.fun):
@@ -317,7 +318,7 @@ class FastICA(
                 f"{self.algorithm!r} algorithm did not converge fully ({converged.sum()}/{len(converged)} units converged). You might want to increase 'max_iter' or/and 'tol'"
             )
 
-        return W, n_iter.max()
+        return W, int(n_iter.max())
 
     def _decorr_sym(self, W: Float2D) -> Float2D:
         """Symmetric decorrelation, in which no vectors are priveleged over others.

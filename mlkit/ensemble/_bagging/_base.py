@@ -189,8 +189,7 @@ class BaseBagging[T: (BaseRegressor, BaseClassifier), YType: (Float1D, Int1D)](
             else self.n_estimators
         )
 
-        child_states = self._rng.bit_generator.seed_seq.spawn(n_estimators_new)
-        rngs = [np.random.default_rng(state) for state in child_states]
+        rngs = self._rng.spawn(n_estimators_new)
 
         with Parallel(n_jobs=self.n_jobs_) as parallel:
             results = parallel(

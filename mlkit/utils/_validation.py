@@ -122,10 +122,19 @@ def _format_options(valid_options: list[Any] | tuple[Any, ...]) -> str:
     return ", ".join(dict.fromkeys(formatted))
 
 
+def _unwrap_alias(alias: Any) -> Any:
+    while isinstance(alias, TypeAliasType):
+        alias = alias.__value__
+    return alias
+
+
 def _check_numpy_generic(val: Any, shape_arg: Any, dtype_arg: Any) -> bool:
     "Validate generic `np.ndarray` shape and dtypes."
     if not isinstance(val, np.ndarray):
         return False
+
+    shape_arg = _unwrap_alias(shape_arg)
+    dtype_arg = _unwrap_alias(dtype_arg)
 
     # validate shape
     if get_origin(shape_arg) is tuple:
@@ -135,7 +144,7 @@ def _check_numpy_generic(val: Any, shape_arg: Any, dtype_arg: Any) -> bool:
 
     # validate dtype
     if get_origin(dtype_arg) is np.dtype:
-        inner_dtype = get_args(dtype_arg)[0]
+        inner_dtype = _unwrap_alias(get_args(dtype_arg)[0])
 
         # handle Union dtypes
         dtype_options = (
@@ -146,6 +155,7 @@ def _check_numpy_generic(val: Any, shape_arg: Any, dtype_arg: Any) -> bool:
 
         valid_dtype = False
         for dt in dtype_options:
+            dt = _unwrap_alias(dt)
             if dt is np.dtypes.StringDType:
                 valid_dtype = isinstance(val.dtype, np.dtypes.StringDType)
             elif isinstance(val.dtype, np.dtypes.StringDType):
@@ -184,9 +194,7 @@ def _match_type(val: Any, expected: Any) -> bool:
     if expected is ArrayLike:
         return _check_is_array_like(val)
 
-    # unwrap type aliases
-    while isinstance(expected, TypeAliasType):
-        expected = expected.__value__
+    expected = _unwrap_alias(expected)
 
     if expected is Any:
         return True

@@ -43,6 +43,7 @@ class FactorAnalysis(
         verbose_interval: The number of iterations done before the next logging.
 
     Attributes:
+        n_components_: Effective number of components.
         components_: Components with maximum variance of shape `(n_components, n_features)`.
         loglike_: The log likelihood at each iteration of shape `(n_iterations,)`.
         noise_variance_: The estimated noise variance for each feature of shape `(n_features,)`.
@@ -90,6 +91,7 @@ class FactorAnalysis(
         "verbose_interval": (Interval(int, 1, None, "left"),),
     }
 
+    n_components_: int
     components_: Float2D
     loglike_: list[float]
     noise_variance_: Float1D
@@ -127,13 +129,16 @@ class FactorAnalysis(
     def _fit(self, x: Float2D) -> None:
         n_samples, n_features = x.shape
 
-        if self.n_components is None:
-            self.n_components = n_features
+        match self.n_components:
+            case None:
+                self.n_components_ = min(n_samples, n_features)
+            case int():
+                if self.n_components > min(n_samples, n_features):
+                    raise ValueError(
+                        f"n_components={self.n_components} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
+                    )
 
-        if self.n_components > min(n_samples, n_features):
-            raise ValueError(
-                f"n_components={self.n_components} cannot be greater than min(n_samples, n_features)={min(n_samples, n_features)}"
-            )
+                self.n_components_ = self.n_components
 
         best_iter = self.FitIter.make_empty()
         for i in range(self.n_init):
@@ -157,7 +162,7 @@ class FactorAnalysis(
                 # posterior means of z given x
                 means_zx = _util @ x_centered.T
                 # posterior covariance of z given x
-                cov_zx = np.eye(self.n_components) - _util @ Lambda
+                cov_zx = np.eye(self.n_components_) - _util @ Lambda
 
                 # M-step
                 _util = means_zx @ means_zx.T + cov_zx
@@ -177,7 +182,7 @@ class FactorAnalysis(
                 # convergence check
                 cov = Lambda @ Lambda.T + np.diag(psi)
                 cov = self._get_reg_matrix(cov)
-                log_likelihood = self._get_log_gaussian(x_centered, cov).sum()
+                log_likelihood = float(self._get_log_gaussian(x_centered, cov).sum())
                 log_lls.append(log_likelihood)
                 ll_change = log_likelihood - prev_log_ll
                 if abs(ll_change) < self.tol:
@@ -222,7 +227,7 @@ class FactorAnalysis(
                 _, R_pro = self._apply_rotation_promax(self.components_.T, self.power_k)
                 self.rotation_ = R_pro
             case _:
-                self.rotation_ = np.eye(self.n_components)
+                self.rotation_ = np.eye(self.n_components_)
 
     def _init_fn(self, x: Float2D) -> tuple[Float1D, Float1D, Float2D]:
         """Computes initial estimates for means, psi and Lambda.
@@ -237,8 +242,8 @@ class FactorAnalysis(
 
         x_centered = x - means
         _, S, Vt = np.linalg.svd(x_centered, full_matrices=False)
-        Evec_q = Vt[: self.n_components].T
-        Eval_q = (S[: self.n_components] ** 2) / n_samples
+        Evec_q = Vt[: self.n_components_].T
+        Eval_q = (S[: self.n_components_] ** 2) / n_samples
 
         var_emp = np.var(x_centered, axis=0)
         if self.noise_variance_init is None:
@@ -255,7 +260,7 @@ class FactorAnalysis(
         var_mean = np.mean(psi)
         sqrt_arg = np.clip(Eval_q - var_mean, 0.0, None)
 
-        A = self._rng.normal(size=(self.n_components, self.n_components))
+        A = self._rng.normal(size=(self.n_components_, self.n_components_))
         R, _ = np.linalg.qr(A)
 
         # from Bishop 12.2.1, the initial equation is:
@@ -326,7 +331,7 @@ class FactorAnalysis(
             The orthogonal rotation matrix of shape `(n_components, n_components)`.
         """
         # init R as an otrhonormal matrix
-        A = self._rng.uniform(size=(self.n_components, self.n_components))
+        A = self._rng.uniform(size=(self.n_components_, self.n_components_))
         R, _ = np.linalg.qr(A)
 
         Lambda_rot = np.empty_like(Lambda)

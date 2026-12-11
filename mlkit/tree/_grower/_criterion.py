@@ -230,7 +230,7 @@ class GiniCriterion(BaseClassificationCriterion):
     """Gini Index criterion."""
 
     def impurity(self, value: Float1D) -> float:
-        return 1.0 - np.sum(value**2, axis=-1)
+        return float(1.0 - np.sum(value**2))
 
 
 class EntropyCriterion(BaseClassificationCriterion):
@@ -243,9 +243,7 @@ class EntropyCriterion(BaseClassificationCriterion):
 
     def impurity(self, value: Float1D) -> float:
         logs = np.log2(np.where(value > 0.0, value, 1.0))
-        res = -np.sum(value * logs, axis=-1)
-
-        return res
+        return float(-np.sum(value * logs))
 
 
 _CRITERIONS = {

@@ -95,24 +95,36 @@ class _EstimatorProtocol(Protocol):
 
 class _NumericValidationProtocol(Protocol):
     @property
-    def _copy_x(self) -> bool:
-        return False
+    def _copy_x(self) -> bool: ...
 
     @property
-    def _copy_y(self) -> bool:
-        return False
+    def _copy_y(self) -> bool: ...
 
+    @overload
     def _validate_data(
         self,
         x: ArrayLike,
-        y: ArrayLike | None = None,
+        y: None = None,
         sample_weight: ArrayLike | None = None,
         reset: bool = False,
         skip_feature_check: bool = False,
         allow_nan: bool = False,
         copy_x: bool | None = None,
         copy_y: bool | None = None,
-    ) -> tuple[Float2D, ClassLabels1D | Int1D | Float1D | None, Float1D]: ...
+    ) -> tuple[Float2D, None, Float1D]: ...
+
+    @overload
+    def _validate_data(
+        self,
+        x: ArrayLike,
+        y: ArrayLike,
+        sample_weight: ArrayLike | None = None,
+        reset: bool = False,
+        skip_feature_check: bool = False,
+        allow_nan: bool = False,
+        copy_x: bool | None = None,
+        copy_y: bool | None = None,
+    ) -> tuple[Float2D, Any, Float1D]: ...
 
 
 class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protocol):
@@ -123,7 +135,7 @@ class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protoc
 
     _estimator_type: ClassVar[Literal["classifier"]] = "classifier"
 
-    classes_: Int1D
+    classes_: ClassLabels1D
     n_classes_: int
 
     def fit(
@@ -134,9 +146,9 @@ class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protoc
 
     def fit_predict(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
-    ) -> Int1D: ...
+    ) -> ClassLabels1D: ...
 
-    def predict(self, x: ArrayLike) -> Int1D: ...
+    def predict(self, x: ArrayLike) -> ClassLabels1D: ...
 
     def _predict(self, x: Float2D) -> Int1D: ...
 
@@ -144,7 +156,7 @@ class _ClassifierProtocol(_EstimatorProtocol, _NumericValidationProtocol, Protoc
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> float: ...
 
-    def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D | None) -> float: ...
+    def _score(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> float: ...
 
 
 class _ProbabilityMixinProtocol(_ClassifierProtocol, Protocol):
@@ -162,7 +174,7 @@ class _DecisionFunctionMixinProtocol(_ClassifierProtocol, Protocol):
 class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
     _EstimatorProtocol, _NumericValidationProtocol, Protocol
 ):
-    _allow_nan: ClassVar[bool] = False
+    _allow_nan: ClassVar[bool]
 
     def transform(self, x: ArrayLike) -> ReturnType: ...
     def _transform(self, x: Float2D) -> ReturnType: ...
@@ -171,7 +183,7 @@ class _TransformerMixinProtocol[ReturnType: (Float2D, Int2D)](
 class _InverseTransformerMixinProtocol[XType: (Float2D, Int2D)](
     _EstimatorProtocol, _NumericValidationProtocol, Protocol
 ):
-    _allow_nan: ClassVar[bool] = False
+    _allow_nan: ClassVar[bool]
 
     def inverse_transform(self, x: ArrayLike) -> Float2D: ...
     def _inverse_transform(self, x: XType) -> Float2D: ...
@@ -304,7 +316,9 @@ class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
 
     _allow_nan: ClassVar[bool] = False
 
-    def transform(self: _TransformerMixinProtocol, x: ArrayLike) -> ReturnType:
+    def transform(
+        self: _TransformerMixinProtocol[ReturnType], x: ArrayLike
+    ) -> ReturnType:
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, allow_nan=self._allow_nan, copy_x=False)
         return self._transform(x_arr)
@@ -313,7 +327,7 @@ class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
     def _transform(self, x: Float2D) -> ReturnType: ...
 
 
-class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
+class InverseTransformerMixin(ABC):
     """Mixin for estimators that can invert a transformation."""
 
     _allow_nan: ClassVar[bool] = False
@@ -328,7 +342,7 @@ class InverseTransformerMixin[XType: (Float2D, Int2D)](ABC):
         return self._inverse_transform(x_arr)
 
     @abstractmethod
-    def _inverse_transform(self, x: XType) -> Float2D: ...
+    def _inverse_transform(self, x: Float2D) -> Float2D: ...
 
 
 # --- Private Mixins ---
@@ -347,7 +361,7 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
 
     @overload
     def _validate_data(
-        self,
+        self: _EstimatorProtocol,
         x: ArrayLike,
         y: None = None,
         sample_weight: ArrayLike | None = None,
@@ -360,7 +374,7 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
 
     @overload
     def _validate_data(
-        self,
+        self: _EstimatorProtocol,
         x: ArrayLike,
         y: ArrayLike,
         sample_weight: ArrayLike | None = None,
@@ -614,26 +628,19 @@ class BaseClusterer(BaseEstimator, _NumericValidationMixin[Int1D]):
         super().__init__()
 
     @_fit_context
-    def fit(
-        self,
-        x: ArrayLike,
-        y: None = None,
-        sample_weight: ArrayLike | None = None,
-    ) -> Self:
-        x_arr, _, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
+    def fit(self, x: ArrayLike, y: None = None) -> Self:
+        x_arr, _, _ = self._validate_data(x, reset=True)
 
-        self._fit(x_arr, sw_arr)
+        self._fit(x_arr)
         self._is_fitted = True
 
         return self
 
     @abstractmethod
-    def _fit(self, x: Float2D, sample_weight: Float1D) -> None: ...
+    def _fit(self, x: Float2D) -> None: ...
 
     @abstractmethod
-    def fit_predict(
-        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
-    ) -> Int1D: ...
+    def fit_predict(self, x: ArrayLike, y: None = None) -> Int1D: ...
 
 
 class BaseProjection(BaseEstimator, _NumericValidationMixin[Never]):
@@ -660,3 +667,34 @@ class BaseProjection(BaseEstimator, _NumericValidationMixin[Never]):
 
     @abstractmethod
     def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D: ...
+
+
+# --- Composed Base Estimators Children ---
+
+
+class BaseWeightedClusterer(BaseClusterer):
+    """Base abstraction for weighted clusterers.
+
+    Attributes:
+        _estimator_type: Indicates the estimator's type.
+    """
+
+    @_fit_context
+    def fit(
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
+    ) -> Self:
+        x_arr, _, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
+        self._fit_weighted(x_arr, sw_arr)
+        self._is_fitted = True
+        return self
+
+    def _fit(self, x: Float2D) -> None:
+        self._fit_weighted(x, np.ones(x.shape[0], dtype=np.float64))
+
+    @abstractmethod
+    def _fit_weighted(self, x: Float2D, sample_weight: Float1D) -> None: ...
+
+    @abstractmethod
+    def fit_predict(
+        self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
+    ) -> Int1D: ...

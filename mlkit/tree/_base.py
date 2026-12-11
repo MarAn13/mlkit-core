@@ -1,12 +1,17 @@
 import logging
 from abc import ABC
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Protocol
 
 import numpy as np
 import scipy
 from numpy.typing import ArrayLike
 
-from mlkit.base import _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
+from mlkit.base import (
+    _EstimatorProtocol,
+    _NumericValidationProtocol,
+    _RandomStateMixin,
+    _VerboseMixin,
+)
 from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._ops import safe_divide
 from mlkit.utils._typing import (
@@ -23,7 +28,13 @@ from ._grower._grower_tree import TreeGrower
 logger = logging.getLogger(__name__)
 
 
-class BaseDecisionTree(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin):
+class _BaseDecisionTreeProtocol(
+    _EstimatorProtocol, _NumericValidationProtocol, Protocol
+):
+    tree_: TreeGrower
+
+
+class BaseDecisionTree(ABC, _RandomStateMixin, _VerboseMixin):
     r"""Abstract Decision Tree (DT) implementation.
 
     Args:
@@ -186,19 +197,19 @@ class BaseDecisionTree(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
 
         self.feature_importances_ = importances
 
-    def get_depth(self) -> int:
+    def get_depth(self: _BaseDecisionTreeProtocol) -> int:
         """Returns the depth of the decision tree."""
         self._check_is_fitted()
 
         return self.tree_.depth_
 
-    def get_n_leaves(self) -> int:
+    def get_n_leaves(self: _BaseDecisionTreeProtocol) -> int:
         """Returns the number of leaves of the decision tree."""
         self._check_is_fitted()
 
         return self.tree_.n_leaves_
 
-    def apply(self, x: ArrayLike) -> Int1D:
+    def apply(self: _BaseDecisionTreeProtocol, x: ArrayLike) -> Int1D:
         """Returns the index of the leaf that each sample is predicted as."""
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, copy_x=False)
@@ -206,7 +217,9 @@ class BaseDecisionTree(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
         x_node_id, _ = self.tree_.traverse(x_arr)
         return x_node_id
 
-    def decision_path(self, x: ArrayLike) -> scipy.sparse.csr_matrix:
+    def decision_path(
+        self: _BaseDecisionTreeProtocol, x: ArrayLike
+    ) -> scipy.sparse.csr_matrix:
         """Returns the decision path in the tree."""
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, copy_x=False)

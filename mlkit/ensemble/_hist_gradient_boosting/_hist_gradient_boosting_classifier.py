@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 from typing import ClassVar, Literal, Self
 
 import numpy as np
@@ -15,6 +16,7 @@ from mlkit.utils._logging import log_estimator_scope
 from mlkit.utils._loss import _LOSSES
 from mlkit.utils._ops import NumericalConstants, encode_class_labels
 from mlkit.utils._typing import (
+    ClassLabel,
     ClassLabels1D,
     Float1D,
     Float2D,
@@ -70,7 +72,7 @@ class HistGradientBoostingClassifier(
     _parameter_constraints: ClassVar[dict] = {
         **BaseHistGradientBoosting._parameter_constraints,
         "loss": ("log_loss",),
-        "class_weight": (dict[str, float], "balanced", None),
+        "class_weight": (Mapping[ClassLabel, float], "balanced", None),
     }
 
     init_: DummyClassifier
@@ -90,7 +92,7 @@ class HistGradientBoostingClassifier(
         validation_fraction: int | float | None = 0.1,
         n_iter_no_change: int = 10,
         tol: float = 1e-7,
-        class_weight: dict[str, float] | Literal["balanced"] | None = None,
+        class_weight: Mapping[ClassLabel, float] | Literal["balanced"] | None = None,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ):
@@ -140,22 +142,10 @@ class HistGradientBoostingClassifier(
             x, y, sample_weight, reset=not is_warm_start
         )
 
-        target_data = encode_class_labels(y_arr)
-
         if not is_warm_start:
-            self.classes_, self.n_classes_, y_enc = target_data
+            self.classes_, self.n_classes_, y_enc = encode_class_labels(y_arr)
         else:
-            warm_classes, warm_n_classes, y_enc = target_data
-
-            if warm_n_classes != self.n_classes_:
-                raise ValueError(
-                    f"Expected target with the same number of classes ({self.n_classes_}) after warm start run, got {warm_n_classes}"
-                )
-
-            if (warm_classes != self.classes_).any():
-                raise ValueError(
-                    f"Expected target with the same classes ({self.classes_!r}) after warm start run, got {warm_classes!r}"
-                )
+            _, _, y_enc = encode_class_labels(y_arr, expected_classes=self.classes_)
 
         if x_val is not None or y_val is not None or sample_weight_val is not None:
             if x_val is None or y_val is None:
@@ -164,18 +154,20 @@ class HistGradientBoostingClassifier(
                 )
 
             x_val_arr, y_val_arr, sw_val_arr = self._validate_data(
-                x_val, y_val, sample_weight_val
+                x_val, y_val, sample_weight_val, reset=False
             )
-
+            _, _, y_val_enc = encode_class_labels(
+                y_val_arr, expected_classes=self.classes_
+            )
         else:
-            x_val_arr, y_val_arr, sw_val_arr = None, None, None
+            x_val_arr, y_val_enc, sw_val_arr = None, None, None
 
         self._fit(
             x_arr,
             y_enc,
             sw_arr,
             x_val=x_val_arr,
-            y_val=y_val_arr,
+            y_val=y_val_enc,
             sample_weight_val=sw_val_arr,
         )
         self._is_fitted = True
@@ -192,51 +184,38 @@ class HistGradientBoostingClassifier(
         y_val: Int1D | None = None,
         sample_weight_val: Float1D | None = None,
     ) -> None:
-        do_validation = x_val is not None
-
         n_samples = x.shape[0]
-        n_samples_val = x_val.shape[0] if do_validation else None
+        has_val = (
+            x_val is not None and y_val is not None and sample_weight_val is not None
+        )
 
         match self.class_weight:
             case None:
-                weight_per_sample = np.ones(n_samples, dtype=np.float64)
-                weight_per_sample_val = (
-                    np.ones(n_samples_val, dtype=np.float64) if do_validation else None
-                )
-
+                weight = np.ones(self.n_classes_, dtype=np.float64)
             case "balanced":
-                weight = n_samples / (self.n_classes_ * np.bincount(y))
-                weight_per_sample = weight[y]
-
-                if do_validation:
-                    # pad weights if unknown classes are encountered in validation
-                    if y_val.max() >= weight.size:
-                        weight = np.pad(
-                            weight,
-                            (0, y_val.max() - weight.size + 1),
-                            constant_values=1.0,
-                        )
-
-                    weight_per_sample_val = weight[y_val]
-                else:
-                    weight_per_sample_val = None
-
-            case dict():
-                weight_per_sample = np.array(
-                    [self.class_weight.get(cls, 1.0) for cls in y]
+                counts = np.bincount(y, minlength=self.n_classes_)
+                weight = np.where(
+                    counts > 0,
+                    n_samples / (self.n_classes_ * np.maximum(counts, 1)),
+                    1.0,
+                )
+            case Mapping():
+                weight = np.array(
+                    [self.class_weight.get(c, 1.0) for c in self.classes_.tolist()],
+                    dtype=np.float64,
                 )
 
-                if do_validation:
-                    weight_per_sample_val = np.array(
-                        [self.class_weight.get(cls, 1.0) for cls in y_val]
-                    )
-                else:
-                    weight_per_sample_val = None
+        sample_weight = sample_weight * weight[y]
 
-        sample_weight = sample_weight * weight_per_sample
-
-        if do_validation:
-            sample_weight_val = sample_weight_val * weight_per_sample_val
+        if has_val:
+            # pad weights if unknown classes are encountered in validation
+            if y_val.max() >= weight.size:
+                weight = np.pad(
+                    weight,
+                    (0, int(y_val.max()) - weight.size + 1),
+                    constant_values=1.0,
+                )
+            sample_weight_val = sample_weight_val * weight[y_val]
 
         is_warm_start = self._is_fitted and self.warm_start
 

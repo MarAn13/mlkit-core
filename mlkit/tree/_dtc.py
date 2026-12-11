@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import ClassVar, Literal
 
 import numpy as np
@@ -5,6 +6,7 @@ import numpy as np
 from mlkit.base import BaseClassifier, ProbabilityMixin
 from mlkit.utils._ops import NumericalConstants, compute_class_weight
 from mlkit.utils._typing import (
+    ClassLabel,
     Float1D,
     Float2D,
     Int1D,
@@ -61,6 +63,7 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree, ProbabilityMixin)
     _parameter_constraints: ClassVar[dict] = {
         **BaseDecisionTree._parameter_constraints,
         "criterion": ("gini", "entropy", "log_loss"),
+        "class_weight": (Mapping[ClassLabel, float], "balanced", None),
     }
 
     def __init__(
@@ -73,7 +76,7 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree, ProbabilityMixin)
         min_samples_leaf: int | float = 1,
         min_weight_fraction_leaf: float = 0.0,
         min_impurity_decrease: float = 0.0,
-        class_weight: dict[int, float] | Literal["balanced"] | None = None,
+        class_weight: Mapping[ClassLabel, float] | Literal["balanced"] | None = None,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:

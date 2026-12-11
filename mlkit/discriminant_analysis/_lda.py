@@ -50,9 +50,9 @@ class LDA(BaseGDA, TransformerMixin[Float2D]):
         "n_components": (Interval(int, 1, None, "left"), None),
     }
 
+    n_components_: int
     scalings_: Float2D
     explained_variance_ratio_: Float1D
-    n_components_: int
 
     def __init__(
         self,
@@ -70,15 +70,16 @@ class LDA(BaseGDA, TransformerMixin[Float2D]):
     ) -> None:
         n_features = x.shape[1]
 
-        if self.n_components is None:
-            self.n_components_ = min(self.n_classes_ - 1, n_features)
-        else:
-            if self.n_components > min(self.n_classes_ - 1, n_features):
-                raise ValueError(
-                    "Expected n_components <= min(n_classes-1, n_features)"
-                )
+        match self.n_components:
+            case None:
+                self.n_components_ = min(self.n_classes_ - 1, n_features)
+            case int():
+                if self.n_components > min(self.n_classes_ - 1, n_features):
+                    raise ValueError(
+                        f"n_components={self.n_components} cannot be greater than min(n_classes-1, n_features)={min(self.n_classes_ - 1, n_features)}"
+                    )
 
-            self.n_components_ = self.n_components
+                self.n_components_ = self.n_components
 
         cov = np.zeros((n_features, n_features), dtype=np.float64)
         for k in range(self.n_classes_):

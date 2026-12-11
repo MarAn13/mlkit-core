@@ -18,7 +18,7 @@ class MinMaxScaler(
     BaseEstimator,
     _NumericValidationMixin[Never],
     TransformerMixin[Float2D],
-    InverseTransformerMixin[Float2D],
+    InverseTransformerMixin,
 ):
     """Transform features by scaling each feature to a given range.
 

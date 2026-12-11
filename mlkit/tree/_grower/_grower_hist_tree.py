@@ -140,7 +140,7 @@ class HistTreeGrower(BaseTreeGrower[Int2D]):
 
         node_n_samples = len(indices)
         node_n_features = x_binned.shape[1]
-        node_weight = sample_weight[indices].sum()
+        node_weight = float(sample_weight[indices].sum())
 
         # Newton-Raphson step
         node_value = float(
@@ -277,19 +277,19 @@ class HistTreeGrower(BaseTreeGrower[Int2D]):
         self._node_id_cur = 0
 
     def traverse(
-        self, x_binned: Int2D, record_path: bool = False
+        self, x: Int2D, record_path: bool = False
     ) -> tuple[Int1D, list[list[int]]]:
         """Returns resulting `node_id` for each sample by traversing the tree.
 
         Args:
-            x_binned: Binned features of shape `(n_samples, n_features)`.
+            x: Binned features of shape `(n_samples, n_features)`.
             record_path: Whether to record the full node traversal path for each sample.
 
         Returns:
             Final leaf node IDs of shape `(n_samples,)`.
             List of lists containing the node IDs visited by each sample.
         """
-        n_samples = x_binned.shape[0]
+        n_samples = x.shape[0]
         x_node_id = np.full((n_samples), -1, dtype=np.int64)
         x_node_path = [[] for _ in range(n_samples)] if record_path else []
 
@@ -312,7 +312,7 @@ class HistTreeGrower(BaseTreeGrower[Int2D]):
                 x_node_id[indices] = node_id
                 continue
 
-            mask_child_l = x_binned[indices, feature] <= threshold
+            mask_child_l = x[indices, feature] <= threshold
             mask_child_r = ~mask_child_l
 
             # reverse order because of stack

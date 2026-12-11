@@ -91,16 +91,21 @@ def init_spectral(
     k_eigen = n_components + 1
 
     try:
-        eig_val, eig_vec = eigsh(L_sparse, k=k_eigen, which="SM", rng=rng)
+        eig_val, eig_vec = eigsh(
+            L_sparse, k=k_eigen, which="SM", rng=rng, return_eigenvectors=True
+        )
     except ArpackNoConvergence:
         # sparse method failed, try the dense one
         try:
             L_dense = L_sparse.toarray()
-            eig_val, eig_vec = eigh(L_dense)
+            eig_val, eig_vec = eigh(L_dense, eigvals_only=False)
         except Exception:
             return None
 
+    eig_val = np.asarray(eig_val)
+    eig_vec = np.asarray(eig_vec)
     idx = np.argsort(eig_val)
+
     eig_val = eig_val[idx]
     eig_vec = eig_vec[:, idx]
 

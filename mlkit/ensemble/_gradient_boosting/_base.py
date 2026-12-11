@@ -32,7 +32,9 @@ from mlkit.utils._validation import Interval
 logger = logging.getLogger(__name__)
 
 
-class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin):
+class BaseGradientBoosting[RawPredT: Float1D | Float2D](
+    ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
+):
     r"""Abstract Gradient Boosting implementation.
 
     Args:
@@ -73,7 +75,6 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
         max_features_: Effective number of max features.
         feature_importances_: The impurity-based feature importances. Has shape `(n_features,)`.
         n_trees_per_iteration_: The number of trees that are built at each iteration. For binary classifiers, this is always `1`.
-        init_: Initial predictor that is initialized using `init`.
         loss_: Effective loss class that is initialized using `loss`.
         train_score_: The i-th score `train_score_[i]` is the loss of the model at iteration `i` on the in-bag sample. If `subsample == 1` this is the loss on the training data.
         validation_score_: The i-th score `validation_score_[i]` is the loss of the model at iteration `i` on the validation data.
@@ -117,7 +118,6 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
     max_features_: int
     feature_importances_: Float1D
     n_trees_per_iteration_: int
-    init_: BaseRegressor | BaseClassifier
     loss_: BaseLoss
     train_score_: list[float]
     validation_score_: list[float]
@@ -206,6 +206,12 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
             sample_weight[val_indices],
         )
 
+        # floating-valued targets for loss / gradient / hessian computations
+        y_train_float = y_train.astype(np.float64, copy=False)
+        y_val_float = y_val.astype(np.float64, copy=False)
+
+        raw_prediction_val = np.empty(0, dtype=np.float64)
+
         if not is_warm_start:
             self.n_estimators_ = 0
             self.estimators_ = []
@@ -256,7 +262,7 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
             n_iter_no_change = len(self.validation_score_) - 1 - best_cost_iter
 
         elif do_early_stopping:
-            best_cost = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+            best_cost = self.loss_(y_val_float, raw_prediction_val, sample_weight_val)
             n_iter_no_change = 0
 
         else:
@@ -283,15 +289,15 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
                 cur_pos = np.arange(train_n_samples)
                 oob_pos = None
 
-            x_est, y_est, sample_weight_est, raw_prediction_est = (
+            x_est, y_est_float, sample_weight_est, raw_prediction_est = (
                 x_train[cur_pos],
-                y_train[cur_pos],
+                y_train_float[cur_pos],
                 sample_weight_train[cur_pos],
                 raw_prediction_train[cur_pos],
             )
 
             # compute anti-gradients
-            r = -self.loss_.gradient(y_est, raw_prediction_est)
+            r = -self.loss_.gradient(y_est_float, raw_prediction_est)
 
             # add dimension in case of regression or binary classification
             # for generalization
@@ -314,7 +320,7 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
                 self._apply_gamma(
                     weak_est=weak_est,
                     x_est=x_est,
-                    y_est=y_est,
+                    y_est=y_est_float,
                     sample_weight_est=sample_weight_est,
                     raw_prediction_est=raw_prediction_est,
                     tree_idx=tree_idx,
@@ -324,7 +330,7 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
 
             if do_oob:
                 cost_oob_before = self.loss_(
-                    y_train[oob_pos],
+                    y_train_float[oob_pos],
                     raw_prediction_train[oob_pos],
                     sample_weight_train[oob_pos],
                 )
@@ -338,7 +344,7 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
                     stage_oob_pred = stage_oob_pred.squeeze(1)
 
                 cost_oob_after = self.loss_(
-                    y_train[oob_pos],
+                    y_train_float[oob_pos],
                     raw_prediction_train[oob_pos] + self.learning_rate * stage_oob_pred,
                     sample_weight_train[oob_pos],
                 )
@@ -357,7 +363,7 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
             raw_prediction_train += self.learning_rate * stage_train_pred
 
             self.train_score_.append(
-                self.loss_(y_train, raw_prediction_train, sample_weight_train)
+                self.loss_(y_train_float, raw_prediction_train, sample_weight_train)
             )
 
             self.n_estimators_ += 1
@@ -378,7 +384,9 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
 
                 raw_prediction_val += self.learning_rate * stage_val_pred
 
-                cost_val = self.loss_(y_val, raw_prediction_val, sample_weight_val)
+                cost_val = self.loss_(
+                    y_val_float, raw_prediction_val, sample_weight_val
+                )
                 self.validation_score_.append(cost_val)
 
                 if cost_val + self.tol < best_cost:
@@ -414,20 +422,20 @@ class BaseGradientBoosting(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseM
     def _get_init_prediction(
         self,
         x: Float2D,
-        y: Float1D | Int1D | None = None,
+        y: ArrayLike | None = None,
         sample_weight: Float1D | None = None,
         fit: bool = True,
-    ) -> Float1D | Float2D: ...
+    ) -> RawPredT: ...
 
     @abstractmethod
-    def _get_warm_start_prediction(self, x: Float2D) -> Float1D | Float2D: ...
+    def _get_warm_start_prediction(self, x: Float2D) -> RawPredT: ...
 
     @abstractmethod
     def _apply_gamma(
         self,
         weak_est: DecisionTreeRegressor,
         x_est: Float2D,
-        y_est: Float1D | Int1D,
+        y_est: Float1D,
         sample_weight_est: Float1D,
         raw_prediction_est: Float1D | Float2D,
         tree_idx: int,

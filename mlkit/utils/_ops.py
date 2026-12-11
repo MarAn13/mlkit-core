@@ -1,11 +1,11 @@
 import heapq
-from collections.abc import Hashable
+from collections.abc import Hashable, Mapping
 from typing import Literal, Never
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._typing import ClassLabels1D, Float1D, FloatND, Int1D
+from ._typing import ClassLabel, ClassLabels1D, Float1D, FloatND, Int1D
 
 
 class NumericalConstants:
@@ -215,7 +215,7 @@ def encode_class_labels(
 
 
 def compute_class_weight(
-    class_weight_meta: dict[Hashable, float] | Literal["balanced"] | None,
+    class_weight_meta: Mapping[ClassLabel, float] | Literal["balanced"] | None,
     y: ClassLabels1D,
     classes: ClassLabels1D,
 ) -> Float1D:
@@ -224,7 +224,7 @@ def compute_class_weight(
     Args:
         class_weight_meta: Weights associated with classes.
             - `None`: All classes have weight `1.0`
-            - `dict`: `{class_label: weight}` with unlisted classes defaulting to `1.0`
+            - `Mapping`: `{class_label: weight}` with unlisted classes defaulting to `1.0`
             - `"balanced"`: Uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`
         y: Original (unencoded) target labels of shape `(n_samples,)`.
         classes: Unique sorted unencoded class labels of shape `(n_classes,)`.
@@ -244,9 +244,9 @@ def compute_class_weight(
         case "balanced":
             counts = np.bincount(y_enc, minlength=n_classes)
             class_weights = safe_divide(n_samples, n_classes * counts, fill_val=0.0)
-        case dict():
+        case Mapping():
             class_weights = np.array(
-                [class_weight_meta.get(c, 1.0) for c in classes],
+                [class_weight_meta.get(c, 1.0) for c in classes.tolist()],
                 dtype=np.float64,
             )
 

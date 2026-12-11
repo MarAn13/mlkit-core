@@ -28,7 +28,10 @@ from ._base import BaseGradientBoosting
 
 
 class GradientBoostingClassifier(
-    BaseClassifier, ProbabilityMixin, DecisionFunctionMixin, BaseGradientBoosting
+    BaseClassifier,
+    ProbabilityMixin,
+    DecisionFunctionMixin,
+    BaseGradientBoosting[Float1D | Float2D],
 ):
     r"""Gradient Boosting Classifier implementation.
 
@@ -105,7 +108,7 @@ class GradientBoostingClassifier(
         "init": (BaseClassifier, "zero", None),
     }
 
-    gamma_: Callable[[Float1D, Float2D, Float1D, int], float]
+    gamma_: Callable[[Float1D, Float1D | Float2D, Float1D, int], float]
     init_: BaseClassifier
 
     def __init__(
@@ -220,11 +223,11 @@ class GradientBoostingClassifier(
     def _gamma_log_loss(
         self,
         y: Float1D,
-        y_pred: Float2D,
+        y_pred: Float1D | Float2D,
         w: Float1D,
         c: int,
     ) -> float:
-        proba = self.loss_.predict_proba(y_pred)
+        proba: Float2D = getattr(self.loss_, "predict_proba")(y_pred)
         p_c = proba[:, c]
         y_c = (y == c).astype(np.float64)
         numerator = np.sum(w * (y_c - p_c))
@@ -233,7 +236,7 @@ class GradientBoostingClassifier(
         return float(safe_divide(numerator, denominator, fill_val=0.0))
 
     def _gamma_exponential(
-        self, y: Float1D, y_pred: Float1D, w: Float1D, c: int
+        self, y: Float1D, y_pred: Float1D | Float2D, w: Float1D, c: int
     ) -> float:
         y_one_hot = (y == c).astype(np.float64) * self.n_classes_ - 1.0
         w_exp = w * np.exp(-y_one_hot * y_pred)
@@ -249,14 +252,14 @@ class GradientBoostingClassifier(
     def _get_init_prediction(
         self,
         x: Float2D,
-        y: Int1D | None = None,
+        y: ArrayLike | None = None,
         sample_weight: Float1D | None = None,
         fit: bool = True,
     ) -> Float2D:
         if fit:
             self.init_.fit(x, y, sample_weight)
 
-        init_proba = self.init_.predict_proba(x)
+        init_proba: Float2D = getattr(self.init_, "predict_proba")(x)
         class_idx = np.searchsorted(self.classes_, self.init_.classes_)
 
         proba = np.zeros((x.shape[0], self.n_classes_), dtype=np.float64)
@@ -271,9 +274,9 @@ class GradientBoostingClassifier(
         self,
         weak_est: DecisionTreeRegressor,
         x_est: Float2D,
-        y_est: Int1D,
+        y_est: Float1D,
         sample_weight_est: Float1D,
-        raw_prediction_est: Float2D,
+        raw_prediction_est: Float1D | Float2D,
         tree_idx: int,
     ) -> None:
         node_ids = weak_est.apply(x_est)
@@ -285,10 +288,10 @@ class GradientBoostingClassifier(
             mask = node_ids == node_id
 
             weak_est.tree_.node_value_[node_id] = self.gamma_(
-                y=y_est[mask],
-                y_pred=raw_prediction_est[mask],
-                w=sample_weight_est[mask],
-                c=class_idx,
+                y_est[mask],
+                raw_prediction_est[mask],
+                sample_weight_est[mask],
+                class_idx,
             )
 
     def apply(self, x: ArrayLike) -> Int3D:

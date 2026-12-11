@@ -84,7 +84,7 @@ class BaseSVM(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin):
 
         match self.gamma:
             case "scale":
-                self.gamma_ = 1.0 / (n_features * x.var())
+                self.gamma_ = 1.0 / (n_features * float(x.var()))
             case "auto":
                 self.gamma_ = 1.0 / n_features
             case int() | float():

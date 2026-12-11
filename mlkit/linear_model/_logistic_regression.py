@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 from typing import ClassVar, Literal, Self
 
 import numpy as np
@@ -26,6 +27,7 @@ from mlkit.utils._ops import (
     softmax,
 )
 from mlkit.utils._typing import (
+    ClassLabel,
     Float1D,
     Float2D,
     Int1D,
@@ -87,7 +89,7 @@ class LogisticRegression(
         "batch_size": (Interval(int, 0, None, "neither"), "auto"),
         "max_iter": (Interval(int, 1, None, "left"),),
         "fit_intercept": (bool,),
-        "class_weight": (dict, "balanced", None),
+        "class_weight": (Mapping[ClassLabel, float], "balanced", None),
         "warm_start": (bool,),
         "random_state": (RandomStateType,),
         "verbose": (VerboseType,),
@@ -110,7 +112,7 @@ class LogisticRegression(
         batch_size: int | Literal["auto"] = "auto",
         max_iter: int = 10000,
         fit_intercept: bool = True,
-        class_weight: dict[int, float] | Literal["balanced"] | None = None,
+        class_weight: Mapping[ClassLabel, float] | Literal["balanced"] | None = None,
         warm_start: bool = False,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
@@ -240,6 +242,8 @@ class LogisticRegression(
                 penalty_cost = lambda w: 0.5 * reg_strength * np.sum(w**2)
                 penalty_grad = lambda w: reg_strength * w
                 penalty_hessian = reg_strength
+            case _:
+                raise ValueError("Newton-Raphson solver doesn't support L1 penalty")
 
         def _objective_fn(b: Float1D, w: Float2D) -> float:
             logits = self._raw_decision_function(x, intercept=b, theta=w)
