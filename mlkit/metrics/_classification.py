@@ -298,6 +298,7 @@ def recall(
     Also known as sensitivity or true positive rate (TPR).
 
     Measures the proportion of actual positive cases that are predicted as positives:
+
     $$
     \text{Recall} = \frac{\text{TP}}{\text{TP}+\text{FN}}
     $$
@@ -346,6 +347,7 @@ def precision(
     r"""Compute precision score.
 
     Measures the proportion of predicted positives that are actual positive cases:
+
     $$
     \text{Precision} = \frac{\text{TP}}{\text{TP}+\text{FP}}
     $$
@@ -396,6 +398,7 @@ def fbeta_score(
     r"""Compute F-beta score.
 
     Measures the balance between precision and recall, weighted by how much one is prioritized over the other:
+
     $$
     F_\beta = \frac{(1 + \beta^2) \cdot \text{TP}}{(1 + \beta^2) \cdot \text{TP} + \beta^2 \cdot \text{FN} + \text{FP}} = \frac{(1 + \beta^2) \cdot \text{Precision} \cdot \text{Recall}}{(\beta^2 \cdot \text{Precision}) + \text{Recall}}
     $$
@@ -451,6 +454,7 @@ def specificity(
     Also known as true negative rate (TNR).
 
     Measures the proportion of actual negative cases that are predicted as negatives:
+    
     $$
     \text{TNR} = \frac{\text{TN}}{\text{TN}+\text{FP}}
     $$

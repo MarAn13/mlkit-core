@@ -413,7 +413,11 @@ class FactorAnalysis(
         r"""Compute data precision matrix using the model.
 
         Precisions are computed using the Woodbury formula:
-        $$(A + UCV)^{-1} = A^{-1} U (C^{-1} + V A^{-1} U)^{-1} V A^{-1}$$
+
+        $$
+        (A + UCV)^{-1} = A^{-1} U (C^{-1} + V A^{-1} U)^{-1} V A^{-1}
+        $$
+        
         where $A$ is $\Psi$, $U$ is $\Lambda$, $C$ is $I$ and $V$ is $\Lambda^\intercal$
 
         Returns:

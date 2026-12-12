@@ -66,7 +66,7 @@ nav_section_title = "API Reference"
 api_root_uri = "reference"
 exclude_private = true
 
-# parse docstrings & Python 3.14 type annotations
+# parse docstrings & Python type annotations
 [project.plugins.mkdocstrings.handlers.python]
 inventories = [
   "https://docs.python.org/3.14/objects.inv",

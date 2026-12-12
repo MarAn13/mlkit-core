@@ -344,7 +344,9 @@ class FastICA(
     ) -> tuple[Float1D | Float2D, Float1D | Float2D]:
         r"""Function used in negentropy approximation expression.
 
-        $$G = np.log(np.cosh(alpha * x)) / alpha$$
+        $$
+        G = np.log(np.cosh(alpha * x)) / alpha
+        $$
 
         Args:
             x: Transposed estimated independent components of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
@@ -366,7 +368,9 @@ class FastICA(
     ) -> tuple[Float1D | Float2D, Float1D | Float2D]:
         r"""Function used in negentropy approximation expression.
 
-        $$G = -np.exp(-x**2 / 2)$$
+        $$
+        G = -np.exp(-x**2 / 2)
+        $$
 
         Args:
             x: Transposed estimated independent components of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
@@ -387,7 +391,9 @@ class FastICA(
     ) -> tuple[Float1D | Float2D, Float1D | Float2D]:
         r"""Function used in negentropy approximation expression.
 
-        $$G = 0.25 * x**4$$
+        $$
+        G = 0.25 * x**4
+        $$
 
         Args:
             x: Transposed estimated independent components of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
