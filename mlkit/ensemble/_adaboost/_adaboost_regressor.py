@@ -49,8 +49,8 @@ class AdaBoostRegressor(BaseRegressor, BaseAdaBoost, _RandomStateMixin, _Verbose
         loss_: Effective loss function.
 
     References:
-        Drucker, H. (1997). Improving regressors using boosting techniques. Proceedings of the Fourteenth International Conference on Machine Learning, ICML '97, 107-115.
-            https://www.researchgate.net/publication/2424244_Improving_Regressors_Using_Boosting_Techniques
+        - Drucker, H. (1997). Improving regressors using boosting techniques. Proceedings of the Fourteenth International Conference on Machine Learning, ICML '97, 107-115.
+          [ResearchGate](https://www.researchgate.net/publication/2424244_Improving_Regressors_Using_Boosting_Techniques)
     """
 
     _parameter_constraints: ClassVar[dict] = {

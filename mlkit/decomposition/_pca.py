@@ -182,7 +182,9 @@ class PCA(
         r"""Estimates the original covariance matrix (emulates PPCA).
 
         Formula from Bishop 12.2 PPCA:
-        $$cov = W W^T + sigma**2 I$$
+        $$
+        cov = W W^T + sigma**2 I
+        $$
 
         Returns:
             Covariance matrix of shape `(n_features, n_features)`.

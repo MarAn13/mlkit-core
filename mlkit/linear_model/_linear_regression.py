@@ -34,7 +34,7 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
             - `"auto"`: Automatically selects `"gradient"` when `penalty="l1"` and `"normal_eq"` otherwise (`"l2"` or `None`)
             - `"normal_eq"`: Use the normal equations. Recommended as the default option for small-medium datasets
             - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets
-        C: Inverse of regularization strength. Smaller valuers specify stronger regularization. `C=np.inf` results in no regularization. Ignored when `penalty=None`.
+        C: Inverse of regularization strength. Smaller values specify stronger regularization. `C=np.inf` results in no regularization. Ignored when `penalty=None`.
         eta: Learning rate.
         tol: Tolerance for stopping criterion.
         batch_size: The batch size to be used with gradient descent (if `solver="gradient"`). If "auto" the batch size is dynamically chosen based on the `n_samples`.

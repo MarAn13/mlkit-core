@@ -45,8 +45,8 @@ class TreeGrower(BaseTreeGrower[Float2D]):
         depth_: Maximum depth of the grown tree.
 
     References:
-        Breiman, L., Friedman, J., Stone, C. J., & Olshen, R. A. (1984). Classification and regression trees. Taylor & Francis.
-            https://books.google.ru/books?id=JwQx-WOmSyQC
+        - Breiman, L., Friedman, J., Stone, C. J., & Olshen, R. A. (1984). Classification and regression trees. Taylor & Francis.
+          [Book](https://books.google.ru/books?id=JwQx-WOmSyQC)
     """
 
     @dataclass(slots=True, frozen=True)

@@ -72,7 +72,7 @@ def init_spectral(
 
     References:
         - MetricGate. (n.d.). Laplacian Eigenmaps.
-            https://metricgate.com/docs/laplacian-eigenmaps/
+          [Article](https://metricgate.com/docs/laplacian-eigenmaps/)
     """
     n_samples = p_ij.shape[0]
 

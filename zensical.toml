@@ -1,0 +1,101 @@
+[project]
+site_name = "mlkit"
+site_description = "Custom implementation of CS229 (and more) ML algorithms"
+docs_dir = "docs"
+site_dir = "site"
+exclude_docs = """
+*.py
+_scripts/
+"""
+
+extra_javascript = [
+  "javascripts/mathjax.js",
+  "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js",
+]
+
+[project.theme]
+variant = "modern"
+icon.logo = "lucide/brain-circuit"
+icon.repo = "fontawesome/brands/github"
+
+[project.theme.font]
+text = "Inter"
+code = "JetBrains Mono"
+
+features = [
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.sections",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.tracking",
+  "navigation.top",
+  "toc.follow",
+  "search.suggest",
+  "search.highlight",
+  "content.code.copy",
+  "content.code.annotate",
+  "content.tabs.link",
+]
+
+# theme light mode
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "white"
+accent = "indigo"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+# theme dark mode
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "black"
+accent = "indigo"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+# markdown extensions (MathJax 4, collapsible References, code tabs, syntax highlighting)
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.pymdownx.details]
+
+[project.markdown_extensions.pymdownx.arithmatex]
+generic = true
+
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+line_spans = "__span"
+pygments_lang_class = true
+
+[project.markdown_extensions.pymdownx.inlinehilite]
+[project.markdown_extensions.pymdownx.superfences]
+
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true
+
+# enable native directory-based navigation (.nav.yml)
+[project.plugins.awesome-nav]
+
+# parse docstrings & Python type annotations
+[project.plugins.mkdocstrings.handlers.python]
+inventories = [
+  "https://docs.python.org/3.14/objects.inv",
+  "https://numpy.org/doc/stable/objects.inv",
+  "https://docs.scipy.org/doc/scipy/objects.inv"
+]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+show_root_heading = true
+show_root_full_path = false
+show_source = true
+merge_init_into_class = true
+separate_signature = true
+show_signature_annotations = true
+signature_crossrefs = true
+inherited_members = true
+filters = ["!^_"]
+show_symbol_type_heading = true
+show_symbol_type_toc = true

@@ -30,7 +30,7 @@ class BPETokenizer(BaseTokenizer):
 
     References:
         - Byte-pair encoding tokenization. (2026). Huggingface.Co.
-          https://huggingface.co/learn/llm-course/chapter6/5
+          [Huggingface](https://huggingface.co/learn/llm-course/chapter6/5)
     """
 
     _parameter_constraints: ClassVar[dict[str, tuple[Any, ...]]] = {

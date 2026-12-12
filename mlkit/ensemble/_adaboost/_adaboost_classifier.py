@@ -51,8 +51,8 @@ class AdaBoostClassifier(
         estimator_errors_: Regression error for each estimator in the boosted ensemble of shape `(n_estimators_,)`.
 
     References:
-        Hastie, T., Rosset, S., & Zou, H. (2006). Multi-class AdaBoost. Statistics and Its Interface, 2, 349-360.
-            https://doi.org/10.4310/SII.2009.v2.n3.a8
+        - Hastie, T., Rosset, S., & Zou, H. (2006). Multi-class AdaBoost. Statistics and Its Interface, 2, 349-360.
+          [DOI](https://doi.org/10.4310/SII.2009.v2.n3.a8)
     """
 
     _parameter_constraints: ClassVar[dict] = {

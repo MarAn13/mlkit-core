@@ -39,7 +39,7 @@ class BernoulliNB(BaseNB):
 
     References:
         - Mitchell, T. M. (2020). Machine learning (additional chapter Generative and Discriminative Classifiers: Naive Bayes and Logistic Regression, pp. 3–7). McGraw Hill.
-          https://www.cs.cmu.edu/~tom/mlbook/NBayesLogReg.pdf
+          [PDF](https://www.cs.cmu.edu/~tom/mlbook/NBayesLogReg.pdf)
     """
 
     _parameter_constraints: ClassVar[dict] = {

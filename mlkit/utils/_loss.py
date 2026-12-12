@@ -351,6 +351,7 @@ class HalfSquaredError(BaseLoss[Float1D]):
         `y_pred = raw_prediction`
 
     For a given sample $x_i$, half squared error is defined as:
+
     $$
     \operatorname{loss}(x_i) = 0.5 \cdot (\text{y\_true}_i - \text{raw\_prediction}_i)^2
     $$
@@ -405,6 +406,7 @@ class AbsoluteError(BaseLoss[Float1D]):
         `y_pred = raw_prediction`
 
     For a given sample $x_i$, the absolute error is defined as:
+
     $$
     \operatorname{loss}(x_i) = \lvert \text{y\_true}_i - \text{raw\_prediction}_i \rvert
     $$
@@ -465,6 +467,7 @@ class HuberLoss(BaseLoss[Float1D]):
         `y_pred = raw_prediction`
 
     For a given sample $x_i$, the Huber loss is defined as:
+
     $$
     \begin{array}{l}
     \operatorname{loss}(x_i) = \left\{ \begin{array}{ll} 
@@ -550,6 +553,7 @@ class HalfGammaLoss(BaseLoss[Float1D]):
         `y_pred = exp(raw_prediction)`
 
     For a given sample $x_i$, half Gamma deviance loss is defined as:
+
     $$
     \operatorname{loss}(x_i) = \log(\frac{\exp(\text{raw\_prediction}_i)}{\text{y\_true}_i}) + \frac{\text{y\_true}}{\exp(\text{raw\_prediction}_i)} - 1
     $$
@@ -608,6 +612,7 @@ class HalfPoissonLoss(BaseLoss[Float1D]):
         `y_pred = exp(raw_prediction)`
 
     For a given sample $x_i$, half the Poisson deviance is defined as:
+
     $$
     \operatorname{loss}(x_i) = \text{y\_true}_i \cdot \log(\frac{\text{y\_true}_i}{\exp(\text{raw\_prediction}_i)}) - \text{y\_true}_i + \exp(\text{raw\_prediction}_i)
     $$
@@ -668,6 +673,7 @@ class BCELoss(BaseLoss[Float1D]):
         `y_pred = expit(raw_prediction)`
 
     For a given sample $x_i$, BCE loss is defined as:
+
     $$
     \operatorname{loss}(x_i) = -(\text{y\_true}_i \cdot \log(\operatorname{expit}(\text{raw\_prediction}_i)) + (1.0 - \text{y_true}_i) \cdot \log(1.0 - \operatorname{expit}(\text{raw_prediction}_i)))
     $$
@@ -777,6 +783,7 @@ class CrossEntropyLoss(BaseLoss[Float2D]):
         `y_pred = softmax(raw_prediction)`
 
     For a given sample $x_i$, cross-entropy loss is defined as:
+
     $$
     \operatorname{loss}(x_i) = -\sum_{k=1}^{\text{n\_classes}} (\text{y\_true}_{ik} \cdot \log(\operatorname{softmax}(\text{raw\_prediction}_{ik})))
     $$
@@ -886,6 +893,7 @@ class ExponentialLoss(BaseLoss[Float1D]):
         `y_pred = expit(2 * raw_prediction)`
 
     For a given sample $x_i$, the exponential loss is defined as:
+    
     $$
     \operatorname{loss}(x_i) = \text{y\_true}_i \cdot \exp(-\text{raw\_prediction}_i) + (1.0 - \text{y\_true}_i) \cdot \exp(\text{raw\_prediction}_i)
     $$

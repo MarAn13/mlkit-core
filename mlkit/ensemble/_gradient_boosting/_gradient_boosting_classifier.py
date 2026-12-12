@@ -54,7 +54,11 @@ class GradientBoostingClassifier(
             - if `int`, values must be in the range `[1, inf)`
         min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. Values must be in the range `[0.0, inf)`.
             The weighted impurity decrease equation is the following:
-            $$\frac{N_t}{N} \cdot (\text{impurity} - \frac{N_{t_R}}{N_t} \cdot \text{right\_impurity} - \frac{N_{t_L}}{N_t} \cdot \text{left\_impurity})$$
+            
+            $$
+            \frac{N_t}{N} \cdot (\text{impurity} - \frac{N_{t_R}}{N_t} \cdot \text{right\_impurity} - \frac{N_{t_L}}{N_t} \cdot \text{left\_impurity})
+            $$
+            
             where `N` is the total number of samples, `N_t` is the number of samples at the current node, `N_t_L` is the number of samples in the left child, and `N_t_R` is the number of samples in the right child.
             `N`, `N_t`, `N_t_R` and `N_t_L` all refer to the weighted sum, if `sample_weight` is passed.
         init: An estimator object that is used to compute the initial predictions. `init` has to provide `fit` and `predict_proba`. If `"zero"`, the initial raw predictions are set to zero. By default, a `DummyClassifier` predicting the classes priors is used.

@@ -65,7 +65,8 @@ def rand_index(labels_true: ArrayLike, labels_pred: ArrayLike) -> float:
         Rand Index score in range `[0.0, 1.0]`, where `1.0` indicates perfect agreement between the two clusterings.
 
     References:
-        Rand Index. (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Rand_index&oldid=1378385540#Definition
+        - Rand Index. (2026). In Wikipedia. 
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Rand_index&oldid=1378385540#Definition)
     """
     labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
 
@@ -102,7 +103,8 @@ def adjusted_rand_index(labels_true: ArrayLike, labels_pred: ArrayLike) -> float
         Adjusted Rand Index score in range `[-0.5, 1.0]`, where `1.0` indicates identical clusterings, `0.0` indicates random labeling, and negative values indicate especially discordant clusterings.
 
     References:
-        Adjusted Rand Index using the Hubert and Arabie permutation model formula. (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Rand_index&oldid=1378385540#Definition_2
+        - Adjusted Rand Index using the Hubert and Arabie permutation model formula. (2026). In Wikipedia. 
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Rand_index&oldid=1378385540#Definition_2)
     """
     labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
 
@@ -160,7 +162,8 @@ def mutual_information(labels_true: ArrayLike, labels_pred: ArrayLike) -> float:
         Mutual Information score in nats in range `[0.0, min(H(U), H(V))]`, where `~0.0` indicates independent partitionings and higher values indicate greater shared information.
 
     References:
-        Mutual information. (2024). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Adjusted_mutual_information&oldid=1211840087#Mutual_information_of_two_partitions
+        - Mutual information. (2024). In Wikipedia. 
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Adjusted_mutual_information&oldid=1211840087#Mutual_information_of_two_partitions)
     """
     labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
 
@@ -185,7 +188,8 @@ def adjusted_mutual_information(
         Adjusted Mutual Information score in range `(-1.0, 1.0]`, where `1.0` indicates identical clusterings, `0.0` indicates agreement expected by chance, and negative values indicate discordant clusterings.
 
     References:
-        Mutual information. (2024). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Adjusted_mutual_information&oldid=1211840087#Adjustment_for_chance
+        - Mutual information. (2024). In Wikipedia. 
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Adjusted_mutual_information&oldid=1211840087#Adjustment_for_chance)
     """
     labels_true_arr, labels_pred_arr = _check_cluster_targets(labels_true, labels_pred)
 
@@ -260,7 +264,8 @@ def silhouette_score(
         Silhouette score in range `[-1.0, 1.0]`, where `1.0` indicates well-separated clusters, `0.0` indicates overlapping clusters, and negative values indicate potential misassignments.
 
     References:
-        Silhouette (clustering). (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Silhouette_%28clustering%29&oldid=1335669403#Definition
+        - Silhouette (clustering). (2026). In Wikipedia. 
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Silhouette_%28clustering%29&oldid=1335669403#Definition)
     """
     x_arr = _validate_array(x, ndim=2, dtype=np.float64, allow_nan=False)
     labels_arr = _check_cluster_labels(labels)
