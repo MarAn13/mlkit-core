@@ -11,14 +11,47 @@ extra_javascript = [
 
 [project.theme]
 variant = "modern"
+icon.logo = "lucide/brain-circuit"
+icon.repo = "fontawesome/brands/github"
+
+[project.theme.font]
+text = "Inter"
+code = "JetBrains Mono"
+
 features = [
   "navigation.tabs",
+  "navigation.tabs.sticky",
   "navigation.sections",
   "navigation.indexes",
   "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.tracking",
   "navigation.top",
+  "toc.follow",
+  "search.suggest",
+  "search.highlight",
   "content.code.copy",
+  "content.code.annotate",
+  "content.tabs.link",
 ]
+
+# theme light mode
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "white"
+accent = "indigo"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+# theme dark mode
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "black"
+accent = "indigo"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
 
 # math rendering
 [project.markdown_extensions.pymdownx.arithmatex]
