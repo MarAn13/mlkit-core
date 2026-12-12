@@ -1,18 +1,40 @@
 # mlkit
 
-Custom implementations of CS229 and classic machine learning algorithms from scratch.
+`mlkit` is a lightweight, modular machine learning framework built from scratch in Python 3.14+ and NumPy 2.5+. Following an estimator API inspired by `scikit-learn`, it implements classic algorithms from Andrew Ng's CS229 course and beyond.
 
-## Quickstart
+!!! warning "Educational & Research Use Only"
+    `mlkit` is designed for learning, experimentation, and transparent algorithm study - **not** for large-scale production workloads. Its internals rely on pure Python, NumPy and selective Numba JIT acceleration rather than low-level C++/Rust backends, so training and inference will not scale to massive datasets like production libraries.
 
-```python
-import numpy as np
-from mlkit.linear_model import LinearRegression  # replace with your actual module
+---
 
-x = np.array([[1.0], [2.0], [3.0]])
-y = np.array([2.0, 4.0, 6.0])
+## Installation
 
-model = LinearRegression().fit(x, y)
-print(model.predict([[4.0]]))
+### Using Pixi (recommended)
+
+Clone the repository and set  the workspace environment:
+
+```bash
+git clone https://github.com/MarAn13/ml-algorithms.git
+cd ml-algorithms
+pixi install
 ```
 
-Browse the **API Reference** tab to explore all estimators.
+### Using pip
+
+Clone the repository and install the package in editable mode into any Python 3.14+ environment:
+
+```bash
+git clone https://github.com/MarAn13/ml-algorithms.git
+cd ml-algorithms
+pip install -e .
+```
+
+---
+
+## Development & Testing
+
+Run the test suite and linter with Pixi:
+
+```bash
+pixi run -e test test-pytest
+```

@@ -34,5 +34,7 @@ conda_pypi_map.json
 .pytest_cache/
 
 # docs
+docs/.nav.yml
+docs/api/
 site/
 .cache/

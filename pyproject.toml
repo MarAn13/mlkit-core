@@ -122,11 +122,11 @@ python-graphviz = "*"
 [tool.pixi.feature.docs.pypi-dependencies]
 zensical = ">=0.1.0"
 mkdocstrings = { version = "*", extras = ["python"] }
-mkdocs-api-autonav = "*"
 
 [tool.pixi.feature.docs.tasks]
-docs-serve = "zensical serve"
-docs-build = "zensical build --clean --strict"
+docs-gen = "python docs/_scripts/gen_ref_pages.py"
+docs-serve = { cmd = "zensical serve", depends-on = ["docs-gen"] }
+docs-build = { cmd = "zensical build --clean --strict", depends-on = ["docs-gen"] }
 
 [tool.pixi.environments]
 default = { solve-group = "default" }
