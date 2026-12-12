@@ -1,0 +1,49 @@
+[project]
+site_name = "mlkit"
+site_description = "Custom implementation of CS229 (and more) ML algorithms"
+docs_dir = "docs"
+site_dir = "site"
+
+extra_javascript = [
+  "javascripts/mathjax.js",
+  "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js",
+]
+
+[project.theme]
+variant = "modern"
+features = [
+  "navigation.tabs",
+  "navigation.sections",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.top",
+  "content.code.copy",
+]
+
+# math rendering
+[project.markdown_extensions.pymdownx.arithmatex]
+generic = true
+
+[project.markdown_extensions.pymdownx.superfences]
+
+# auto-generate API pages & navigation tree
+[project.plugins.api-autonav]
+modules = ["mlkit"]
+nav_section_title = "API Reference"
+api_root_uri = "reference"
+exclude_private = true
+
+# parse docstrings & Python 3.14 type annotations
+[project.plugins.mkdocstrings.handlers.python]
+inventories = [
+  "https://docs.python.org/3.14/objects.inv",
+  "https://numpy.org/doc/stable/objects.inv",
+]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+show_root_heading = true
+show_source = true
+merge_init_into_class = true
+separate_signature = true
+show_signature_annotations = true

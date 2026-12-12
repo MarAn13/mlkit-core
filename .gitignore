@@ -32,3 +32,7 @@ conda_pypi_map.json
 # test-caching
 .ruff_cache/
 .pytest_cache/
+
+# docs
+site/
+.cache/
