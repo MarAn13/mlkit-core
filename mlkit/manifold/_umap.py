@@ -54,7 +54,7 @@ class UMAP(BaseProjection, _RandomStateMixin, _VerboseMixin):
 
     References:
         - McInnes, L., Healy, J., & Melville, J. (2020). UMAP: Uniform manifold approximation and projection for dimension reduction.
-          https://arxiv.org/abs/1802.03426
+          [arXiv](https://arxiv.org/abs/1802.03426)
     """
 
     _parameter_constraints: ClassVar[dict] = {

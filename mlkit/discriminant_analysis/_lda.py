@@ -38,11 +38,11 @@ class LDA(BaseGDA, TransformerMixin[Float2D]):
 
     References:
         - Tharwat, A., & Ibrahim, A. Linear discriminant analysis: A detailed tutorial.
-          https://doi.org/10.3233/AIC-170729
+          [DOI](https://doi.org/10.3233/AIC-170729)
         - Ledoit, O., & Wolf, M. (2003). Honey, I shrunk the sample covariance matrix. The Journal of Portfolio Management, 30.
-          https://doi.org/10.2139/ssrn.433840
+          [DOI](https://doi.org/10.2139/ssrn.433840)
         - Shrinkage estimation. (2026). In Wikipedia.
-          https://en.wikipedia.org/w/index.php?title=Estimation_of_covariance_matrices&oldid=1380633556#Shrinkage_estimation
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Estimation_of_covariance_matrices&oldid=1380633556#Shrinkage_estimation)
     """
 
     _parameter_constraints: ClassVar[dict] = {

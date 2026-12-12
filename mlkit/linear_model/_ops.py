@@ -53,7 +53,8 @@ def line_search(
         Tuple of `(alpha, new_cost)` where `alpha` is the accepted step size and `new_cost` is the objective value at the updated parameters.
 
     References:
-        Backtracking line search. (2026). In Wikipedia. https://en.wikipedia.org/w/index.php?title=Backtracking_line_search&oldid=1380951903#Algorithm
+        - Backtracking line search. (2026). In Wikipedia. 
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Backtracking_line_search&oldid=1380951903#Algorithm)
     """
     m = (grad * -step).sum()
     t = -c * m

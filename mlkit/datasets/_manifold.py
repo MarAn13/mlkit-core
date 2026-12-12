@@ -47,9 +47,9 @@ def make_spiral(
 
     References:
         - General Archimedean spiral. (2026). In Wikipedia.
-          https://en.wikipedia.org/w/index.php?title=Archimedean_spiral&oldid=1373603399#General_Archimedean_spiral
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Archimedean_spiral&oldid=1373603399#General_Archimedean_spiral)
         - Polar coordinate system. (2026). In Wikipedia.
-          https://en.wikipedia.org/w/index.php?title=Polar_coordinate_system&oldid=1382008000#Cylindrical_coordinates
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Polar_coordinate_system&oldid=1382008000#Cylindrical_coordinates)
     """
     rng = np.random.default_rng(random_state)
 
@@ -170,7 +170,7 @@ def make_s_curve(
 
     References:
         - Polar coordinate system. (2026). In Wikipedia.
-          https://en.wikipedia.org/w/index.php?title=Polar_coordinate_system&oldid=1382008000#Cylindrical_coordinates
+          [Wikipedia](https://en.wikipedia.org/w/index.php?title=Polar_coordinate_system&oldid=1382008000#Cylindrical_coordinates)
     """
     rng = np.random.default_rng(random_state)
 

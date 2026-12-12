@@ -54,7 +54,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
 
     References:
         - Platt, J. (1998). Sequential minimal optimization: A fast algorithm for training support vector machines (MSR-TR-98-14). Microsoft.
-          https://www.microsoft.com/en-us/research/publication/sequential-minimal-optimization-a-fast-algorithm-for-training-support-vector-machines/
+          [Microsoft](https://www.microsoft.com/en-us/research/publication/sequential-minimal-optimization-a-fast-algorithm-for-training-support-vector-machines/)
     """
 
     _parameter_constraints: ClassVar[dict] = {

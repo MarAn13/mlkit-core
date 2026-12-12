@@ -109,7 +109,8 @@ def continuity(
         Continuity score in range `[0.0, 1.0]`, with `0.0` being the worst and `1.0` being the best.
 
     References:
-        Zhang, Y., Shang, Q., & Zhang, G. (2021). pyDRMetrics - a python toolkit for dimensionality reduction quality assessment. Heliyon, 7(2), e06199. PubMed Central. https://pmc.ncbi.nlm.nih.gov/articles/PMC7887408/#sec3
+        - Zhang, Y., Shang, Q., & Zhang, G. (2021). pyDRMetrics - a python toolkit for dimensionality reduction quality assessment. Heliyon, 7(2), e06199. PubMed Central. 
+          [PubMed Central](https://pmc.ncbi.nlm.nih.gov/articles/PMC7887408/#sec3)
     """
     x_arr, x_emb_arr = _check_embeddings(x, x_emb)
 
@@ -170,7 +171,8 @@ def stress(
         Normalized stress score in range `[0.0, 1.0]` when `scale=True` (or `[0.0, inf)` when `scale=False`), with `0.0` being the best.
 
     References:
-        djmw. (2023, August 1). Dissimilarity: To configuration (Kruskal)... Hum.Uva.Nl. https://www.fon.hum.uva.nl/praat/manual/Dissimilarity__To_Configuration__kruskal____.html
+        - djmw. (2023, August 1). Dissimilarity: To configuration (Kruskal)... Hum.Uva.Nl. 
+          [Article](https://www.fon.hum.uva.nl/praat/manual/Dissimilarity__To_Configuration__kruskal____.html)
     """
     x_arr, x_emb_arr = _check_embeddings(x, x_emb)
 

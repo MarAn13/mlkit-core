@@ -51,7 +51,7 @@ class SVR(BaseRegressor, BaseSVM):
 
     References:
         - Flake, G. W., & Lawrence, S. (2002). Efficient SVM Regression Training with SMO. Machine Learning, 46(1-3), 271-290.
-          https://doi.org/10.1023/a:1012474916001
+          [DOI](https://doi.org/10.1023/a:1012474916001)
     """
 
     _parameter_constraints: ClassVar[dict] = {

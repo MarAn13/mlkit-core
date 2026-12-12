@@ -258,7 +258,8 @@ def balanced_accuracy(
             - `True`: score range `[-1.0 / (n_classes - 1), 1.0]`, with `-1.0 / (n_classes - 1)` being the worst and `1.0` being the best. `0.0` score is equivalent to random guess
 
     References:
-        Balanced_accuracy_score. (2026). Scikit-Learn. https://scikit-learn.org/stable/modules/generated/sklearn.metrics.balanced_accuracy_score.html
+        - Balanced_accuracy_score. (2026). Scikit-Learn. 
+          [scikit-learn](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.balanced_accuracy_score.html)
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
     n_samples = len(y_true_arr)
