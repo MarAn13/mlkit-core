@@ -15,6 +15,7 @@
     "[python]": {
         "editor.wordWrap": "wordWrapColumn",
         "editor.wordWrapColumn": 88,
+        "editor.wrappingIndent": "indent",
         "editor.defaultFormatter": "charliermarsh.ruff",
         "editor.formatOnSave": true,
         "editor.codeActionsOnSave": {

@@ -35,7 +35,7 @@ Every public class, method, and standalone function must be documented so it can
 We follow the **Google docstring style** and adhere to the DRY (Don't Repeat Yourself) principle: **never duplicate Python types in docstring prose** when they are already present in the function signature. Instead, focus on semantic behavior, edge cases, and array shapes.
 
 - **Backticks:** Wrap all array shapes, parameter names, variable names, literal values, and method references in single backticks (e.g. `` `(n_samples, n_features)` ``, `` `None` ``, `` `fit` ``).
-- **Sentence punctuation:** End every sentence in summaries, `Args:`, `Returns:`, and `Attributes:` with a period (`.`).
+- **Sentence punctuation:** End every description in summaries, `Args:`, `Returns:`, and `Attributes:` with a period (`.`). For nested bullet lists, if any bullet contains a complete sentence (has a verb) or multiple sentences, end all bullets in that list with a period; omit periods only if every bullet is a short noun-phrase label.
 - **Math formatting:** Use single dollar signs (`$ ... $`) for inline LaTeX math and double dollar signs (`$$ ... $$`) for standalone display equations so MathJax renders them cleanly in Zensical.
 - **`Returns:` formatting:**
     - **Single values:** Describe the returned object and its shape in one concise sentence ending with a period (e.g. ``Predicted class labels of shape `(n_samples,)`.``).
