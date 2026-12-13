@@ -37,6 +37,9 @@ We follow the **Google docstring style** and adhere to the DRY (Don't Repeat You
 - **Backticks:** Wrap all array shapes, parameter names, variable names, literal values, and method references in single backticks (e.g. `` `(n_samples, n_features)` ``, `` `None` ``, `` `fit` ``).
 - **Sentence punctuation:** End every sentence in summaries, `Args:`, `Returns:`, and `Attributes:` with a period (`.`).
 - **Math formatting:** Use single dollar signs (`$ ... $`) for inline LaTeX math and double dollar signs (`$$ ... $$`) for standalone display equations so MathJax renders them cleanly in Zensical.
+- **`Returns:` formatting:**
+    - **Single values:** Describe the returned object and its shape in one concise sentence ending with a period (e.g. ``Predicted class labels of shape `(n_samples,)`.``).
+    - **Tuples:** List each unpacked element as a bullet point with its name in backticks, meaning, and shape (e.g. ``- `y_pred`: Predicted target values of shape `(n_samples,)`.``).
 - **Line wrapping:** Keep code at 88 characters. Wrap long docstring prose on demand.
 - **Raw docstrings:** Use raw triple-quoted strings (`r"""`) whenever a docstring contains LaTeX or backslashes.
 
@@ -113,9 +116,8 @@ class CustomLinearModel(BaseRegressor):
             x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
-            A tuple `(y_pred, y_var)` where `y_pred` contains predicted target
-                values of shape `(n_samples,)` and `y_var` contains estimated
-                prediction variances of shape `(n_samples,)`.
+            - `y_pred`: Predicted target values of shape `(n_samples,)`.
+            - `y_var`: Estimated prediction variances of shape `(n_samples,)`.
         """
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, copy_x=False)
