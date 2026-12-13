@@ -7,13 +7,13 @@ from mlkit.utils._validation import Interval, validate_params
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"),),
-        "n_rings": (Interval(int, 1, None, "left"),),
-        "c": (int,),
-        "a": (Interval(float, 0.0, None, "left"),),
-        "b": (Interval(float, 0.0, None, "neither"),),
-        "noise": (Interval(float, 0.0, None, "neither"), None),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left")],
+        "n_rings": [Interval(int, 1, None, "left")],
+        "c": [int],
+        "a": [Interval(float, 0.0, None, "left")],
+        "b": [Interval(float, 0.0, None, "neither")],
+        "noise": [Interval(float, 0.0, None, "neither"), None],
+        "random_state": [RandomStateType],
     }
 )
 def make_spiral(
@@ -42,8 +42,8 @@ def make_spiral(
         random_state: Determines random number generation for dataset creation.
 
     Returns:
-        x: Generated spiral of shape `(n_samples, 3)`.
-        theta: Polar angles (in radians) used to position each sample along the manifold. Has shape `(n_samples,)`.
+        - x: Generated spiral of shape `(n_samples, 3)`.
+        - theta: Polar angles (in radians) used to position each sample along the manifold. Has shape `(n_samples,)`.
 
     References:
         - General Archimedean spiral. (2026). In Wikipedia.
@@ -70,10 +70,10 @@ def make_spiral(
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"),),
-        "noise": (Interval(float, 0.0, None, "neither"), None),
-        "hole": (bool,),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left")],
+        "noise": [Interval(float, 0.0, None, "neither"), None],
+        "hole": [bool],
+        "random_state": [RandomStateType],
     }
 )
 def make_swiss_roll(
@@ -92,8 +92,8 @@ def make_swiss_roll(
         random_state: Determines random number generation for dataset creation.
 
     Returns:
-        x: Generated swiss roll of shape `(n_samples, 3)`.
-        theta: Polar angles (in radians) used to position each sample along the manifold. Has shape `(n_samples,)`.
+        - x: Generated swiss roll of shape `(n_samples, 3)`.
+        - theta: Polar angles (in radians) used to position each sample along the manifold. Has shape `(n_samples,)`.
     """
     rng = np.random.default_rng(random_state)
 
@@ -146,9 +146,9 @@ def make_swiss_roll(
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"),),
-        "noise": (Interval(float, 0.0, None, "neither"), None),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left")],
+        "noise": [Interval(float, 0.0, None, "neither"), None],
+        "random_state": [RandomStateType],
     }
 )
 def make_s_curve(
@@ -165,8 +165,8 @@ def make_s_curve(
         random_state: Determines random number generation for dataset creation.
 
     Returns:
-        x: Generated S curve of shape `(n_samples, 3)`.
-        t: The univariate position of the sample according to the main dimension of the points in the manifold. Has shape `(n_samples,)`.
+        - x: Generated S curve of shape `(n_samples, 3)`.
+        - t: The univariate position of the sample according to the main dimension of the points in the manifold. Has shape `(n_samples,)`.
 
     References:
         - Polar coordinate system. (2026). In Wikipedia.

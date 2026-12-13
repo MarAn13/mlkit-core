@@ -7,13 +7,13 @@ from mlkit.utils._validation import Interval, validate_params
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"),),
-        "n_features": (Interval(int, 1, None, "left"),),
-        "n_informative": (Interval(int, 0, None, "left"),),
-        "bias": (float,),
-        "noise": (Interval(float, 0.0, None, "left"),),
-        "shuffle": (bool,),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left")],
+        "n_features": [Interval(int, 1, None, "left")],
+        "n_informative": [Interval(int, 0, None, "left")],
+        "bias": [float],
+        "noise": [Interval(float, 0.0, None, "left")],
+        "shuffle": [bool],
+        "random_state": [RandomStateType],
     }
 )
 def make_regression(
@@ -38,8 +38,8 @@ def make_regression(
         random_state: Determines random number generation for dataset creation.
 
     Returns:
-        Generated features of shape `(n_samples, n_features)`.
-        Generated floating-valued scalar target of shape `(n_samples,)`.
+        - Generated features of shape `(n_samples, n_features)`.
+        - Generated floating-valued scalar target of shape `(n_samples,)`.
     """
     if n_features < n_informative:
         raise ValueError("n_informative must be less than or equal to n_features")
@@ -75,10 +75,10 @@ def make_regression(
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"),),
-        "n_features": (Interval(int, 5, None, "left"),),
-        "noise": (Interval(float, 0.0, None, "left"),),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left")],
+        "n_features": [Interval(int, 5, None, "left")],
+        "noise": [Interval(float, 0.0, None, "left")],
+        "random_state": [RandomStateType],
     }
 )
 def make_friedman1(
@@ -93,7 +93,13 @@ def make_friedman1(
     Inputs `x` are independent features uniformly distributed on the interval `[0, 1]`.
     The output `y` is created according to the formula:
     ```
-    y = 10 * sin(pi * x[:, 0] * x[:, 1]) + 20 * (x[:, 2] - 0.5) ** 2 + 10 * x[:, 3] + 5 * x[:, 4] + noise * N(0, 1)
+    y = (
+        10 * sin(pi * x[:, 0] * x[:, 1])
+        + 20 * (x[:, 2] - 0.5) ** 2
+        + 10 * x[:, 3]
+        + 5 * x[:, 4]
+        + noise * N(0, 1)
+    )
     ```
 
     Out of the `n_features` features, only 5 are actually used to compute `y`.
@@ -105,8 +111,8 @@ def make_friedman1(
         random_state: Determines random number generation for dataset creation.
 
     Returns:
-        Generated features of shape `(n_samples, n_features)`.
-        Generated floating-valued scalar target of shape `(n_samples,)`.
+        - Generated features of shape `(n_samples, n_features)`.
+        - Generated floating-valued scalar target of shape `(n_samples,)`.
     """
     rng = np.random.default_rng(random_state)
 
@@ -126,9 +132,9 @@ def make_friedman1(
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"),),
-        "noise": (Interval(float, 0.0, None, "left"),),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left")],
+        "noise": [Interval(float, 0.0, None, "left")],
+        "random_state": [RandomStateType],
     }
 )
 def make_friedman2(
@@ -141,15 +147,17 @@ def make_friedman2(
 
     Inputs `x` are 4 independent features uniformly distributed on the intervals:
     ```
-    0 <= x[:, 0] <= 100,
-    40 * pi <= x[:, 1] <= 560 * pi,
-    0 <= x[:, 2] <= 1,
-    1 <= x[:, 3] <= 11.
+    (0 <= x[:, 0] <= 100,)
+    (40 * pi <= x[:, 1] <= 560 * pi,)
+    (0 <= x[:, 2] <= 1,)
+    1 <= x[:, 3] <= 11.0
     ```
 
     The output `y` is created according to the formula:
     ```
-    y = (x[:, 0] ** 2 + (x[:, 1] * x[:, 2]  - 1 / (x[:, 1] * x[:, 3])) ** 2) ** 0.5 + noise * N(0, 1)
+    y = (
+        x[:, 0] ** 2 + (x[:, 1] * x[:, 2] - 1 / (x[:, 1] * x[:, 3])) ** 2
+    ) ** 0.5 + noise * N(0, 1)
     ```
 
     Args:
@@ -158,8 +166,8 @@ def make_friedman2(
         random_state: Determines random number generation for dataset creation.
 
     Returns:
-        Generated features of shape `(n_samples, 4)`.
-        Generated floating-valued scalar target of shape `(n_samples,)`.
+        - Generated features of shape `(n_samples, 4)`.
+        - Generated floating-valued scalar target of shape `(n_samples,)`.
     """
     rng = np.random.default_rng(random_state)
 
@@ -182,9 +190,9 @@ def make_friedman2(
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"),),
-        "noise": (Interval(float, 0.0, None, "left"),),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left")],
+        "noise": [Interval(float, 0.0, None, "left")],
+        "random_state": [RandomStateType],
     }
 )
 def make_friedman3(
@@ -197,15 +205,17 @@ def make_friedman3(
 
     Inputs `x` are 4 independent features uniformly distributed on the intervals:
     ```
-    0 <= x[:, 0] <= 100,
-    40 * pi <= x[:, 1] <= 560 * pi,
-    0 <= x[:, 2] <= 1,
-    1 <= x[:, 3] <= 11.
+    (0 <= x[:, 0] <= 100,)
+    (40 * pi <= x[:, 1] <= 560 * pi,)
+    (0 <= x[:, 2] <= 1,)
+    1 <= x[:, 3] <= 11.0
     ```
 
     The output `y` is created according to the formula:
     ```
-    y = arctan((x[:, 1] * x[:, 2] - 1 / (x[:, 1] * x[:, 3])) / x[:, 0]) + noise * N(0, 1)
+    y = arctan((x[:, 1] * x[:, 2] - 1 / (x[:, 1] * x[:, 3])) / x[:, 0]) + noise * N(
+        0, 1
+    )
     ```
 
     Args:
@@ -214,8 +224,8 @@ def make_friedman3(
         random_state: Determines random number generation for dataset creation.
 
     Returns:
-        Generated features of shape `(n_samples, 4)`.
-        Generated floating-valued scalar target of shape `(n_samples,)`.
+        - Generated features of shape `(n_samples, 4)`.
+        - Generated floating-valued scalar target of shape `(n_samples,)`.
     """
     rng = np.random.default_rng(random_state)
 
