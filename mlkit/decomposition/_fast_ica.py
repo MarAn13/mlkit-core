@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -21,7 +21,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval
+from mlkit.utils._validation import Interval, _validate_array
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +34,6 @@ class FastICA(
     _VerboseMixin,
 ):
     """FastICA (fixed point) implementation according to A. Hyvärinen and E. Oja paper.
-
-    Paper source: https://www.cs.helsinki.fi/u/ahyvarin/papers/NN00new.pdf.
 
     Args:
         n_components: The number of components to keep; if `None`, `n_components` is set to the `min(n_samples, n_features)`.
@@ -69,27 +67,31 @@ class FastICA(
         fun_: Effective functional form of the `G` function.
         fun_args_: Effective dictionary of arguments to send to the functional form `fun_`.
         w_init_: Effective initial unmixing array of shape `(n_components, n_components)`.
+
+    References:
+        - Hyvärinen, A., & Oja, E. (2000). Independent component analysis: Algorithms and applications. Neural Networks, 13(45), 411-430.
+          [NNRC](https://www.cs.helsinki.fi/u/ahyvarin/papers/NN00new.pdf)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "n_components": (Interval(int, 1, None, "left"), None),
-        "algorithm": ("parallel", "deflation"),
-        "whiten": ("arbitrary-variance", "unit-variance", False),
-        "fun": (
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "algorithm": ["parallel", "deflation"],
+        "whiten": ["arbitrary-variance", "unit-variance", False],
+        "fun": [
             "logcosh",
             "exp",
             "cube",
             Callable[
                 [Float1D | Float2D, dict], tuple[Float1D | Float2D, Float1D | Float2D]
             ],
-        ),
-        "fun_args": (dict, None),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "tol": (Interval(float, 0.0, None, "left"),),
-        "w_init": (Float2D, None),
-        "whiten_solver": ("eigh", "svd"),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+        ],
+        "fun_args": [dict[str, Any], None],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "w_init": [ArrayLike, None],
+        "whiten_solver": ["eigh", "svd"],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     n_components_: int
@@ -107,11 +109,14 @@ class FastICA(
         n_components: int | None = None,
         algorithm: Literal["parallel", "deflation"] = "parallel",
         whiten: Literal["arbitrary-variance", "unit-variance", False] = "unit-variance",
-        fun: Literal["logcosh", "exp", "cube"] | Callable = "logcosh",
-        fun_args: dict | None = None,
+        fun: Literal["logcosh", "exp", "cube"]
+        | Callable[
+            [Float1D | Float2D, dict], tuple[Float1D | Float2D, Float1D | Float2D]
+        ] = "logcosh",
+        fun_args: dict[str, Any] | None = None,
         max_iter: int = 200,
         tol: float = 0.0001,
-        w_init: Float2D | None = None,
+        w_init: ArrayLike | None = None,
         whiten_solver: Literal["eigh", "svd"] = "svd",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
@@ -145,14 +150,14 @@ class FastICA(
                 self.n_components_ = self.n_components
 
         match self.fun:
-            case _ if callable(self.fun):
-                self.fun_ = self.fun
             case "logcosh":
                 self.fun_ = self._fun_logcosh
             case "exp":
                 self.fun_ = self._fun_exp
             case "cube":
                 self.fun_ = self._fun_cube
+            case _ if callable(self.fun):
+                self.fun_ = self.fun
 
         if self.fun_args is None:
             self.fun_args_ = {}
@@ -160,7 +165,13 @@ class FastICA(
             self.fun_args_ = self.fun_args
 
         if self.w_init is not None:
-            self.w_init_ = self.w_init
+            self.w_init_ = _validate_array(
+                self.w_init, ndim=2, dtype=np.float64, allow_nan=False
+            )
+            if self.w_init_.shape != (self.n_components_, self.n_components_):
+                raise ValueError(
+                    "Expected w_init of shape (n_components, n_components)"
+                )
         else:
             self.w_init_ = self._rng.normal(
                 size=(self.n_components_, self.n_components_)
@@ -208,8 +219,8 @@ class FastICA(
             use_cov: Use covariance instead when computing via `method="eigh"`.
 
         Returns:
-            Eigenvectors in row-wise format of shape `(n_features, n_features)` if `x` is the feature matrix, or `(n_components, n_components)` if `x` is the weight matrix.
-            Eigenvalues of shape `(n_features,)` if `x` is the feature matrix, or `(n_components,)` if `x` is the weight matrix.
+            - Eigenvectors in row-wise format of shape `(n_features, n_features)` if `x` is the feature matrix, or `(n_components, n_components)` if `x` is the weight matrix.
+            - Eigenvalues of shape `(n_features,)` if `x` is the feature matrix, or `(n_components,)` if `x` is the weight matrix.
         """
         n_samples = x.shape[0]
 
@@ -240,8 +251,8 @@ class FastICA(
             W: Initial unmixing matrix of shape `(n_components, n_components)`.
 
         Returns:
-            Unmixing matrix of shape `(n_components, n_components)`.
-            The number of iterations.
+            - Unmixing matrix of shape `(n_components, n_components)`.
+            - The number of iterations.
         """
         n_samples = x.shape[0]
         W = self._decorr_sym(W)
@@ -265,7 +276,7 @@ class FastICA(
 
         if not converged:
             logger.warning(
-                f"{self.algorithm!r} algorithm did not converge. You might want to increase 'max_iter' or/and 'tol'"
+                f"{self.algorithm!r} algorithm did not converge. Consider increasing max_iter or/and tol"
             )
 
         return W, i + 1
@@ -279,8 +290,8 @@ class FastICA(
             W: Initial unmixing matrix of shape `(n_components, n_components)`.
 
         Returns:
-            Unmixing matrix of shape `(n_components, n_components)`.
-            The maximum number of iterations.
+            - Unmixing matrix of shape `(n_components, n_components)`.
+            - The maximum number of iterations.
         """
         n_samples = x.shape[0]
         n_iter = np.zeros(self.n_components_, dtype=np.int64)
@@ -315,7 +326,7 @@ class FastICA(
 
         if not converged.all():
             logger.warning(
-                f"{self.algorithm!r} algorithm did not converge fully ({converged.sum()}/{len(converged)} units converged). You might want to increase 'max_iter' or/and 'tol'"
+                f"{self.algorithm!r} algorithm did not converge fully ({converged.sum()}/{len(converged)} units converged). Consider increasing max_iter or/and tol"
             )
 
         return W, int(n_iter.max())
@@ -353,8 +364,8 @@ class FastICA(
             fun_args: Arguments passed to the function. `logcosh` accepts only `"alpha"`.
 
         Returns:
-            First derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
-            Second derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
+            - First derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
+            - Second derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
         """
         alpha = fun_args.get("alpha", 1.0)
 
@@ -377,8 +388,8 @@ class FastICA(
             fun_args: Arguments passed to the function. Ignored in this function.
 
         Returns:
-            First derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
-            Second derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
+            - First derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
+            - Second derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
         """
         exp = np.exp(-(x**2) / 2)
         fn_prime = x * exp
@@ -400,8 +411,8 @@ class FastICA(
             fun_args: Arguments passed to the function. Ignored in this function.
 
         Returns:
-            First derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
-            Second derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
+            - First derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
+            - Second derivative of `G` of shape `(n_components, n_samples)` in `"parallel"` and `(n_samples,)` in `"deflation"` case.
         """
         fn_prime = x**3
         fn_prime_prime = 3 * x**2
