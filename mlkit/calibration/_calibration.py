@@ -1,6 +1,6 @@
 import copy
 from collections.abc import Callable
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 import scipy.optimize as opt
@@ -39,13 +39,13 @@ class CalibratedClassifier(
     Args:
         estimator: The classifier whose output needs to be calibrated to provide more accurate `predict_proba` outputs.
         method: The method to use for calibration.
-            - `"sigmoid"`: Platt's scaling. Fits an independent binary logistic regression model for each class using one-vs-rest strategy
-            - `"temperature"`: Temperature scaling. Optimizes a single scalar temperature `T` to scale logits globally via Softmax
+            - `"sigmoid"`: Platt's scaling. Fits an independent binary logistic regression model for each class using one-vs-rest strategy.
+            - `"temperature"`: Temperature scaling. Optimizes a single scalar temperature `T` to scale logits globally via Softmax.
         cv: The number of splits used by KFold cross-validation.
         n_jobs: Number of jobs to run in parallel. `None` means 1 unless in a joblib.parallel_backend context. `-1` means using all processors. Base estimator clones are fitted in parallel across cross-validation iterations.
         ensemble: Determines the prediction architecture after fitting.
-            - if `True`, preserves all cross-validation fold sub-models and averages their calibrated predictions at inference
-            - if `False`, discards the fold sub-models after finding the optimal calibration parameters and trains a single final estimator on 100% of the input data
+            - If `True`, preserves all cross-validation fold sub-models and averages their calibrated predictions at inference.
+            - If `False`, discards the fold sub-models after finding the optimal calibration parameters and trains a single final estimator on 100% of the input data.
         random_state: Controls the randomness of the estimator.
         verbose: Verbosity level.
 
@@ -55,14 +55,14 @@ class CalibratedClassifier(
         n_jobs_: Effective number of jobs to run in parallel.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "estimator": (BaseClassifier,),
-        "method": ("sigmoid", "temperature"),
-        "cv": (Interval(int, 2, None, "left"),),
-        "n_jobs": (-1, Interval(int, 1, None, "left"), None),
-        "ensemble": (bool,),
-        "verbose": (VerboseType,),
-        "random_state": (RandomStateType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "estimator": [BaseClassifier],
+        "method": ["sigmoid", "temperature"],
+        "cv": [Interval(int, 2, None, "left")],
+        "n_jobs": [-1, Interval(int, 1, None, "left"), None],
+        "ensemble": [bool],
+        "verbose": [VerboseType],
+        "random_state": [RandomStateType],
     }
 
     estimators_: list[BaseClassifier]
