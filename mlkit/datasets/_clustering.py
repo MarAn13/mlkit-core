@@ -1,27 +1,27 @@
 import numpy as np
 from numpy.typing import ArrayLike
 
-from mlkit.utils._typing import Float1D, Float2D, Int1D, RandomStateType
+from mlkit.utils._typing import Float2D, Int1D, RandomStateType
 from mlkit.utils._validation import Interval, _validate_array, validate_params
 
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"), ArrayLike),
-        "n_features": (Interval(int, 1, None, "left"),),
-        "centers": (Interval(int, 1, None, "left"), Float2D, None),
-        "cluster_std": (Interval(float, 0.0, None, "neither"), ArrayLike),
-        "center_box": (tuple[float, float],),
-        "shuffle": (bool,),
-        "random_state": (RandomStateType,),
-        "return_centers": (bool,),
+        "n_samples": [Interval(int, 1, None, "left"), ArrayLike],
+        "n_features": [Interval(int, 1, None, "left")],
+        "centers": [Interval(int, 1, None, "left"), ArrayLike, None],
+        "cluster_std": [Interval(float, 0.0, None, "neither"), ArrayLike],
+        "center_box": [tuple[float, float]],
+        "shuffle": [bool],
+        "random_state": [RandomStateType],
+        "return_centers": [bool],
     }
 )
 def make_blobs(
     n_samples: int | ArrayLike = 100,
     n_features: int = 2,
     *,
-    centers: int | Float2D | None = None,
+    centers: int | ArrayLike | None = None,
     cluster_std: float | ArrayLike = 1.0,
     center_box: tuple[float, float] = (-10.0, 10.0),
     shuffle: bool = True,
@@ -32,20 +32,23 @@ def make_blobs(
 
     Args:
         n_samples: The total number of samples, or the number of samples per cluster.
-            - if `int`, it is the total number of points equally divided among clusters
-            - if array-like, each element of the sequence indicates the number of samples per cluster. Expected shape is `(n_clusters,)`
+            - If `int`, it is the total number of points equally divided among clusters.
+            - If array-like, each element of the sequence indicates the number of samples per cluster. Expected shape is `(n_clusters,)`.
         n_features: Number of features for each sample.
-        centers: The number of centers to generate, or the fixed center locations. If `n_samples` is an `int` and `centers` is `None`, 3 centers are generated. If `n_samples` is integer-value `np.ndarray`, `centers` must be either `None` or a floating-valued `np.ndarray` of length equal to the length of `n_samples`. In case of `centers` being a floating-valued `np.ndarray`, the expected shape is `(n_centers, n_features)`.
-        cluster_std: The standard deviation of the clusters. Expects a float scalar, or an array-like of shape `(n_clusters,)`.
+        centers: The number of centers to generate, or the fixed center locations.
+            - If `n_samples` is an `int` and `centers` is `None`, 3 centers are generated.
+            - If `n_samples` is integer-valued array-like, `centers` must be either `None` or a floating-valued array-like of length equal to `n_samples`.
+            - In case of `centers` being a floating-valued array-like, the expected shape is `(n_centers, n_features)`.
+        cluster_std: The standard deviation of the clusters. Expects a floating-valued scalar, or an array-like of shape `(n_clusters,)`.
         center_box: The bounding box for each cluster center when centers are generated at random. Expected a floating-valued 2-element tuple with format `(min,max)`.
         shuffle: Shuffle the samples.
         random_state: Determines random number generation for dataset creation.
         return_centers: If `True`, then return the centers of each cluster.
 
     Returns:
-        x: Generated features of shape `(n_samples, n_features)`.
-        y: Generated integer labels for cluster membership of each sample of shape `(n_samples,)`.
-        centers: The centers of each cluster of shape `(n_centers, n_features)`. Only returned if `return_centers=True`.
+        - x: Generated features of shape `(n_samples, n_features)`.
+        - y: Generated integer labels for cluster membership of each sample of shape `(n_samples,)`.
+        - centers: The centers of each cluster of shape `(n_centers, n_features)`. Only returned if `return_centers=True`.
     """
     rng = np.random.default_rng(random_state)
 
@@ -82,7 +85,7 @@ def make_blobs(
                 n_clusters = n_samples_arr.size
                 samples_per_cluster = n_samples_arr
 
-            centers_ = rng.uniform(*center_box, size=(n_clusters, n_features))
+            centers_arr = rng.uniform(*center_box, size=(n_clusters, n_features))
 
         case int():
             if n_samples_arr is not None:
@@ -96,13 +99,16 @@ def make_blobs(
             samples_rem = n_samples_total - samples_per_cluster.sum()
             np.add.at(samples_per_cluster, rng.choice(n_clusters, size=samples_rem), 1)
 
-            centers_ = rng.uniform(*center_box, size=(n_clusters, n_features))
+            centers_arr = rng.uniform(*center_box, size=(n_clusters, n_features))
 
-        case np.ndarray():
-            if centers.shape[1] != n_features:
+        case _:
+            centers_arr = _validate_array(
+                centers, ndim=2, dtype=np.float64, allow_nan=False
+            )
+            if centers_arr.shape[1] != n_features:
                 raise ValueError("Expected centers of shape (n_centers, n_features)")
 
-            n_clusters = centers.shape[0]
+            n_clusters = centers_arr.shape[0]
 
             if n_samples_arr is not None:
                 if n_samples_arr.size != n_clusters:
@@ -121,8 +127,6 @@ def make_blobs(
                     samples_per_cluster, rng.choice(n_clusters, size=samples_rem), 1
                 )
 
-            centers_ = centers
-
     match cluster_std:
         case float():
             cluster_std_ = np.full(n_clusters, fill_value=cluster_std, dtype=np.float64)
@@ -140,7 +144,7 @@ def make_blobs(
         samples_k = samples_per_cluster[k]
 
         x[index_k : index_k + samples_k] = rng.normal(
-            loc=centers_[k],
+            loc=centers_arr[k],
             scale=cluster_std_[k],
             size=(samples_k, n_features),
         )
@@ -155,19 +159,19 @@ def make_blobs(
         y = y[indices]
 
     if return_centers:
-        return x, y, centers_
+        return x, y, centers_arr
 
     return x, y
 
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"), ArrayLike),
-        "n_circles": (Interval(int, 1, None, "left"),),
-        "factor": (Interval(float, 0.0, 1.0, "neither"), ArrayLike),
-        "noise": (Interval(float, 0.0, None, "neither"), None),
-        "shuffle": (bool,),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left"), ArrayLike],
+        "n_circles": [Interval(int, 1, None, "left")],
+        "factor": [Interval(float, 0.0, 1.0, "neither"), ArrayLike],
+        "noise": [Interval(float, 0.0, None, "neither"), None],
+        "shuffle": [bool],
+        "random_state": [RandomStateType],
     }
 )
 def make_circles(
@@ -183,19 +187,19 @@ def make_circles(
 
     Args:
         n_samples: The total number of samples, or the number of samples per circle.
-            - if `int`, it is the total number of points generated
-            - if array-like, each element of the sequence indicates the number of samples per circle, starting from the outermost one. Expected shape is `(n_circles,)`
+            - If `int`, it is the total number of points generated.
+            - If array-like, each element of the sequence indicates the number of samples per circle, starting from the outermost one. Expected shape is `(n_circles,)`.
         n_circles: The number of circles to generate.
         factor: Scale factor between inner and outer circle in the range `(0, 1)`.
-            - if `float`, each following circle in the sequence would have `factor * radius` where `radius` is the radius of the previous circle in the sequence
-            - if array-like, each element of the sequence indicates the radius factor of the `i`-th circle compared to the `i-1`-th one. For the first circle, the factor is against the base radius of 1.0. Expected shape is `(n_circles,)`
+            - If `float`, each following circle in the sequence would have `factor * radius` where `radius` is the radius of the previous circle in the sequence.
+            - If array-like, each element of the sequence indicates the radius factor of the `i`-th circle compared to the `i-1`-th one. For the first circle, the factor is against the base radius of 1.0. Expected shape is `(n_circles,)`.
         noise: Standard deviation of Gaussian noise added to the data.
         shuffle: Whether to shuffle the samples.
         random_state: Determines random number generation for dataset shuffling and noise.
 
     Returns:
-        x: Generated features of shape `(n_samples, 2)`.
-        y: Generated integer labels for class membership of each sample of shape `(n_samples,)`.
+        - x: Generated features of shape `(n_samples, 2)`.
+        - y: Generated integer labels for class membership of each sample of shape `(n_samples,)`.
     """
     rng = np.random.default_rng(random_state)
 
@@ -268,10 +272,10 @@ def make_circles(
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"), tuple[int, int]),
-        "noise": (Interval(float, 0.0, None, "neither"), None),
-        "shuffle": (bool,),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left"), tuple[int, int]],
+        "noise": [Interval(float, 0.0, None, "neither"), None],
+        "shuffle": [bool],
+        "random_state": [RandomStateType],
     }
 )
 def make_moons(
@@ -285,15 +289,15 @@ def make_moons(
 
     Args:
         n_samples: The total number of samples, or the number of samples per moon.
-            - if `int`, it is the total number of points generated
-            - if integer-valued 2-element `tuple`, each element of the sequence indicates the number of samples per moon.
+            - If `int`, it is the total number of points generated.
+            - If integer-valued 2-element `tuple`, each element of the sequence indicates the number of samples per moon.
         noise: Standard deviation of Gaussian noise added to the data.
         shuffle: Whether to shuffle the samples.
         random_state: Determines random number generation for dataset shuffling and noise.
 
     Returns:
-        x: Generated features of shape `(n_samples, 2)`.
-        y: Generated integer labels `{0, 1}` for class membership of each sample of shape `(n_samples,)`.
+        - x: Generated features of shape `(n_samples, 2)`.
+        - y: Generated integer labels `{0, 1}` for class membership of each sample of shape `(n_samples,)`.
     """
     rng = np.random.default_rng(random_state)
     n_moons = 2

@@ -31,9 +31,9 @@ class MinMaxScaler(
         shift_: The precomputed shift value used to save processing time in `transform` and `inverse_transform`. Has shape `(n_features_in_,)`.
     """
 
-    _parameter_constraints: ClassVar[dict[str, Any]] = {
-        "feature_range": (tuple[float, float],),
-        "clip": (bool,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "feature_range": [tuple[float, float]],
+        "clip": [bool],
     }
 
     _estimator_type: ClassVar[Literal["preprocessor"]] = "preprocessor"

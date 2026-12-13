@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass, field
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -20,7 +20,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval
+from mlkit.utils._validation import Interval, _validate_array
 
 logger = logging.getLogger(__name__)
 
@@ -78,17 +78,17 @@ class FactorAnalysis(
                 n_iter=0,
             )
 
-    _parameter_constraints: ClassVar[dict] = {
-        "n_components": (Interval(int, 1, None, "left"), None),
-        "tol": (Interval(float, 0.0, None, "left"),),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "n_init": (Interval(int, 1, None, "left"),),
-        "noise_variance_init": (Float1D, None),
-        "rotation": ("varimax", "promax", None),
-        "power_k": (Interval(float, 1.0, None, "left"),),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
-        "verbose_interval": (Interval(int, 1, None, "left"),),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "n_init": [Interval(int, 1, None, "left")],
+        "noise_variance_init": [ArrayLike, None],
+        "rotation": ["varimax", "promax", None],
+        "power_k": [Interval(float, 1.0, None, "left")],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
+        "verbose_interval": [Interval(int, 1, None, "left")],
     }
 
     n_components_: int
@@ -105,7 +105,7 @@ class FactorAnalysis(
         tol: float = 0.01,
         max_iter: int = 1000,
         n_init: int = 1,
-        noise_variance_init: Float1D | None = None,
+        noise_variance_init: ArrayLike | None = None,
         rotation: Literal["varimax", "promax"] | None = None,
         power_k: float = 4.0,
         random_state: RandomStateType = None,
@@ -210,7 +210,7 @@ class FactorAnalysis(
 
         if not best_iter.converged:
             logger.warning(
-                "Best performing initialization did not converge. You might want to increase 'max_iter'"
+                "Best performing initialization did not converge. Consider increasing max_iter"
             )
 
         self.mean_ = best_iter.means
@@ -233,9 +233,9 @@ class FactorAnalysis(
         """Computes initial estimates for means, psi and Lambda.
 
         Returns:
-            means: Feature-wise means; shape `(n_features,)`.
-            psi: Noise variance (different for each feature); shape `(n_features,)`.
-            Lambda: Factor loadings; shape `(n_features, n_components)`.
+            - means: Feature-wise means; shape `(n_features,)`.
+            - psi: Noise variance (different for each feature); shape `(n_features,)`.
+            - Lambda: Factor loadings; shape `(n_features, n_components)`.
         """
         n_samples, n_features = x.shape
         means = x.mean(axis=0)
@@ -251,10 +251,12 @@ class FactorAnalysis(
             # expecting latent structure to have >=50% of variance
             psi = np.minimum(var_emp, np.mean(var_emp) * 0.5)
         else:
-            psi = np.asarray(self.noise_variance_init, dtype=np.float64)
+            psi = _validate_array(
+                self.noise_variance_init, ndim=1, dtype=np.float64, allow_nan=False
+            )
             if psi.shape != (n_features,):
                 raise ValueError(
-                    f"Expected 'noise_variance_init' of shape (n_features,), got {psi.shape}"
+                    f"Expected noise_variance_init of shape (n_features,), got {psi.shape}"
                 )
 
         var_mean = np.mean(psi)
@@ -321,14 +323,16 @@ class FactorAnalysis(
         Varimax rotation (also called Kaiser-Varimax rotation) maximizes the sum of the variance of the squared loadings.
         This usually results in high factor loadings for a smaller number of variables and low factor loadings for the rest.
 
-        Source: https://github.com/yanagikad/python-factor-analyzer.
-
         Args:
             Lambda: Initial unrotated factor loading matrix of shape `(n_features, n_components)`.
 
         Returns:
-            The orthogonally rotated factor loading matrix of shape `(n_features, n_components)`.
-            The orthogonal rotation matrix of shape `(n_components, n_components)`.
+            - The orthogonally rotated factor loading matrix of shape `(n_features, n_components)`.
+            - The orthogonal rotation matrix of shape `(n_components, n_components)`.
+
+        References:
+            - Python-factor-analyzer. GitHub. Retrieved December 13, 2026.
+              [GitHub](https://github.com/yanagikad/python-factor-analyzer)
         """
         # init R as an otrhonormal matrix
         A = self._rng.uniform(size=(self.n_components_, self.n_components_))
@@ -363,7 +367,7 @@ class FactorAnalysis(
 
         if not converged:
             logger.warning(
-                "Varimax rotation did not converge. You might want to increase 'max_iter' or/and 'tol'"
+                "Varimax rotation did not converge. Consider increasing max_iter or/and tol"
             )
 
         Lambda_var = Lambda @ R
@@ -376,7 +380,7 @@ class FactorAnalysis(
         Promax is an oblique rotation method that allows factors to correlate.
         It uses the orthogonal varimax solution as a baseline, creates an idealized "simple structure" target by raising the loadings to the power of `k`, and then solves an oblique Procrustes problem to fit the factors to this target.
 
-        Source: https://www.statsmodels.org/stable/_modules/statsmodels/multivariate/factor_rotation/_analytic_rotation.html#promax.
+        Source: .
 
         Args:
             Lambda: Initial unrotated factor loading matrix of shape `(n_features, n_components)`.
@@ -385,6 +389,10 @@ class FactorAnalysis(
         Returns:
             The obliquely rotated factor loading matrix of shape `(n_features, n_components)`.
             The combined non-orthogonal transformation matrix of shape `(n_components, n_components)`.
+
+        References:
+            - Analytic rotation Statsmodels. Retrieved December 13, 2026.
+              [Statsmodels](https://www.statsmodels.org/stable/_modules/statsmodels/multivariate/factor_rotation/_analytic_rotation.html#promax)
         """
         V_var, R_var = self._apply_rotation_varimax(Lambda)
         H = np.abs(V_var) ** k * np.sign(V_var)
@@ -417,7 +425,7 @@ class FactorAnalysis(
         $$
         (A + UCV)^{-1} = A^{-1} U (C^{-1} + V A^{-1} U)^{-1} V A^{-1}
         $$
-        
+
         where $A$ is $\Psi$, $U$ is $\Lambda$, $C$ is $I$ and $V$ is $\Lambda^\intercal$
 
         Returns:

@@ -8,20 +8,20 @@ from mlkit.utils._validation import Interval, _validate_array, validate_params
 
 @validate_params(
     {
-        "n_samples": (Interval(int, 1, None, "left"),),
-        "n_features": (Interval(int, 1, None, "left"),),
-        "n_informative": (Interval(int, 1, None, "left"),),
-        "n_redundant": (Interval(int, 0, None, "left"),),
-        "n_repeated": (Interval(int, 0, None, "left"),),
-        "n_classes": (Interval(int, 1, None, "left"),),
-        "n_clusters_per_class": (Interval(int, 1, None, "left"),),
-        "weights": (ArrayLike, None),
-        "flip_y": (Interval(float, 0.0, 1.0, "both"),),
-        "class_sep": (Interval(float, 0.0, None, "neither"),),
-        "shift": (float, ArrayLike, None),
-        "scale": (Interval(float, 0.0, None, "neither"), ArrayLike, None),
-        "shuffle": (bool,),
-        "random_state": (RandomStateType,),
+        "n_samples": [Interval(int, 1, None, "left")],
+        "n_features": [Interval(int, 1, None, "left")],
+        "n_informative": [Interval(int, 1, None, "left")],
+        "n_redundant": [Interval(int, 0, None, "left")],
+        "n_repeated": [Interval(int, 0, None, "left")],
+        "n_classes": [Interval(int, 1, None, "left")],
+        "n_clusters_per_class": [Interval(int, 1, None, "left")],
+        "weights": [ArrayLike, None],
+        "flip_y": [Interval(float, 0.0, 1.0, "both")],
+        "class_sep": [Interval(float, 0.0, None, "neither")],
+        "shift": [float, ArrayLike, None],
+        "scale": [Interval(float, 0.0, None, "neither"), ArrayLike, None],
+        "shuffle": [bool],
+        "random_state": [RandomStateType],
     }
 )
 def make_classification(
@@ -60,8 +60,8 @@ def make_classification(
         random_state: Determines random number generation for dataset creation.
 
     Returns:
-        Generated features of shape `(n_samples, n_features)`.
-        Generated contiguous integer-valued labels of shape `(n_samples,)`.
+        - Generated features of shape `(n_samples, n_features)`.
+        - Generated contiguous integer-valued labels of shape `(n_samples,)`.
     """
     n_clusters = n_classes * n_clusters_per_class
     if n_clusters > 2**n_informative:
@@ -87,7 +87,7 @@ def make_classification(
 
             if weights_.size != n_classes or (weights_ < 0.0).any():
                 raise ValueError(
-                    "Expected non-negative numeric np.ndarray for weights of shape (n_classes,)"
+                    "Expected non-negative numeric array-like weights of shape (n_classes,)"
                 )
 
             if weights_.sum() <= NumericalConstants.EPS_64:

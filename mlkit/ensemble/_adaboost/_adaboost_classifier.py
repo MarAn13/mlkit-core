@@ -1,6 +1,6 @@
 import copy
 import logging
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -55,9 +55,9 @@ class AdaBoostClassifier(
           [DOI](https://doi.org/10.4310/SII.2009.v2.n3.a8)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseAdaBoost._parameter_constraints,
-        "estimator": (BaseClassifier, None),
+        "estimator": [BaseClassifier, None],
     }
 
     estimator_: BaseClassifier
@@ -145,7 +145,7 @@ class AdaBoostClassifier(
 
         if not converged:
             logger.warning(
-                "Boosting did not converge successfully, stopping criterion reached. Consider increasing 'n_estimators' and/or modifying 'learning_rate'"
+                "Boosting did not converge successfully, stopping criterion reached. Consider increasing n_estimators and/or modifying learning_rate"
             )
 
     def _predict(self, x: Float2D) -> Int1D:

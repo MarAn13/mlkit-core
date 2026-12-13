@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -35,9 +35,9 @@ class SVR(BaseRegressor, BaseSVM):
         degree: Degree of the polynomial kernel function (`"poly"`).
         coef0: Independent term in kernel function. It is only significant in `"poly"` and `"sigmoid"`.
         gamma: Kernel coefficient for `"rbf"`, `"poly"` and `"sigmoid"`.
-            - if `"scale"`, uses `1 / (n_features * x.var())` as the value
-            - if `"auto"`, uses `1 / n_features` as the value
-            - if float, must be non-negative
+            - If `"scale"`, uses `1 / (n_features * x.var())` as the value
+            - If `"auto"`, uses `1 / n_features` as the value
+            - If `float`, must be non-negative
         random_state: Controls the randomness of the estimator.
         verbose: Verbosity level.
 
@@ -54,9 +54,9 @@ class SVR(BaseRegressor, BaseSVM):
           [DOI](https://doi.org/10.1023/a:1012474916001)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseSVM._parameter_constraints,
-        "epsilon": (Interval(float, 0.0, None, "left"),),
+        "epsilon": [Interval(float, 0.0, None, "left")],
     }
 
     dual_coef_: Float1D
@@ -181,7 +181,7 @@ class SVR(BaseRegressor, BaseSVM):
 
         if iter_i == self.max_iter - 1:
             logger.warning(
-                "SMO failed to converge within the iteration limit. Consider increasing 'max_iter' or/and 'tol'"
+                "SMO failed to converge within the iteration limit. Consider increasing max_iter or/and tol"
             )
 
         self.support_ = np.arange(n_samples, dtype=np.int64)[
@@ -236,11 +236,11 @@ class SVR(BaseRegressor, BaseSVM):
             E: Prediction errors of shape `(n_samples,)`.
 
         Returns:
-            `True` if an optimization step succeeded, `False` otherwise.
-            The index `j` of the second optimized multiplier (`0` if failed).
-            Optimized value for the i-th Lagrange multiplier (`0.0` if failed).
-            Optimized value for the j-th Lagrange multiplier (`0.0` if failed).
-            Newly computed intercept term (`0.0` if failed).
+            - `True` if an optimization step succeeded, `False` otherwise.
+            - The index `j` of the second optimized multiplier (`0` if failed).
+            - Optimized value for the i-th Lagrange multiplier (`0.0` if failed).
+            - Optimized value for the j-th Lagrange multiplier (`0.0` if failed).
+            - Newly computed intercept term (`0.0` if failed).
         """
         bad_condition = (False, 0, 0.0, 0.0, 0.0)
 
@@ -319,10 +319,10 @@ class SVR(BaseRegressor, BaseSVM):
             j: Index of the second selected Lagrange multiplier.
 
         Returns:
-            `True` if the optimization step made sufficient progress, `False` otherwise.
-            Optimized value for the i-th Lagrange multiplier.
-            Optimized value for the j-th Lagrange multiplier.
-            Newly computed intercept term.
+            - `True` if the optimization step made sufficient progress, `False` otherwise.
+            - Optimized value for the i-th Lagrange multiplier.
+            - Optimized value for the j-th Lagrange multiplier.
+            - Newly computed intercept term.
         """
         # return in case of no progress
         bad_condition = (False, 0.0, 0.0, 0.0)

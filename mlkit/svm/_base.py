@@ -1,7 +1,7 @@
 from abc import ABC
 from collections.abc import Callable
 from functools import partial
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 
@@ -29,31 +29,31 @@ class BaseSVM(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin):
         degree: Degree of the polynomial kernel function (`"poly"`).
         coef0: Independent term in kernel function. It is only significant in `"poly"` and `"sigmoid"`.
         gamma: Kernel coefficient for `"rbf"`, `"poly"` and `"sigmoid"`.
-            - if `"scale"`, uses `1 / (n_features * x.var())` as the value
-            - if `"auto"`, uses `1 / n_features` as the value
-            - if float, must be non-negative
+            - If `"scale"`, uses `1 / (n_features * x.var())` as the value
+            - If `"auto"`, uses `1 / n_features` as the value
+            - If `float`, must be non-negative
 
     Attributes:
         kernel_: Effective kernel function.
         gamma_: Effective gamma parameter.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "kernel": (
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "kernel": [
             "linear",
             "rbf",
             "poly",
             "sigmoid",
             Callable[[Float2D, Float2D], Float2D],
-        ),
-        "C": (Interval(float, 0.0, None, "neither"),),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "tol": (Interval(float, 0.0, None, "neither"),),
-        "degree": (Interval(int, 0, None, "left"),),
-        "coef0": (float,),
-        "gamma": ("scale", "auto", Interval(float, 0.0, None, "left")),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+        ],
+        "C": [Interval(float, 0.0, None, "neither")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "neither")],
+        "degree": [Interval(int, 0, None, "left")],
+        "coef0": [float],
+        "gamma": ["scale", "auto", Interval(float, 0.0, None, "left")],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     kernel_: Callable[[Float2D, Float2D], Float2D]

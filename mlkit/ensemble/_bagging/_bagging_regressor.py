@@ -1,4 +1,4 @@
-from typing import ClassVar, Self
+from typing import Any, ClassVar, Self
 
 import numpy as np
 from joblib import Parallel, delayed
@@ -30,12 +30,12 @@ class BaggingRegressor(
         estimator: The base estimator to fit on random subsets of the dataset. If `None`, then the base estimator is a `DecisionTreeRegressor`.
         n_estimators: The number of base estimators in the ensemble.
         max_samples: The number of samples to draw from `x` to train each base estimator.
-            - if `None`, then draw `x.shape[0]` samples irrespective of `sample_weight`
-            - if `int`, then draw `max_samples` samples
-            - if `float`, then draw `max_samples * x.shape[0]` unweighted samples or `max_samples * sample_weight.sum()` weighted samples
+            - If `None`, then draw `x.shape[0]` samples irrespective of `sample_weight`
+            - If `int`, then draw `max_samples` samples
+            - If `float`, then draw `max_samples * x.shape[0]` unweighted samples or `max_samples * sample_weight.sum()` weighted samples
         max_features: The number of features to draw from `x` to train each base estimator.
-            - if `int`, then draw `max_features` features
-            - if `float`, then draw `max(1, int(max_features * n_features_in_))` features
+            - If `int`, then draw `max_features` features
+            - If `float`, then draw `max(1, int(max_features * n_features_in_))` features
         bootstrap: Whether samples are drawn with replacement. If `False`, sampling without replacement is performed. If fitting with `sample_weight`, it is strongly recommended to choose `True`, as only drawing with replacement will ensure the expected frequency semantics of `sample_weight`.
         bootstrap_features: Whether features are drawn with replacement.
         oob_score: Whether to use out-of-bag samples to estimate the generalization error. Only available if `bootstrap=True`.
@@ -56,9 +56,9 @@ class BaggingRegressor(
         n_jobs_: Effective number of jobs to run in parallel.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseBagging._parameter_constraints,
-        "estimator": (BaseRegressor, None),
+        "estimator": [BaseRegressor, None],
     }
 
     estimators_: list[BaseRegressor]
@@ -122,8 +122,8 @@ class BaggingRegressor(
         """Compute the out-of-bag (OOB) score and prediction.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
-            y: Targets of shape `(n_samples,)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Target values of shape `(n_samples,)`.
         """
         n_samples = x.shape[0]
 

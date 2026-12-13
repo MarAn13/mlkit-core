@@ -1,5 +1,5 @@
 from collections import deque
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -36,13 +36,13 @@ class DBSCAN(BaseWeightedClusterer, _VerboseMixin):
         p_: The effective power of the Minkowski metric.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "eps": (Interval(float, 0.0, None, "left"),),
-        "min_samples": (Interval(int, 1, None, "left"),),
-        "metric": (MetricType,),
-        "metric_params": (dict, None),
-        "p": (Interval(float, 0.0, None, "neither"), None),
-        "verbose": (VerboseType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "eps": [Interval(float, 0.0, None, "left")],
+        "min_samples": [Interval(int, 1, None, "left")],
+        "metric": [MetricType],
+        "metric_params": [dict[str, Any], None],
+        "p": [Interval(float, 0.0, None, "neither"), None],
+        "verbose": [VerboseType],
     }
 
     core_sample_indices_: Int1D
@@ -55,7 +55,7 @@ class DBSCAN(BaseWeightedClusterer, _VerboseMixin):
         eps: float = 0.5,
         min_samples: int = 5,
         metric: MetricType = "euclidean",
-        metric_params: dict | None = None,
+        metric_params: dict[str, Any] | None = None,
         p: float | None = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:

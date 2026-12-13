@@ -1,15 +1,11 @@
 from abc import abstractmethod
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from mlkit.base import BaseClassifier, ProbabilityMixin
-from mlkit.utils._typing import (
-    Float1D,
-    Float2D,
-    Int1D,
-)
+from mlkit.utils._typing import Float1D, Float2D, Int1D
 
 
 class BaseNB(BaseClassifier, ProbabilityMixin):
@@ -27,8 +23,8 @@ class BaseNB(BaseClassifier, ProbabilityMixin):
           [PDF](https://www.cs.cmu.edu/~tom/mlbook/NBayesLogReg.pdf)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "class_prior": (Float1D, None),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "class_prior": [ArrayLike, None],
     }
 
     class_count_: Float1D
@@ -36,7 +32,7 @@ class BaseNB(BaseClassifier, ProbabilityMixin):
 
     def __init__(
         self,
-        class_prior: Float1D | None = None,
+        class_prior: ArrayLike | None = None,
     ) -> None:
         super().__init__()
 

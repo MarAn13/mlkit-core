@@ -9,5 +9,18 @@
     
     "files.watcherExclude": {
         "**/.pixi/**": true
+    },
+    "rewrap.wrappingColumn": 88,
+    "editor.rulers": [88],
+    "[python]": {
+        "editor.wordWrap": "wordWrapColumn",
+        "editor.wordWrapColumn": 88,
+        "editor.wrappingIndent": "indent",
+        "editor.defaultFormatter": "charliermarsh.ruff",
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.fixAll.ruff": "explicit",
+            "source.organizeImports.ruff": "explicit"
+        }
     }
 }

@@ -34,8 +34,8 @@ class BaseCriterion(ABC):
             sample_weight: Weights for samples in the node of shape `(n_node_samples,)`.
 
         Returns:
-            Mean, median or class proportions of the node.
-            Impurity of the node.
+            - Mean, median or class proportions of the node.
+            - Impurity of the node.
         """
         ...
 
@@ -95,8 +95,8 @@ class BaseRegressionCriterion(BaseCriterion):
             sample_weight: Weights for samples in the node of shape `(n_node_samples,)`.
 
         Returns:
-            Mean, median or class proportions of the node.
-            Impurity of the node.
+            - Mean, median or class proportions of the node.
+            - Impurity of the node.
         """
         value = self.value(y=y, sample_weight=sample_weight)
         impurity = self.impurity(y=y, value=value, sample_weight=sample_weight)
@@ -151,8 +151,8 @@ class BaseClassificationCriterion(BaseCriterion):
             sample_weight: Weights for samples in the node of shape `(n_node_samples,)`.
 
         Returns:
-            Class proportions of the node of shape `(n_classes,)`.
-            Impurity of the node.
+            - Class proportions of the node of shape `(n_classes,)`.
+            - Impurity of the node.
         """
         value = self.value(y=y, sample_weight=sample_weight)
         impurity = self.impurity(value=value)

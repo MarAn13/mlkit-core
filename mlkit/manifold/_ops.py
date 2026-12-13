@@ -35,12 +35,12 @@ def init_pca(x: Float2D, n_components: int, rng: np.random.Generator):
     Produces the initial point cloud via a linear dimensionality reduction algorithm.
 
     Args:
-        x: Features in high-dimensional space of shape `(n_samples, n_features)`.
+        x: Feature matrix in high-dimensional space of shape `(n_samples, n_features)`.
         n_components: The dimensionality of the target embedding space.
         rng: NumPy random number generator instance.
 
     Returns:
-        Initial low-dimensional coordinates of shape `(n_samples, n_components)`.
+        Initial feature matrix in low-dimensional space of shape `(n_samples, n_components)`.
     """
     eps = 1e-4
     pca = PCA(

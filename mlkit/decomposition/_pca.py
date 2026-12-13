@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -46,11 +46,11 @@ class PCA(
         singular_values_: The singular values corresponding to each of the selected components. The singular values are equal to the 2-norms of the `n_components` variables in the lower-dimensional space. Has shape `(n_components,)`.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "n_components": (Interval(int, 1, None, "left"), None),
-        "use_std": (bool,),
-        "whiten": (bool,),
-        "verbose": (VerboseType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "use_std": [bool],
+        "whiten": [bool],
+        "verbose": [VerboseType],
     }
 
     n_components_: int
@@ -120,10 +120,9 @@ class PCA(
     def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
         """Apply data processing: center, scale.
 
-        If `backward=True`, restore the original data.
-
         Args:
-            x: Features of shape `(n_samples, n_features)` when `backward=False`, otherwise projected features of shape `(n_samples, n_components)`.
+            x: Feature matrix of shape `(n_samples, n_features)` when `backward=False`, otherwise projected features of shape `(n_samples, n_components)`.
+            backward: Whether to restore the original data.
 
         Returns:
             Projected features of shape `(n_samples, n_components)` when `backward=False`, otherwise features of shape `(n_samples, n_features)`.
@@ -139,7 +138,7 @@ class PCA(
         """Apply dimensionality reduction to `x` using the model.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
             Points projected onto the first principal components; shape `(n_samples, n_components)`.
@@ -156,14 +155,14 @@ class PCA(
         """Apply inverse dimensionality reduction (return back to the original) to `x` using the model.
 
         Args:
-            x: Projected features of shape `(n_samples, n_components)`.
+            x: Projected feature matrix of shape `(n_samples, n_components)`.
 
         Returns:
             Reconstructed data obtained from the projected points; shape `(n_samples, n_features)`.
         """
         if x.shape[1] != self.n_components_:
             raise ValueError(
-                f"Expected projected points of shape (n_samples, {self.n_components_}), got {x.shape}"
+                f"Expected projected feature matrix of shape (n_samples, {self.n_components_}), got {x.shape}"
             )
 
         if self.whiten:
@@ -182,6 +181,7 @@ class PCA(
         r"""Estimates the original covariance matrix (emulates PPCA).
 
         Formula from Bishop 12.2 PPCA:
+
         $$
         cov = W W^T + sigma**2 I
         $$

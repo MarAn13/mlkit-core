@@ -1,5 +1,5 @@
 import logging
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -20,7 +20,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval
+from mlkit.utils._validation import Interval, _validate_array
 
 logger = logging.getLogger(__name__)
 
@@ -51,14 +51,14 @@ class ICA(
         n_iter_: Number of iterations taken to converge.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "n_components": (Interval(int, 1, None, "left"), None),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "tol": (Interval(float, 0.0, None, "left"),),
-        "alpha": (Interval(float, 0.0, None, "neither"),),
-        "w_init": (Float2D, None),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "n_components": [Interval(int, 1, None, "left"), None],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "alpha": [Interval(float, 0.0, None, "neither")],
+        "w_init": [ArrayLike, None],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     n_components_: int
@@ -73,7 +73,7 @@ class ICA(
         max_iter: int = 200,
         tol: float = 0.0001,
         alpha: float = 0.01,
-        w_init: Float2D | None = None,
+        w_init: ArrayLike | None = None,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
     ) -> None:
@@ -105,7 +105,9 @@ class ICA(
         self.mean_ = x.mean(axis=0)
 
         if self.w_init is not None:
-            self.w_init_ = self.w_init
+            self.w_init_ = _validate_array(
+                self.w_init, ndim=2, dtype=np.float64, allow_nan=False
+            )
             if self.w_init_.shape != (self.n_components_, n_features):
                 raise ValueError(
                     f"Expected w_init of shape (n_components, n_features), got {self.w_init_.shape}"
@@ -127,7 +129,7 @@ class ICA(
 
         if not converged:
             logger.warning(
-                "Initialization did not converge. You might want to increase max_iter"
+                "Initialization did not converge. Consider increasing max_iter"
             )
 
         components = W
@@ -141,10 +143,9 @@ class ICA(
     def _process_data(self, x: Float2D, backward: bool = False) -> Float2D:
         """Apply data processing: center.
 
-        If `backward=True`, restore the original data.
-
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            backward: Whether to restore the original data.
         """
         if not backward:
             x = x - self.mean_
@@ -157,7 +158,7 @@ class ICA(
         """Recover the sources from `x` (apply the unmixing matrix).
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
             Estimated sources obtained by transforming the data with the estimated unmixing matrix; shape `(n_samples, n_components)`.

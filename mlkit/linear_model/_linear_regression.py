@@ -1,5 +1,5 @@
 import logging
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -27,13 +27,13 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
 
     Args:
         penalty: The regularization used.
-            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent)
-            - `"l2"`: The L2 regularization (Ridge regression)
-            - `None`: No regularization applied
+            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent).
+            - `"l2"`: The L2 regularization (Ridge regression).
+            - `None`: No regularization applied.
         solver: The algorithm used to optimize the coefficients.
-            - `"auto"`: Automatically selects `"gradient"` when `penalty="l1"` and `"normal_eq"` otherwise (`"l2"` or `None`)
-            - `"normal_eq"`: Use the normal equations. Recommended as the default option for small-medium datasets
-            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets
+            - `"auto"`: Automatically selects `"gradient"` when `penalty="l1"` and `"normal_eq"` otherwise (`"l2"` or `None`).
+            - `"normal_eq"`: Use the normal equations. Recommended as the default option for small-medium datasets.
+            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets.
         C: Inverse of regularization strength. Smaller values specify stronger regularization. `C=np.inf` results in no regularization. Ignored when `penalty=None`.
         eta: Learning rate.
         tol: Tolerance for stopping criterion.
@@ -50,17 +50,17 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
         loss_: The loss class used in the gradient descent solver. Provides loss and gradient computations.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "penalty": ("l1", "l2", None),
-        "solver": ("auto", "normal_eq", "gradient"),
-        "C": (Interval(float, 0.0, None, "neither"),),
-        "eta": (Interval(float, 0.0, None, "neither"),),
-        "tol": (Interval(float, 0.0, None, "left"),),
-        "batch_size": (Interval(int, 0, None, "neither"), "auto"),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "fit_intercept": (bool,),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "penalty": ["l1", "l2", None],
+        "solver": ["auto", "normal_eq", "gradient"],
+        "C": [Interval(float, 0.0, None, "neither")],
+        "eta": [Interval(float, 0.0, None, "neither")],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "batch_size": [Interval(int, 0, None, "neither"), "auto"],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "fit_intercept": [bool],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     intercept_: float

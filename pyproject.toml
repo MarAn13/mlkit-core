@@ -30,18 +30,24 @@ exclude = ["data*", "notebooks*", "tests*", "examples*"]
 # ==============================================================================
 
 [tool.ruff]
+line-length = 88
+target-version = "py314"
 exclude = [
     ".git",
     ".env",
     ".pixi",
-    "__pycache__",
-    "data",
+    "__pycache__"
 ]
+
+[tool.ruff.format]
+docstring-code-format = true
+docstring-code-line-length = "dynamic"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "D"]
 unfixable = ["F401"]
 ignore = [
+    "E501", # allow long docstring prose, URLs, and LaTeX
     "D100", # missing docstring in public module (top of file)
     "D104", # missing docstring in public package (__init__.py)
     "D105", # missing docstring in magic method (__repr__, __len__, etc.)
@@ -103,9 +109,9 @@ ruff = "*"
 allpairspy = "*"
 
 [tool.pixi.feature.test.tasks]
+test-ruff = { cmd = "ruff check {{ path }} && ruff format --check {{ path }}", args = [{ arg = "path", default = "mlkit" }] }
+test-pytest = { cmd = "pytest {{ path }} -v -n auto --dist worksteal --color=yes", args = [{ arg = "path", default = "tests" }], env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" } }
 test = { depends-on = ["test-ruff", "test-pytest"] }
-test-ruff = "ruff check mlkit/ tests/"
-test-pytest = { cmd = "pytest tests -v -n auto --dist worksteal --color=yes", env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1" } }
 
 [tool.pixi.feature.notebook.dependencies]
 ipykernel = "<7"

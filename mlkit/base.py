@@ -256,7 +256,7 @@ class ProbabilityMixin(ABC):
         """Probability estimates for each class.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
             Probabilities of shape `(n_samples, n_classes)`.
@@ -272,7 +272,7 @@ class ProbabilityMixin(ABC):
         """Log of probability estimates for each class.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
             Log-probabilities of shape `(n_samples, n_classes)`.
@@ -297,7 +297,7 @@ class DecisionFunctionMixin(ABC):
         """Evaluate the decision function for the samples in `x`.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
             Scores of shape `(n_samples, n_classes)`.
@@ -319,6 +319,14 @@ class TransformerMixin[ReturnType: (Float2D, Int2D)](ABC):
     def transform(
         self: _TransformerMixinProtocol[ReturnType], x: ArrayLike
     ) -> ReturnType:
+        """Transform `x` using the fitted estimator.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+
+        Returns:
+            Transformed data array.
+        """
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, allow_nan=self._allow_nan, copy_x=False)
         return self._transform(x_arr)
@@ -335,6 +343,14 @@ class InverseTransformerMixin(ABC):
     def inverse_transform(
         self: _InverseTransformerMixinProtocol, x: ArrayLike
     ) -> Float2D:
+        """Transform `x` back to the original representation.
+
+        Args:
+            x: Transformed feature matrix of shape `(n_samples, n_features_out)`.
+
+        Returns:
+            Reconstructed feature matrix of shape `(n_samples, n_features)`.
+        """
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(
             x, skip_feature_check=True, allow_nan=self._allow_nan, copy_x=False
@@ -409,7 +425,9 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
             copy_y: If `True`, forces a new writeable copy of `y`. If `None`, falls back to `self._copy_y`.
 
         Returns:
-            Tuple of validated `(x_arr, y_arr, sw_arr)` arrays.
+            - `x_arr`: Validated feature matrix of shape `(n_samples, n_features)`.
+            - `y_arr`: Validated targets of shape `(n_samples,)`, or `None` if `y` is not provided.
+            - `sw_arr`: Validated sample weights of shape `(n_samples,)`.
         """
         should_copy_x = getattr(self, "_copy_x", False) if copy_x is None else copy_x
         should_copy_y = getattr(self, "_copy_y", False) if copy_y is None else copy_y
@@ -517,6 +535,16 @@ class BaseClassifier(BaseEstimator, _NumericValidationMixin[ClassLabels1D]):
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
+        """Fit the classifier according to the given training data.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Class labels of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`. If `None`, samples are equally weighted.
+
+        Returns:
+            Fitted classifier instance.
+        """
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
         self.classes_, self.n_classes_, y_enc = encode_class_labels(y_arr)
 
@@ -531,10 +559,28 @@ class BaseClassifier(BaseEstimator, _NumericValidationMixin[ClassLabels1D]):
     def fit_predict(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> ClassLabels1D:
+        """Fit the classifier and predict class labels for `x`.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Class labels of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`. If `None`, samples are equally weighted.
+
+        Returns:
+            Predicted class labels of shape `(n_samples,)`.
+        """
         self.fit(x, y, sample_weight)
         return self.predict(x)
 
     def predict(self, x: ArrayLike) -> ClassLabels1D:
+        """Predict class labels for samples in `x`.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+
+        Returns:
+            Predicted class labels of shape `(n_samples,)`.
+        """
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, copy_x=False)
 
@@ -547,6 +593,16 @@ class BaseClassifier(BaseEstimator, _NumericValidationMixin[ClassLabels1D]):
     def score(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> float:
+        """Return the mean accuracy on the given feature matrix and class labels.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Class labels of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`. If `None`, samples are equally weighted.
+
+        Returns:
+            Mean classification accuracy.
+        """
         self._check_is_fitted()
         x_arr, y_arr, sw_arr = self._validate_data(
             x, y, sample_weight, copy_x=False, copy_y=False
@@ -554,7 +610,6 @@ class BaseClassifier(BaseEstimator, _NumericValidationMixin[ClassLabels1D]):
         return self._score(x_arr, y_arr, sw_arr)
 
     def _score(self, x: Float2D, y: ClassLabels1D, sample_weight: Float1D) -> float:
-        """Compute the accuracy metric."""
         y_pred = self.predict(x)
         return accuracy(y, y_pred, sample_weight)
 
@@ -575,6 +630,16 @@ class BaseRegressor(BaseEstimator, _NumericValidationMixin[Float1D]):
     def fit(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Self:
+        """Fit the regressor according to the given training data.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Target values of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`. If `None`, samples are equally weighted.
+
+        Returns:
+            Fitted regressor instance.
+        """
         x_arr, y_arr, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
 
         self._fit(x_arr, y_arr, sw_arr)
@@ -588,10 +653,28 @@ class BaseRegressor(BaseEstimator, _NumericValidationMixin[Float1D]):
     def fit_predict(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> Float1D:
+        """Fit the regressor and predict target values for `x`.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Target values of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`. If `None`, samples are equally weighted.
+
+        Returns:
+            Predicted target values of shape `(n_samples,)`.
+        """
         self.fit(x, y, sample_weight)
         return self.predict(x)
 
     def predict(self, x: ArrayLike) -> Float1D:
+        """Predict target values for samples in `x`.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+
+        Returns:
+            Predicted target values of shape `(n_samples,)`.
+        """
         self._check_is_fitted()
         x_arr, _, _ = self._validate_data(x, copy_x=False)
         return self._predict(x_arr)
@@ -602,6 +685,16 @@ class BaseRegressor(BaseEstimator, _NumericValidationMixin[Float1D]):
     def score(
         self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
     ) -> float:
+        """Return the coefficient of determination of the prediction.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Target values of shape `(n_samples,)`.
+            sample_weight: Sample weights of shape `(n_samples,)`. If `None`, samples are equally weighted.
+
+        Returns:
+            Coefficient of determination.
+        """
         self._check_is_fitted()
         x_arr, y_arr, sw_arr = self._validate_data(
             x, y, sample_weight, copy_x=False, copy_y=False
@@ -610,7 +703,6 @@ class BaseRegressor(BaseEstimator, _NumericValidationMixin[Float1D]):
         return self._score(x_arr, y_arr, sw_arr)
 
     def _score(self, x: Float2D, y: Float1D, sample_weight: Float1D | None) -> float:
-        """Compute the coefficient of determination (R2)."""
         y_pred = self._predict(x)
         return coefficient_of_determination(y, y_pred, sample_weight)
 
@@ -629,6 +721,15 @@ class BaseClusterer(BaseEstimator, _NumericValidationMixin[Int1D]):
 
     @_fit_context
     def fit(self, x: ArrayLike, y: None = None) -> Self:
+        """Fit the clusterer according to the given training data.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Ignored. Present for API consistency by convention.
+
+        Returns:
+            Fitted clusterer instance.
+        """
         x_arr, _, _ = self._validate_data(x, reset=True)
 
         self._fit(x_arr)
@@ -640,7 +741,17 @@ class BaseClusterer(BaseEstimator, _NumericValidationMixin[Int1D]):
     def _fit(self, x: Float2D) -> None: ...
 
     @abstractmethod
-    def fit_predict(self, x: ArrayLike, y: None = None) -> Int1D: ...
+    def fit_predict(self, x: ArrayLike, y: None = None) -> Int1D:
+        """Fit the clusterer and predict cluster labels for `x`.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Ignored. Present for API consistency by convention.
+
+        Returns:
+            Predicted cluster labels of shape `(n_samples,)`.
+        """
+        ...
 
 
 class BaseProjection(BaseEstimator, _NumericValidationMixin[Never]):
@@ -657,6 +768,15 @@ class BaseProjection(BaseEstimator, _NumericValidationMixin[Never]):
 
     @_fit_context
     def fit(self, x: ArrayLike, y: None = None) -> Self:
+        """Fit the projection model according to the given training data.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Ignored. Present for API consistency by convention.
+
+        Returns:
+            Fitted projection model instance.
+        """
         x_arr, _, _ = self._validate_data(x, y, reset=True)
         self._fit(x_arr)
         self._is_fitted = True
@@ -666,7 +786,17 @@ class BaseProjection(BaseEstimator, _NumericValidationMixin[Never]):
     def _fit(self, x: Float2D) -> None: ...
 
     @abstractmethod
-    def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D: ...
+    def fit_transform(self, x: ArrayLike, y: None = None) -> Float2D:
+        """Fit the projection model and transform `x`.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Ignored. Present for API consistency by convention.
+
+        Returns:
+            Projected feature matrix of shape `(n_samples, n_components)`.
+        """
+        ...
 
 
 # --- Composed Base Estimators Children ---
@@ -683,6 +813,16 @@ class BaseWeightedClusterer(BaseClusterer):
     def fit(
         self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
     ) -> Self:
+        """Fit the weighted clusterer according to the given training data.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Ignored. Present for API consistency by convention.
+            sample_weight: Sample weights of shape `(n_samples,)`. If `None`, samples are equally weighted.
+
+        Returns:
+            Fitted clusterer instance.
+        """
         x_arr, _, sw_arr = self._validate_data(x, y, sample_weight, reset=True)
         self._fit_weighted(x_arr, sw_arr)
         self._is_fitted = True
@@ -697,4 +837,15 @@ class BaseWeightedClusterer(BaseClusterer):
     @abstractmethod
     def fit_predict(
         self, x: ArrayLike, y: None = None, sample_weight: ArrayLike | None = None
-    ) -> Int1D: ...
+    ) -> Int1D:
+        """Fit the weighted clusterer and predict cluster labels for `x`.
+
+        Args:
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Ignored. Present for API consistency by convention.
+            sample_weight: Sample weights of shape `(n_samples,)`. If `None`, samples are equally weighted.
+
+        Returns:
+            Predicted cluster labels of shape `(n_samples,)`.
+        """
+        ...

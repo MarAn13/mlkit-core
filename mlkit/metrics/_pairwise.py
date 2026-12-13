@@ -6,7 +6,7 @@ from mlkit.utils._typing import Float1D, Float2D, MetricType
 from mlkit.utils._validation import _validate_array, validate_params
 
 
-@validate_params({"metric": (MetricType,)})
+@validate_params({"metric": [MetricType]})
 def pairwise_distances(
     x: ArrayLike,
     y: ArrayLike | None = None,

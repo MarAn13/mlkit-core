@@ -1,14 +1,12 @@
 import logging
 from abc import ABC, abstractmethod
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
 from tqdm.auto import tqdm
 
 from mlkit.base import (
-    BaseClassifier,
-    BaseRegressor,
     _EstimatorProtocol,
     _RandomStateMixin,
     _VerboseMixin,
@@ -42,30 +40,30 @@ class BaseGradientBoosting[RawPredT: Float1D | Float2D](
         n_estimators: The number of boosting stages to perform. Gradient boosting is fairly robust to over-fitting so a large number usually results in better performance. Values must be in the range `[1, inf)`.
         subsample: The fraction of samples to be used for fitting the individual base learners. If smaller than `1.0` this results in Stochastic Gradient Boosting. `subsample` interacts with the parameter `n_estimators`. Choosing `subsample < 1.0` leads to a reduction of variance and an increase in bias. Values must be in the range `(0.0, 1.0]`.
         min_samples_split: The minimum number of samples required to split an internal node.
-            - if `int`, values must be in the range `[2, inf)`
-            - if `float`, values must be in the range `(0.0, 1.0]` and `min_samples_split` will be `ceil(min_samples_split * n_samples)`.
+            - If `int`, values must be in the range `[2, inf)`
+            - If `float`, values must be in the range `(0.0, 1.0]` and `min_samples_split` will be `ceil(min_samples_split * n_samples)`
         min_samples_leaf: The minimum number of samples required to be at a leaf node. A split point at any depth will only be considered if it leaves at least min_samples_leaf training samples in each of the left and right branches. This may have the effect of smoothing the model, especially in regression.
-            - if `int`, values must be in the range `[1, inf)`
-            - if `float`, values must be in the range `(0.0, 1.0)` and `min_samples_leaf` will be `ceil(min_samples_leaf * n_samples)`
+            - If `int`, values must be in the range `[1, inf)`
+            - If `float`, values must be in the range `(0.0, 1.0)` and `min_samples_leaf` will be `ceil(min_samples_leaf * n_samples)`
         min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when `sample_weight` is not provided. Values must be in the range `[0.0, 0.5]`.
         max_depth: Maximum depth of the individual regressors. The maximum depth limits the number of nodes in the tree. Tune this parameter for best performance; the best value depends on the interaction of the input variables.
-            - if `None`, then nodes are expanded until all leaves are pure or until all leaves contain less than `min_samples_split` samples
-            - if `int`, values must be in the range `[1, inf)`
+            - If `None`, then nodes are expanded until all leaves are pure or until all leaves contain less than `min_samples_split` samples
+            - If `int`, values must be in the range `[1, inf)`
         min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. Values must be in the range `[0.0, inf)`.
             The weighted impurity decrease equation is the following:
-            
+
             $$
             \frac{N_t}{N} \cdot (\text{impurity} - \frac{N_{t_R}}{N_t} \cdot \text{right\_impurity} - \frac{N_{t_L}}{N_t} \cdot \text{left\_impurity})
             $$
-            
+
             where `N` is the total number of samples, `N_t` is the number of samples at the current node, `N_t_L` is the number of samples in the left child, and `N_t_R` is the number of samples in the right child.
             `N`, `N_t`, `N_t_R` and `N_t_L` all refer to the weighted sum, if `sample_weight` is passed.
         max_features: The number of features to consider when looking for the best split.
-            - if `int`, values must be in the range `[1, inf)`
-            - if `float`, values must be in the range `(0.0, 1.0]` and the features considered at each split will be `max(1, int(max_features * n_features_in_))`
-            - if `"sqrt"`, then `max_features=sqrt(n_features)`
-            - if `"log2"`, then `max_features=log2(n_features)`
-            - if `None`, then `max_features=n_features`
+            - If `int`, values must be in the range `[1, inf)`
+            - If `float`, values must be in the range `(0.0, 1.0]` and the features considered at each split will be `max(1, int(max_features * n_features_in_))`
+            - If `"sqrt"`, then `max_features=sqrt(n_features)`
+            - If `"log2"`, then `max_features=log2(n_features)`
+            - If `None`, then `max_features=n_features`
         warm_start: When set to `True`, reuse the solution of the previous call to fit and add more estimators to the ensemble, otherwise, just erase the previous solution.
         validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range `(0.0, 1.0)`. Only used if `n_iter_no_change` is set to an integer.
         n_iter_no_change: `n_iter_no_change` is used to decide if early stopping will be used to terminate training when validation score is not improving. By default it is set to `None` to disable early stopping. If set to a number, it will set aside `validation_fraction` size of the training data as validation and terminate training when validation score is not improving in all of the previous `n_iter_no_change` numbers of iterations. Values must be in the range `[1, inf)`.
@@ -87,34 +85,34 @@ class BaseGradientBoosting[RawPredT: Float1D | Float2D](
         oob_score_: The last value of the loss on the out-of-bag samples. It is the same as `oob_scores_[-1]`. Only available if `subsample < 1.0`.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "learning_rate": (Interval(float, 0.0, None, "neither"),),
-        "n_estimators": (Interval(int, 1, None, "left"),),
-        "subsample": (Interval(float, 0.0, 1.0, "right"),),
-        "min_samples_split": (
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "learning_rate": [Interval(float, 0.0, None, "neither")],
+        "n_estimators": [Interval(int, 1, None, "left")],
+        "subsample": [Interval(float, 0.0, 1.0, "right")],
+        "min_samples_split": [
             Interval(int, 2, None, "left"),
             Interval(float, 0.0, 1.0, "right"),
-        ),
-        "min_samples_leaf": (
+        ],
+        "min_samples_leaf": [
             Interval(int, 1, None, "left"),
             Interval(float, 0.0, 1.0, "right"),
-        ),
-        "min_weight_fraction_leaf": (Interval(float, 0.0, 0.5, "both"),),
-        "max_depth": (Interval(int, 1, None, "left"), None),
-        "min_impurity_decrease": (Interval(float, 0.0, None, "left"),),
-        "max_features": (
+        ],
+        "min_weight_fraction_leaf": [Interval(float, 0.0, 0.5, "both")],
+        "max_depth": [Interval(int, 1, None, "left"), None],
+        "min_impurity_decrease": [Interval(float, 0.0, None, "left")],
+        "max_features": [
             "sqrt",
             "log2",
             Interval(int, 1, None, "left"),
             Interval(float, 0.0, 1.0, "right"),
             None,
-        ),
-        "warm_start": (bool,),
-        "validation_fraction": (Interval(float, 0.0, 1.0, "neither"),),
-        "n_iter_no_change": (Interval(int, 1, None, "left"), None),
-        "tol": (Interval(float, 0.0, None, "left"),),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+        ],
+        "warm_start": [bool],
+        "validation_fraction": [Interval(float, 0.0, 1.0, "neither")],
+        "n_iter_no_change": [Interval(int, 1, None, "left"), None],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     n_estimators_: int

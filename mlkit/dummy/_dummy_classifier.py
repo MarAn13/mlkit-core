@@ -1,4 +1,4 @@
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 
@@ -31,10 +31,10 @@ class DummyClassifier(BaseClassifier, ProbabilityMixin, _RandomStateMixin):
         class_prior_: Frequency of each class observed in `y` of shape `(n_classes,)`.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "strategy": ("most_frequent", "prior", "stratified", "uniform", "constant"),
-        "constant": (int, float, None),
-        "random_state": (RandomStateType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "strategy": ["most_frequent", "prior", "stratified", "uniform", "constant"],
+        "constant": [int, float, None],
+        "random_state": [RandomStateType],
     }
 
     class_prior_: Float1D

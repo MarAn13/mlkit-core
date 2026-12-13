@@ -1,4 +1,4 @@
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 
@@ -29,10 +29,10 @@ class DummyRegressor(BaseRegressor):
         constant_: Mean or median or quantile of the training targets or constant value given by the user.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "strategy": ("mean", "median", "quantile", "constant"),
-        "constant": (int, float, None),
-        "quantile": (Interval(float, 0.0, 1.0, "both"), None),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "strategy": ["mean", "median", "quantile", "constant"],
+        "constant": [int, float, None],
+        "quantile": [Interval(float, 0.0, 1.0, "both"), None],
     }
 
     constant_: int | float

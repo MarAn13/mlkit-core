@@ -75,12 +75,12 @@ class BaseTreeGrower[T: (Float2D | Int2D)](ABC, _RandomStateMixin):
         """Returns resulting `node_id` for each sample by traversing the tree.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
             record_path: Whether to record the full node traversal path for each sample.
 
         Returns:
-            Final leaf node IDs of shape `(n_samples,)`.
-            List of lists containing the node IDs visited by each sample.
+            - Final leaf node IDs of shape `(n_samples,)`.
+            - List of lists containing the node IDs visited by each sample.
         """
         n_samples = x.shape[0]
         x_node_id = np.full((n_samples), -1, dtype=np.int64)

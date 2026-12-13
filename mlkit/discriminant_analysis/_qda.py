@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 
@@ -38,9 +38,9 @@ class QDA(BaseGDA):
           [Wikipedia](https://en.wikipedia.org/w/index.php?title=Estimation_of_covariance_matrices&oldid=1380633556#Shrinkage_estimation)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseGDA._parameter_constraints,
-        "reg_param": (Interval(float, 0.0, 1.0, "both"),),
+        "reg_param": [Interval(float, 0.0, 1.0, "both")],
     }
 
     def __init__(

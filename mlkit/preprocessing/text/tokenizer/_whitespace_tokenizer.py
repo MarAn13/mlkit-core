@@ -24,8 +24,8 @@ class WhitespaceTokenizer(BaseTokenizer):
         id_to_token_: `{id: token}` vocabulary built during the training phase.
     """
 
-    _parameter_constraints: ClassVar[dict[str, tuple[Any, ...]]] = {
-        **BaseTokenizer._parameter_constraints,
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        **BaseTokenizer._parameter_constraints
     }
 
     def __init__(

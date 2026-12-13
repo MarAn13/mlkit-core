@@ -2,7 +2,7 @@ import copy
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -61,17 +61,14 @@ class KMeans(BaseWeightedClusterer, _RandomStateMixin, _VerboseMixin):
             empty_1d_int = np.empty(0, dtype=np.int64)
             return cls(inertia=np.inf, clusters=empty_2d, labels=empty_1d_int, n_iter=0)
 
-    _parameter_constraints: ClassVar[dict] = {
-        "n_clusters": (Interval(int, 1, None, "left"),),
-        "init": ("k-means++", "random", ArrayLike, Callable),
-        "n_init": (
-            "auto",
-            Interval(int, 1, None, "left"),
-        ),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "tol": (Interval(float, 0.0, None, "neither"),),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "n_clusters": [Interval(int, 1, None, "left")],
+        "init": ["k-means++", "random", ArrayLike, Callable],
+        "n_init": ["auto", Interval(int, 1, None, "left")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "tol": [Interval(float, 0.0, None, "neither")],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     cluster_centers_: Float2D

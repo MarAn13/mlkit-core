@@ -33,10 +33,10 @@ class BPETokenizer(BaseTokenizer):
           [Huggingface](https://huggingface.co/learn/llm-course/chapter6/5)
     """
 
-    _parameter_constraints: ClassVar[dict[str, tuple[Any, ...]]] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseTokenizer._parameter_constraints,
-        "vocab_size": (Interval(int, 1, None, "left"),),
-        "whitespace_token": (str,),
+        "vocab_size": [Interval(int, 1, None, "left")],
+        "whitespace_token": [str],
     }
 
     rules_: dict[tuple[str, str], str]

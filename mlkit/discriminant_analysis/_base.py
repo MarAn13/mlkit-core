@@ -1,5 +1,5 @@
 from abc import abstractmethod
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -35,10 +35,10 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
           [Wikipedia](https://en.wikipedia.org/w/index.php?title=Estimation_of_covariance_matrices&oldid=1380633556#Shrinkage_estimation)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "shrinkage": (Interval(float, 0.0, 1.0, "both"), None),
-        "priors": (ArrayLike, None),
-        "tol": (Interval(float, 0.0, None, "left"),),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "shrinkage": [Interval(float, 0.0, 1.0, "both"), None],
+        "priors": [ArrayLike, None],
+        "tol": [Interval(float, 0.0, None, "left")],
     }
 
     means_: Float2D
@@ -71,7 +71,7 @@ class BaseGDA(BaseClassifier, ProbabilityMixin, DecisionFunctionMixin):
                 )
                 if self.priors_.shape != (self.n_classes_,):
                     raise ValueError(
-                        f"Expected priors array-like of shape (n_classes,)={(self.n_classes_,)}, got {self.priors_.shape}"
+                        f"Expected priors of shape (n_classes,)={(self.n_classes_,)}, got {self.priors_.shape}"
                     )
                 if not np.isclose(self.priors_.sum(), 1.0):
                     raise ValueError(

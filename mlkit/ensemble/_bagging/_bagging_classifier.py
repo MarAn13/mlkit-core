@@ -1,4 +1,4 @@
-from typing import ClassVar, Self
+from typing import Any, ClassVar, Self
 
 import numpy as np
 from joblib import Parallel, delayed
@@ -45,12 +45,12 @@ class BaggingClassifier(
         estimator: The base estimator to fit on random subsets of the dataset. If `None`, then the base estimator is a `DecisionTreeClassifier`.
         n_estimators: The number of base estimators in the ensemble.
         max_samples: The number of samples to draw from `x` to train each base estimator.
-            - if `None`, then draw `x.shape[0]` samples irrespective of `sample_weight`
-            - if `int`, then draw `max_samples` samples
-            - if `float`, then draw `max_samples * x.shape[0]` unweighted samples or `max_samples * sample_weight.sum()` weighted samples
+            - If `None`, then draw `x.shape[0]` samples irrespective of `sample_weight`.
+            - If `int`, then draw `max_samples` samples.
+            - If `float`, then draw `max_samples * x.shape[0]` unweighted samples or `max_samples * sample_weight.sum()` weighted samples.
         max_features: The number of features to draw from `x` to train each base estimator.
-            - if `int`, then draw `max_features` features
-            - if `float`, then draw `max(1, int(max_features * n_features_in_))` features
+            - If `int`, then draw `max_features` features.
+            - If `float`, then draw `max(1, int(max_features * n_features_in_))` features.
         bootstrap: Whether samples are drawn with replacement. If `False`, sampling without replacement is performed. If fitting with `sample_weight`, it is strongly recommended to choose `True`, as only drawing with replacement will ensure the expected frequency semantics of `sample_weight`.
         bootstrap_features: Whether features are drawn with replacement.
         oob_score: Whether to use out-of-bag samples to estimate the generalization error. Only available if `bootstrap=True`.
@@ -71,9 +71,9 @@ class BaggingClassifier(
         n_jobs_: Effective number of jobs to run in parallel.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseBagging._parameter_constraints,
-        "estimator": (BaseClassifier, None),
+        "estimator": [BaseClassifier, None],
     }
 
     estimators_: list[BaseClassifier]
@@ -150,8 +150,8 @@ class BaggingClassifier(
         Predictions are aggregated using a sequential fallback cascade based on the capabilities of the base estimator: `decision_function` -> `predict_proba` -> `predict` (voting frequencies).
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
-            y: Targets of shape `(n_samples,)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
+            y: Encoded class labels of shape `(n_samples,)`.
         """
         n_samples = x.shape[0]
         indices = np.arange(n_samples)
@@ -211,7 +211,7 @@ class BaggingClassifier(
         """Evaluate the decision function for the samples in `x`.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
             Scores of shape `(n_samples, n_classes)`.
