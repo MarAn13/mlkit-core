@@ -425,7 +425,9 @@ class _NumericValidationMixin[TargetT: ClassLabels1D | Int1D | Float1D]:
             copy_y: If `True`, forces a new writeable copy of `y`. If `None`, falls back to `self._copy_y`.
 
         Returns:
-            Tuple of validated `(x_arr, y_arr, sw_arr)` arrays.
+            - `x_arr`: Validated feature matrix of shape `(n_samples, n_features)`.
+            - `y_arr`: Validated targets of shape `(n_samples,)`, or `None` if `y` is not provided.
+            - `sw_arr`: Validated sample weights of shape `(n_samples,)`.
         """
         should_copy_x = getattr(self, "_copy_x", False) if copy_x is None else copy_x
         should_copy_y = getattr(self, "_copy_y", False) if copy_y is None else copy_y
