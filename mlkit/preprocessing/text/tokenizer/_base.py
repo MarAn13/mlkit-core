@@ -86,9 +86,9 @@ class BaseTokenizer(_TextValidationMixin, BaseEstimator):
         unk_token_id_: Vocabulary ID reserved for out-of-vocabulary tokens (`"[UNK]"`).
     """
 
-    _parameter_constraints: ClassVar[dict[str, tuple[Any, ...]]] = {
-        "stop_words": ("english", list["str"], None),
-        "max_len": (Interval(int, 1, None, "left"),),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "stop_words": ["english", list["str"], None],
+        "max_len": [Interval(int, 1, None, "left")],
     }
 
     tokens_special_: dict[str, int]

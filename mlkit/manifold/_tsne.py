@@ -1,5 +1,5 @@
 import logging
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numba import njit, prange
@@ -57,19 +57,19 @@ class TSNE(BaseProjection, _RandomStateMixin, _VerboseMixin):
           [JMLR](https://jmlr.org/papers/v9/vandermaaten08a.html)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "n_components": (Interval(int, 1, None, "left"),),
-        "perplexity": (Interval(float, 0.0, None, "neither"),),
-        "early_exaggeration": (Interval(float, 0.0, None, "neither"),),
-        "learning_rate": (Interval(float, 0.0, None, "neither"), "auto"),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "n_iter_without_progress": (Interval(int, 1, None, "left"),),
-        "min_grad_norm": (Interval(float, 0.0, None, "left"),),
-        "metric": (MetricType,),
-        "metric_params": (dict, None),
-        "init": ("random", "pca", ArrayLike),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "n_components": [Interval(int, 1, None, "left")],
+        "perplexity": [Interval(float, 0.0, None, "neither")],
+        "early_exaggeration": [Interval(float, 0.0, None, "neither")],
+        "learning_rate": [Interval(float, 0.0, None, "neither"), "auto"],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "n_iter_without_progress": [Interval(int, 1, None, "left")],
+        "min_grad_norm": [Interval(float, 0.0, None, "left")],
+        "metric": [MetricType],
+        "metric_params": [dict[str, Any], None],
+        "init": ["random", "pca", ArrayLike],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     perplexity_: float
@@ -88,7 +88,7 @@ class TSNE(BaseProjection, _RandomStateMixin, _VerboseMixin):
         n_iter_without_progress: int = 100,
         min_grad_norm: float = 1e-7,
         metric: MetricType = "euclidean",
-        metric_params: dict | None = None,
+        metric_params: dict[str, Any] | None = None,
         init: Literal["random", "pca"] | ArrayLike = "pca",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
@@ -350,8 +350,8 @@ def _compute_gradient_step(y, p_ij):
         p_ij: Symmetrized high-dimensional joint probability matrix of shape `(n_samples, n_samples)`.
 
     Returns:
-        Gradient of shape `(n_samples, n_components)`.
-        Low-dimensional joint probabilities of shape `(n_samples, n_samples)`.
+        - Gradient of shape `(n_samples, n_components)`.
+        - Low-dimensional joint probabilities of shape `(n_samples, n_samples)`.
     """
     n_samples, n_components = y.shape
     grad = np.empty((n_samples, n_components), dtype=np.float32)

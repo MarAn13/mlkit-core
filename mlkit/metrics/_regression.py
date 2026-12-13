@@ -166,7 +166,7 @@ def coefficient_of_determination_adjusted(
         Adjusted $R^2$ score in range `(-inf, 1.0]`, with `1.0` being the best.
 
     References:
-        - Adjusted coefficient of determination. (2026). In Wikipedia. 
+        - Adjusted coefficient of determination. (2026). In Wikipedia.
           [Wikipedia](https://en.wikipedia.org/w/index.php?title=Coefficient_of_determination&oldid=1376517997#Adjusted_R2)
     """
     y_true_arr, y_pred_arr = _check_targets(y_true, y_pred)
@@ -184,8 +184,8 @@ def coefficient_of_determination_adjusted(
 
 @validate_params(
     {
-        "n_features": (Interval(int, 1, None, "left"), None),
-        "digits": (Interval(int, 0, None, "left"),),
+        "n_features": [Interval(int, 1, None, "left"), None],
+        "digits": [Interval(int, 0, None, "left")],
     }
 )
 def regression_report(

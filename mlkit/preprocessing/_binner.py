@@ -36,8 +36,8 @@ class Binner(
     """
 
     _parameter_constraints: ClassVar[dict[str, Any]] = {
-        "max_bins": (Interval(int, 1, None, "left"),),
-        "method": ("linear", "quantile"),
+        "max_bins": [Interval(int, 1, None, "left")],
+        "method": ["linear", "quantile"],
     }
 
     _estimator_type: ClassVar[Literal["preprocessor"]] = "preprocessor"

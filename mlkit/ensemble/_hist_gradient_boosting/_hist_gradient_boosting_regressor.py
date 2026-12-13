@@ -1,5 +1,5 @@
 import logging
-from typing import ClassVar, Literal, Self
+from typing import Any, ClassVar, Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -35,9 +35,9 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         max_bins: The maximum number of bins to use for non-missing values. Before training, each feature of the input array `x` is binned into integer-valued bins, which allows for a much faster training stage. Features with a small number of unique values may use less than `max_bins` bins.
         warm_start: When set to `True`, reuse the solution of the previous call to `fit` and add more estimators to the ensemble. For results to be valid, the estimator should be re-trained on the same data only.
         early_stopping:
-            - if `"auto"`, early stopping is enabled if the sample size is larger than `10000` or if `x_val` and `y_val` are passed to `fit`
-            - if `True`, early stopping is enabled
-            - if `False`, early stopping is disabled
+            - If `"auto"`, early stopping is enabled if the sample size is larger than `10000` or if `x_val` and `y_val` are passed to `fit`
+            - If `True`, early stopping is enabled
+            - If `False`, early stopping is disabled
         validation_fraction: Proportion (or absolute size) of training data to set aside as validation data for early stopping. If `None`, early stopping is done on the training data. The value is ignored if either early stopping is not performed, e.g. `early_stopping=False`, or if `x_val` and `y_val` are passed to `fit`.
         n_iter_no_change: Used to determine when to "early stop". The fitting process is stopped when none of the last `n_iter_no_change` scores are better than the `n_iter_no_change - 1` -th-to-last one, up to some tolerance. Only used if early stopping is performed.
         tol: The absolute tolerance to use when comparing scores during early stopping. The higher the tolerance, the more likely we are to early stop: higher tolerance means that it will be harder for subsequent iterations to be considered an improvement upon the reference score.
@@ -56,9 +56,9 @@ class HistGradientBoostingRegressor(BaseRegressor, BaseHistGradientBoosting):
         validation_score_: The scores at each iteration on the validation data. The first entry is the score of the ensemble before the first iteration. Empty if no early stopping or `validation_fraction` is `None`.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseHistGradientBoosting._parameter_constraints,
-        "loss": ("squared_error", "absolute_error", "gamma", "poisson"),
+        "loss": ["squared_error", "absolute_error", "gamma", "poisson"],
     }
 
     init_: DummyRegressor

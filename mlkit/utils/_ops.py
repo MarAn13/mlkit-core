@@ -195,9 +195,9 @@ def encode_class_labels(
         expected_classes: Unique class labels. If provided, `y` is validated and encoded against these labels.
 
     Returns:
-        Unique sorted class labels of shape `(n_classes,)`.
-        The number of classes.
-        Encoded class labels of shape `(n_samples,)`.
+        - Unique sorted class labels of shape `(n_classes,)`.
+        - The number of classes.
+        - Encoded class labels of shape `(n_samples,)`.
     """
     if expected_classes is not None:
         mask_unknown = ~np.isin(y, expected_classes)
@@ -223,9 +223,9 @@ def compute_class_weight(
 
     Args:
         class_weight_meta: Weights associated with classes.
-            - `None`: All classes have weight `1.0`
-            - `Mapping`: `{class_label: weight}` with unlisted classes defaulting to `1.0`
-            - `"balanced"`: Uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`
+            - `None`: All classes have weight `1.0`.
+            - `Mapping`: `{class_label: weight}` with unlisted classes defaulting to `1.0`.
+            - `"balanced"`: Uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`.
         y: Original (unencoded) target labels of shape `(n_samples,)`.
         classes: Unique sorted unencoded class labels of shape `(n_classes,)`.
 

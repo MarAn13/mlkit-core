@@ -234,8 +234,8 @@ class BaseLoss[ArrayT: Float1D | Float2D](ABC):
             gradient_out: Container to store the gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
 
         Returns:
-            Loss of shape `(n_samples,)`.
-            Gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
+            - Loss of shape `(n_samples,)`.
+            - Gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
         """
         loss_out = self.loss(y_true, raw_prediction, sample_weight, loss_out)
         gradient_out = self.gradient(
@@ -305,8 +305,8 @@ class BaseLoss[ArrayT: Float1D | Float2D](ABC):
             hessian_out: Container to store the hessian of shape `(n_samples,)` or `(n_samples, n_classes)`.
 
         Returns:
-            Gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
-            Hessian of shape `(n_samples,)` or `(n_samples, n_classes)`.
+            - Gradient of shape `(n_samples,)` or `(n_samples, n_classes)`.
+            - Hessian of shape `(n_samples,)` or `(n_samples, n_classes)`.
         """
         gradient_out = self.gradient(
             y_true, raw_prediction, sample_weight, gradient_out
@@ -717,8 +717,8 @@ class BCELoss(BaseLoss[Float1D]):
             proba_out: Container to store the probabilities of shape `(n_samples, 2)`.
 
         Returns:
-            Gradient of shape `(n_samples,)`.
-            Probabilities of shape `(n_samples, 2)`.
+            - Gradient of shape `(n_samples,)`.
+            - Probabilities of shape `(n_samples, 2)`.
         """
         gradient_out = self.gradient(
             y_true, raw_prediction, sample_weight, gradient_out
@@ -823,8 +823,8 @@ class CrossEntropyLoss(BaseLoss[Float2D]):
             proba_out: Container to store the probabilities of shape `(n_samples, n_classes)`.
 
         Returns:
-            Gradient of shape `(n_samples, n_classes)`.
-            Probabilities of shape `(n_samples, n_classes)`.
+            - Gradient of shape `(n_samples, n_classes)`.
+            - Probabilities of shape `(n_samples, n_classes)`.
         """
         gradient_out = self.gradient(
             y_true, raw_prediction, sample_weight, gradient_out
@@ -937,8 +937,8 @@ class ExponentialLoss(BaseLoss[Float1D]):
             proba_out: Container to store the probabilities of shape `(n_samples, 2)`.
 
         Returns:
-            Gradient of shape `(n_samples,)`.
-            Probabilities of shape `(n_samples, 2)`.
+            - Gradient of shape `(n_samples,)`.
+            - Probabilities of shape `(n_samples, 2)`.
         """
         gradient_out = self.gradient(
             y_true, raw_prediction, sample_weight, gradient_out

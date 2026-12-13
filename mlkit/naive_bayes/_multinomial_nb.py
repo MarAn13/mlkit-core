@@ -1,6 +1,7 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.utils._ops import NumericalConstants
 from mlkit.utils._typing import (
@@ -8,7 +9,7 @@ from mlkit.utils._typing import (
     Float2D,
     Int1D,
 )
-from mlkit.utils._validation import Interval
+from mlkit.utils._validation import Interval, _validate_array
 
 from ._base import BaseNB
 
@@ -38,11 +39,11 @@ class MultinomialNB(BaseNB):
           [PDF](https://www.cs.cmu.edu/~tom/mlbook/NBayesLogReg.pdf)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseNB._parameter_constraints,
-        "alpha": (Interval(float, 0.0, None, "neither"), Float1D),
-        "force_alpha": (bool,),
-        "fit_prior": (bool,),
+        "alpha": [Interval(float, 0.0, None, "neither"), ArrayLike],
+        "force_alpha": [bool],
+        "fit_prior": [bool],
     }
 
     alpha_: Float1D
@@ -51,10 +52,10 @@ class MultinomialNB(BaseNB):
 
     def __init__(
         self,
-        alpha: float | Float1D = 1.0,
+        alpha: float | ArrayLike = 1.0,
         force_alpha: bool = True,
         fit_prior: bool = True,
-        class_prior: Float1D | None = None,
+        class_prior: ArrayLike | None = None,
     ) -> None:
         super().__init__(class_prior=class_prior)
 
@@ -73,30 +74,32 @@ class MultinomialNB(BaseNB):
                 self.alpha_ = np.full(
                     n_features, fill_value=self.alpha, dtype=np.float64
                 )
-            case np.ndarray():
-                if self.alpha.size != n_features:
+            case _:
+                alpha_ = _validate_array(
+                    self.alpha, ndim=1, dtype=np.float64, allow_nan=False
+                )
+                if alpha_.shape != (n_features,):
                     raise ValueError(
-                        f"Expected floating-point alpha or alpha of shape (n_features,), got {self.alpha.shape} shape"
+                        f"Expected alpha of shape (n_features,), got {alpha_.shape}"
                     )
-
-                self.alpha_ = self.alpha
 
         if not self.force_alpha:
             self.alpha_ = np.clip(self.alpha_, 1e-10, None)
 
-        prior = np.empty(self.n_classes_, dtype=np.float64)
         if self.class_prior is not None:
-            if self.class_prior.size != self.n_classes_:
+            prior = _validate_array(
+                self.class_prior, ndim=1, dtype=np.float64, allow_nan=False
+            )
+            if prior.shape != (self.n_classes_,):
                 raise ValueError(
-                    f"Expected class_prior of shape (n_classes,), got {self.class_prior.shape} shape"
+                    f"Expected class_prior of shape (n_classes,), got {prior.shape}"
                 )
-            if not np.isclose(self.class_prior.sum(), 1.0):
+            if not np.isclose(prior.sum(), 1.0):
                 raise ValueError(
-                    f"Expected class_prior to sum up to 1.0, got {self.class_prior.sum()}"
+                    f"Expected class_prior to sum up to 1.0, got {prior.sum()}"
                 )
-
-            prior[:] = self.class_prior
         else:
+            prior = np.empty(self.n_classes_, dtype=np.float64)
             if self.fit_prior:
                 for k in range(self.n_classes_):
                     mask_k = y == k

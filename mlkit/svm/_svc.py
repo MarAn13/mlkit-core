@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable, Generator, Mapping
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -39,9 +39,9 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
         degree: Degree of the polynomial kernel function (`"poly"`).
         coef0: Independent term in kernel function. It is only significant in `"poly"` and `"sigmoid"`.
         gamma: Kernel coefficient for `"rbf"`, `"poly"` and `"sigmoid"`.
-            - if `"scale"`, uses `1 / (n_features * x.var())` as the value
-            - if `"auto"`, uses `1 / n_features` as the value
-            - if float, must be non-negative
+            - If `"scale"`, uses `1 / (n_features * x.var())` as the value
+            - If `"auto"`, uses `1 / n_features` as the value
+            - If `float`, must be non-negative
         random_state: Controls the randomness of the estimator.
         verbose: Verbosity level.
 
@@ -57,7 +57,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
           [Microsoft](https://www.microsoft.com/en-us/research/publication/sequential-minimal-optimization-a-fast-algorithm-for-training-support-vector-machines/)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseSVM._parameter_constraints,
     }
 
@@ -193,7 +193,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
 
         if iter_i == self.max_iter - 1:
             logger.warning(
-                "SMO failed to converge within the iteration limit. Consider increasing 'max_iter' or/and 'tol'"
+                "SMO failed to converge within the iteration limit. Consider increasing max_iter or/and tol"
             )
 
         self.support_ = np.arange(n_samples, dtype=np.int64)[
@@ -251,11 +251,11 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
             E_y: Signed prediction errors of shape `(n_samples,)`.
 
         Returns:
-            `True` if an optimization step succeeded, `False` otherwise.
-            The index `j` of the second optimized multiplier (`0` if failed).
-            Optimized value for the i-th Lagrange multiplier (`0.0` if failed).
-            Optimized value for the j-th Lagrange multiplier (`0.0` if failed).
-            Newly computed intercept term (`0.0` if failed).
+            - `True` if an optimization step succeeded, `False` otherwise.
+            - The index `j` of the second optimized multiplier (`0` if failed).
+            - Optimized value for the i-th Lagrange multiplier (`0.0` if failed).
+            - Optimized value for the j-th Lagrange multiplier (`0.0` if failed).
+            - Newly computed intercept term (`0.0` if failed).
         """
         bad_condition = (False, 0, 0.0, 0.0, 0.0)
 
@@ -285,7 +285,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
         return bad_condition
 
     def _is_kkt_satisfied(self, alpha: float, error_y: float, C: float) -> bool:
-        """Checks whether a Lagrange multiplier satisfies the Karush-Kuhn-Tucker (KKT) conditions.
+        r"""Checks whether a Lagrange multiplier satisfies the Karush-Kuhn-Tucker (KKT) conditions.
 
         Args:
             alpha: Lagrange multiplier in range `[0.0, C]`.
@@ -330,10 +330,10 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
             j: Index of the second selected Lagrange multiplier.
 
         Returns:
-            `True` if the optimization step made sufficient progress, `False` otherwise.
-            Optimized value for the i-th Lagrange multiplier.
-            Optimized value for the j-th Lagrange multiplier.
-            Newly computed intercept term.
+            - `True` if the optimization step made sufficient progress, `False` otherwise.
+            - Optimized value for the i-th Lagrange multiplier.
+            - Optimized value for the j-th Lagrange multiplier.
+            - Newly computed intercept term.
         """
         # return in case of no progress
         bad_condition = (False, 0.0, 0.0, 0.0)
@@ -457,9 +457,9 @@ class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixi
         degree: Degree of the polynomial kernel function (`"poly"`).
         coef0: Independent term in kernel function. It is only significant in `"poly"` and `"sigmoid"`.
         gamma: Kernel coefficient for `"rbf"`, `"poly"` and `"sigmoid"`.
-            - if `"scale"`, uses `1 / (n_features * x.var())` as the value
-            - if `"auto"`, uses `1 / n_features` as the value
-            - if float, must be non-negative
+            - If `"scale"`, uses `1 / (n_features * x.var())` as the value
+            - If `"auto"`, uses `1 / n_features` as the value
+            - If `float`, must be non-negative
         class_weight: Weights associated with classes in the form `{class_label: weight}`. Set the parameter `C` of class `i` to `class_weight[i] * C` for SVC. If not given, all classes are supposed to have weight one. The `"balanced"` mode uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`.
         decision_function_shape: Whether to return a one-vs-rest (OvR) decision function of shape `(n_samples, n_classes)` as all other classifiers, or the original one-vs-one (OvO) decision function of shape `(n_samples, n_classes * (n_classes - 1) / 2)`.
         random_state: Controls the randomness of the estimator.
@@ -475,9 +475,9 @@ class SVC(BaseClassifier, DecisionFunctionMixin, _RandomStateMixin, _VerboseMixi
         class_weight_: Multipliers of parameter `C` for each class. Computed based on the `class_weight` parameter. Has shape `(n_classes,)`.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **_SVCBinary._parameter_constraints,
-        "class_weight": (Mapping[ClassLabel, float], "balanced", None),
+        "class_weight": [Mapping[ClassLabel, float], "balanced", None],
     }
 
     models_: list[_SVCBinary]

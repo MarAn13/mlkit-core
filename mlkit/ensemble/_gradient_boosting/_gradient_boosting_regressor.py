@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import ClassVar, Literal, Self
+from typing import Any, ClassVar, Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -34,31 +34,31 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting[Float1D]):
         n_estimators: The number of boosting stages to perform. Gradient boosting is fairly robust to over-fitting so a large number usually results in better performance. Values must be in the range `[1, inf)`.
         subsample: The fraction of samples to be used for fitting the individual base learners. If smaller than `1.0` this results in Stochastic Gradient Boosting. `subsample` interacts with the parameter `n_estimators`. Choosing `subsample < 1.0` leads to a reduction of variance and an increase in bias. Values must be in the range `(0.0, 1.0]`.
         min_samples_split: The minimum number of samples required to split an internal node.
-            - if `int`, values must be in the range `[2, inf)`
-            - if `float`, values must be in the range `(0.0, 1.0]` and `min_samples_split` will be `ceil(min_samples_split * n_samples)`.
+            - If `int`, values must be in the range `[2, inf)`
+            - If `float`, values must be in the range `(0.0, 1.0]` and `min_samples_split` will be `ceil(min_samples_split * n_samples)`
         min_samples_leaf: The minimum number of samples required to be at a leaf node. A split point at any depth will only be considered if it leaves at least min_samples_leaf training samples in each of the left and right branches. This may have the effect of smoothing the model, especially in regression.
-            - if `int`, values must be in the range `[1, inf)`
-            - if `float`, values must be in the range `(0.0, 1.0)` and `min_samples_leaf` will be `ceil(min_samples_leaf * n_samples)`
+            - If `int`, values must be in the range `[1, inf)`
+            - If `float`, values must be in the range `(0.0, 1.0)` and `min_samples_leaf` will be `ceil(min_samples_leaf * n_samples)`
         min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when `sample_weight` is not provided. Values must be in the range `[0.0, 0.5]`.
         max_depth: Maximum depth of the individual regressors. The maximum depth limits the number of nodes in the tree. Tune this parameter for best performance; the best value depends on the interaction of the input variables.
-            - if `None`, then nodes are expanded until all leaves are pure or until all leaves contain less than `min_samples_split` samples
-            - if `int`, values must be in the range `[1, inf)`
+            - If `None`, then nodes are expanded until all leaves are pure or until all leaves contain less than `min_samples_split` samples
+            - If `int`, values must be in the range `[1, inf)`
         min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. Values must be in the range `[0.0, inf)`.
             The weighted impurity decrease equation is the following:
-            
+
             $$
             \frac{N_t}{N} \cdot (\text{impurity} - \frac{N_{t_R}}{N_t} \cdot \text{right\_impurity} - \frac{N_{t_L}}{N_t} \cdot \text{left\_impurity})
             $$
-            
+
             where `N` is the total number of samples, `N_t` is the number of samples at the current node, `N_t_L` is the number of samples in the left child, and `N_t_R` is the number of samples in the right child.
             `N`, `N_t`, `N_t_R` and `N_t_L` all refer to the weighted sum, if `sample_weight` is passed.
         init: An estimator object that is used to compute the initial predictions. `init` has to provide `fit` and `predict`. If `"zero"`, the initial raw predictions are set to zero. By default a `DummyRegressor` is used, predicting either the average target value (for `loss="squared_error"`), or a quantile for the other losses.
         max_features: The number of features to consider when looking for the best split.
-            - if `int`, values must be in the range `[1, inf)`
-            - if `float`, values must be in the range `(0.0, 1.0]` and the features considered at each split will be `max(1, int(max_features * n_features_in_))`
-            - if `"sqrt"`, then `max_features=sqrt(n_features)`
-            - if `"log2"`, then `max_features=log2(n_features)`
-            - if `None`, then `max_features=n_features`
+            - If `int`, values must be in the range `[1, inf)`
+            - If `float`, values must be in the range `(0.0, 1.0]` and the features considered at each split will be `max(1, int(max_features * n_features_in_))`
+            - If `"sqrt"`, then `max_features=sqrt(n_features)`
+            - If `"log2"`, then `max_features=log2(n_features)`
+            - If `None`, then `max_features=n_features`
         alpha: The alpha-quantile of the huber loss function. Only if `loss="huber"`. Values must be in the range `(0.0, 1.0)`.
         warm_start: When set to `True`, reuse the solution of the previous call to fit and add more estimators to the ensemble, otherwise, just erase the previous solution.
         validation_fraction: The proportion of training data to set aside as validation set for early stopping. Values must be in the range `(0.0, 1.0)`. Only used if `n_iter_no_change` is set to an integer.
@@ -83,11 +83,11 @@ class GradientBoostingRegressor(BaseRegressor, BaseGradientBoosting[Float1D]):
         oob_score_: The last value of the loss on the out-of-bag samples. It is the same as `oob_scores_[-1]`. Only available if `subsample < 1.0`.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseGradientBoosting._parameter_constraints,
-        "loss": ("squared_error", "absolute_error", "huber"),
-        "init": (BaseRegressor, "zero", None),
-        "alpha": (Interval(float, 0.0, 1.0, "neither"),),
+        "loss": ["squared_error", "absolute_error", "huber"],
+        "init": [BaseRegressor, "zero", None],
+        "alpha": [Interval(float, 0.0, 1.0, "neither")],
     }
 
     gamma_: Callable[[Float1D, Float1D, Float1D], float]

@@ -1,6 +1,7 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from mlkit.utils._ops import NumericalConstants, safe_divide
 from mlkit.utils._typing import (
@@ -8,7 +9,7 @@ from mlkit.utils._typing import (
     Float2D,
     Int1D,
 )
-from mlkit.utils._validation import Interval
+from mlkit.utils._validation import Interval, _validate_array
 
 from ._base import BaseNB
 
@@ -34,16 +35,16 @@ class GaussianNB(BaseNB):
           [PDF](https://www.cs.cmu.edu/~tom/mlbook/NBayesLogReg.pdf)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseNB._parameter_constraints,
-        "var_smoothing": (Interval(float, 0.0, None, "left"),),
+        "var_smoothing": [Interval(float, 0.0, None, "left")],
     }
 
     mean_: Float2D
     var_: Float2D
 
     def __init__(
-        self, class_prior: Float1D | None = None, var_smoothing: float = 1e-9
+        self, class_prior: ArrayLike | None = None, var_smoothing: float = 1e-9
     ) -> None:
         super().__init__(class_prior=class_prior)
 
@@ -52,19 +53,20 @@ class GaussianNB(BaseNB):
     def _fit(self, x: Float2D, y: Int1D, sample_weight: Float1D) -> None:
         n_features = x.shape[1]
 
-        prior = np.empty(self.n_classes_, dtype=np.float64)
         if self.class_prior is not None:
-            if self.class_prior.size != self.n_classes_:
+            prior = _validate_array(
+                self.class_prior, ndim=1, dtype=np.float64, allow_nan=False
+            )
+            if prior.shape != (self.n_classes_,):
                 raise ValueError(
-                    f"Expected class_prior of shape (n_classes,), got {self.class_prior.shape} shape"
+                    f"Expected class_prior of shape (n_classes,), got {prior.shape}"
                 )
-            if not np.isclose(self.class_prior.sum(), 1.0):
+            if not np.isclose(prior.sum(), 1.0):
                 raise ValueError(
-                    f"Expected class_prior to sum up to 1.0, got {self.class_prior.sum()}"
+                    f"Expected class_prior to sum up to 1.0, got {prior.sum()}"
                 )
-
-            prior[:] = self.class_prior
         else:
+            prior = np.empty(self.n_classes_, dtype=np.float64)
             for k in range(self.n_classes_):
                 mask_k = y == k
                 prior[k] = sample_weight[mask_k].sum()

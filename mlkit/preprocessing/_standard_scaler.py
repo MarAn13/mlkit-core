@@ -32,8 +32,8 @@ class StandardScaler(
     """
 
     _parameter_constraints: ClassVar[dict[str, Any]] = {
-        "with_mean": (bool,),
-        "with_std": (bool,),
+        "with_mean": [bool],
+        "with_std": [bool],
     }
 
     _estimator_type: ClassVar[Literal["preprocessor"]] = "preprocessor"

@@ -23,11 +23,11 @@ class TFIDFVectorizer(BaseEstimator):
 
     Args:
         max_df: When building the vocabulary ignore terms that have a document frequency strictly higher than the given threshold. This parameter is ignored if `vocabulary` is not `None`.
-            - if `float` in range `[0.0, 1.0]`, represents a proportion of documents
-            - if `int`, represents absolute counts
+            - If `float` in range `[0.0, 1.0]`, represents a proportion of documents
+            - If `int`, represents absolute counts
         min_df: When building the vocabulary ignore terms that have a document frequency strictly lower than the given threshold. This parameter is ignored if `vocabulary` is not `None`.
-            - if `float` in range of `[0.0, 1.0]`, represents a proportion of documents
-            - if `int`, represents absolute counts
+            - If `float` in range of `[0.0, 1.0]`, represents a proportion of documents
+            - If `int`, represents absolute counts
         max_features: Maximum number of features to keep. If not `None`, only the `max_features` most frequent tokens will be processed and retained in the vocabulary.
         vocabulary: Dictionary where keys are terms and values are indices in the feature matrix. If not given, a vocabulary is determined from the input token identifiers.
         norm: Each output row will have unit norm.
@@ -42,13 +42,13 @@ class TFIDFVectorizer(BaseEstimator):
         idf_: The calculated Inverse Document Frequency (IDF) of shape `(vocab_size_,)`.
     """
 
-    _parameter_constraints: ClassVar[dict[str, tuple[Any, ...]]] = {
-        "max_df": (Interval(float, 0.0, 1.0, "both"), Interval(int, 1, None, "left")),
-        "min_df": (Interval(float, 0.0, 1.0, "both"), Interval(int, 0, None, "left")),
-        "max_features": (Interval(int, 1, None, "left"), None),
-        "vocabulary": (dict[int, int], None),
-        "norm": ("l1", "l2", None),
-        "smooth_idf": (bool,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "max_df": [Interval(float, 0.0, 1.0, "both"), Interval(int, 1, None, "left")],
+        "min_df": [Interval(float, 0.0, 1.0, "both"), Interval(int, 0, None, "left")],
+        "max_features": [Interval(int, 1, None, "left"), None],
+        "vocabulary": [dict[int, int], None],
+        "norm": ["l1", "l2", None],
+        "smooth_idf": [bool],
     }
 
     token_to_idx_: dict[int, int]

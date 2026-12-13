@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -45,9 +45,9 @@ class LDA(BaseGDA, TransformerMixin[Float2D]):
           [Wikipedia](https://en.wikipedia.org/w/index.php?title=Estimation_of_covariance_matrices&oldid=1380633556#Shrinkage_estimation)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseGDA._parameter_constraints,
-        "n_components": (Interval(int, 1, None, "left"), None),
+        "n_components": [Interval(int, 1, None, "left"), None],
     }
 
     n_components_: int

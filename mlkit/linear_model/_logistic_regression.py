@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Mapping
-from typing import ClassVar, Literal, Self
+from typing import Any, ClassVar, Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -20,8 +20,6 @@ from mlkit.utils._ops import (
     NumericalConstants,
     compute_class_weight,
     encode_class_labels,
-    expit,
-    log_expit,
     log_softmax,
     safe_divide,
     softmax,
@@ -53,13 +51,13 @@ class LogisticRegression(
 
     Args:
         penalty: The regularization used.
-            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent)
-            - `"l2"`: The L2 regularization (Ridge regression)
-            - `None`: No regularization applied
+            - `"l1"`: The L1 regularization (Lasso regression). Note that `"l1"` is only supported by the `"gradient"` solver (via proximal gradient descent).
+            - `"l2"`: The L2 regularization (Ridge regression).
+            - `None`: No regularization applied.
         solver: The algorithm used to optimize the coefficients.
-            - `"auto"`: Automatically selects `"gradient"` when `penalty="l1"` and `"newton"` otherwise (`"l2"` or `None`)
-            - `"newton"`: Use the Newton-Raphson method. Recommended as the default option for small-medium datasets for faster convergence
-            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets
+            - `"auto"`: Automatically selects `"gradient"` when `penalty="l1"` and `"newton"` otherwise (`"l2"` or `None`).
+            - `"newton"`: Use the Newton-Raphson method. Recommended as the default option for small-medium datasets for faster convergence.
+            - `"gradient"`: Use the mini-batch gradient descent. Recommended to use with large datasets.
         C: Inverse of regularization strength. Smaller valuers specify stronger regularization. `C=np.inf` results in no regularization. Ignored when `penalty=None`.
         eta: Learning rate.
         tol: Tolerance for stopping criterion.
@@ -80,19 +78,19 @@ class LogisticRegression(
         eta_: The effective learning rate used in the gradient descent solver. Updated via adaptive learning rate decay.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "penalty": ("l1", "l2", None),
-        "solver": ("auto", "newton", "gradient"),
-        "C": (Interval(float, 0.0, None, "neither"),),
-        "eta": (Interval(float, 0.0, None, "neither"),),
-        "tol": (Interval(float, 0.0, None, "left"),),
-        "batch_size": (Interval(int, 0, None, "neither"), "auto"),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "fit_intercept": (bool,),
-        "class_weight": (Mapping[ClassLabel, float], "balanced", None),
-        "warm_start": (bool,),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "penalty": ["l1", "l2", None],
+        "solver": ["auto", "newton", "gradient"],
+        "C": [Interval(float, 0.0, None, "neither")],
+        "eta": [Interval(float, 0.0, None, "neither")],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "batch_size": [Interval(int, 0, None, "neither"), "auto"],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "fit_intercept": [bool],
+        "class_weight": [Mapping[ClassLabel, float], "balanced", None],
+        "warm_start": [bool],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     intercept_: Float1D

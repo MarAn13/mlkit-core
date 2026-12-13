@@ -256,7 +256,7 @@ class ProbabilityMixin(ABC):
         """Probability estimates for each class.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
             Probabilities of shape `(n_samples, n_classes)`.
@@ -272,7 +272,7 @@ class ProbabilityMixin(ABC):
         """Log of probability estimates for each class.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
             Log-probabilities of shape `(n_samples, n_classes)`.
@@ -297,7 +297,7 @@ class DecisionFunctionMixin(ABC):
         """Evaluate the decision function for the samples in `x`.
 
         Args:
-            x: Features of shape `(n_samples, n_features)`.
+            x: Feature matrix of shape `(n_samples, n_features)`.
 
         Returns:
             Scores of shape `(n_samples, n_classes)`.
@@ -346,7 +346,7 @@ class InverseTransformerMixin(ABC):
         """Transform `x` back to the original representation.
 
         Args:
-            x: Transformed data matrix of shape `(n_samples, n_features_out)`.
+            x: Transformed feature matrix of shape `(n_samples, n_features_out)`.
 
         Returns:
             Reconstructed feature matrix of shape `(n_samples, n_features)`.

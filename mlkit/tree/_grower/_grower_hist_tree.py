@@ -286,8 +286,8 @@ class HistTreeGrower(BaseTreeGrower[Int2D]):
             record_path: Whether to record the full node traversal path for each sample.
 
         Returns:
-            Final leaf node IDs of shape `(n_samples,)`.
-            List of lists containing the node IDs visited by each sample.
+            - Final leaf node IDs of shape `(n_samples,)`.
+            - List of lists containing the node IDs visited by each sample.
         """
         n_samples = x.shape[0]
         x_node_id = np.full((n_samples), -1, dtype=np.int64)
@@ -334,9 +334,9 @@ def _make_histogram(x_binned, grad, hessian, indices, n_bins):
         n_bins: Total number of discrete bins used during discretization.
 
     Returns:
-        Accumulation of gradients of shape `(n_features, n_bins)`.
-        Accumulation of hessians of shape `(n_features, n_bins)`.
-        Integer counts of samples per bin of shape `(n_features, n_bins)`.
+        - Accumulation of gradients of shape `(n_features, n_bins)`.
+        - Accumulation of hessians of shape `(n_features, n_bins)`.
+        - Integer counts of samples per bin of shape `(n_features, n_bins)`.
     """
     n_samples = len(indices)
     n_features = x_binned.shape[1]

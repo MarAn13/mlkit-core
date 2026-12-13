@@ -1,7 +1,7 @@
 import copy
 import logging
 from collections.abc import Callable
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from tqdm.auto import tqdm
@@ -53,10 +53,10 @@ class AdaBoostRegressor(BaseRegressor, BaseAdaBoost, _RandomStateMixin, _Verbose
           [ResearchGate](https://www.researchgate.net/publication/2424244_Improving_Regressors_Using_Boosting_Techniques)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseAdaBoost._parameter_constraints,
-        "estimator": (BaseRegressor, None),
-        "loss": ("linear", "square", "exponential"),
+        "estimator": [BaseRegressor, None],
+        "loss": ["linear", "square", "exponential"],
     }
 
     estimator_: BaseRegressor
@@ -169,7 +169,7 @@ class AdaBoostRegressor(BaseRegressor, BaseAdaBoost, _RandomStateMixin, _Verbose
 
         if not converged and not terminated:
             logger.warning(
-                "Boosting did not converge successfully, stopping criterion reached. Consider increasing 'n_estimators' and/or modifying 'learning_rate'"
+                "Boosting did not converge successfully, stopping criterion reached. Consider increasing n_estimators and/or modifying learning_rate"
             )
 
     def _loss_linear(self, y: Float1D, y_pred: Float1D) -> Float1D:

@@ -131,7 +131,7 @@ class TreeGrower(BaseTreeGrower[Float2D]):
         """Splits a node using greedy recursive depth-first strategy.
 
         Args:
-            x: Features in the current node of shape `(node_n_samples, n_features)`.
+            x: Feature matrix in the current node of shape `(node_n_samples, n_features)`.
             y: Targets in the current node of shape `(node_n_samples,)`.
             sample_weight: Sample weight in the current node of shape `(node_n_samples,)`.
             indices: Indices of the current node elements of shape `(node_n_samples,)`.
@@ -333,8 +333,8 @@ class TreeGrower(BaseTreeGrower[Float2D]):
             all_indices: Candidate split positions of shape `(n_node_samples - 1,)`.
 
         Returns:
-            Index of the optimal split position.
-            The combined weighted impurity score of the best found child configuration.
+            - Index of the optimal split position.
+            - The combined weighted impurity score of the best found child configuration.
         """
         child_impurities_list = []
         valid_indices = all_indices[final_splits_mask]

@@ -1,5 +1,5 @@
 import logging
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numba import njit, prange
@@ -57,19 +57,19 @@ class UMAP(BaseProjection, _RandomStateMixin, _VerboseMixin):
           [arXiv](https://arxiv.org/abs/1802.03426)
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "n_components": (Interval(int, 1, None, "left"),),
-        "n_neighbors": (Interval(int, 1, None, "left"),),
-        "min_dist": (Interval(float, 0.0, None, "left"),),
-        "init_lr": (Interval(float, 0.0, None, "neither"),),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "n_iter_without_progress": (Interval(int, 1, None, "left"),),
-        "min_grad_norm": (Interval(float, 0.0, None, "left"),),
-        "metric": (MetricType,),
-        "metric_params": (dict, None),
-        "init": ("random", "pca", "spectral", ArrayLike),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "n_components": [Interval(int, 1, None, "left")],
+        "n_neighbors": [Interval(int, 1, None, "left")],
+        "min_dist": [Interval(float, 0.0, None, "left")],
+        "init_lr": [Interval(float, 0.0, None, "neither")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "n_iter_without_progress": [Interval(int, 1, None, "left")],
+        "min_grad_norm": [Interval(float, 0.0, None, "left")],
+        "metric": [MetricType],
+        "metric_params": [dict[str, Any], None],
+        "init": ["random", "pca", "spectral", ArrayLike],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     embedding_: Float2D
@@ -87,7 +87,7 @@ class UMAP(BaseProjection, _RandomStateMixin, _VerboseMixin):
         n_iter_without_progress: int = 100,
         min_grad_norm: float = 1e-5,
         metric: MetricType = "euclidean",
-        metric_params: dict | None = None,
+        metric_params: dict[str, Any] | None = None,
         init: Literal["random", "pca", "spectral"] | ArrayLike = "spectral",
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,

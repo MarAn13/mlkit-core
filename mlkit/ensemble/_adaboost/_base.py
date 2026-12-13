@@ -1,12 +1,8 @@
 from abc import ABC
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from mlkit.base import _EstimatorProtocol, _RandomStateMixin, _VerboseMixin
-from mlkit.utils._typing import (
-    Float1D,
-    RandomStateType,
-    VerboseType,
-)
+from mlkit.utils._typing import Float1D, RandomStateType, VerboseType
 from mlkit.utils._validation import Interval
 
 
@@ -27,11 +23,11 @@ class BaseAdaBoost(ABC, _EstimatorProtocol, _RandomStateMixin, _VerboseMixin):
         estimator_errors_: Regression error for each estimator in the boosted ensemble of shape `(n_estimators_,)`.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
-        "n_estimators": (Interval(int, 1, None, "left"),),
-        "learning_rate": (Interval(float, 0.0, None, "neither"),),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "n_estimators": [Interval(int, 1, None, "left")],
+        "learning_rate": [Interval(float, 0.0, None, "neither")],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
     }
 
     n_estimators_: int

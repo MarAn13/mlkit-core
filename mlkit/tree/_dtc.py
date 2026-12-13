@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 
@@ -32,24 +32,24 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree, ProbabilityMixin)
             - `"random"`: Choose the best random split among considered features for this split
         max_depth: The maximum depth of the tree. If `None`, then nodes are expanded until all leaves are pure or until all leaves contain less than `min_samples_split` samples.
         max_features: The number of features to consider when looking for the best split.
-            If `int`, then consider `max_features` features at each split
-            If `float`, then `max_features` is a fraction and `max(1, int(max_features * n_features_in_))` features are considered at each split
-            If `"sqrt"`, then `max_features=sqrt(n_features)`
-            If `"log2"`, then `max_features=log2(n_features)`
-            If `None`, then `max_features=n_features`
+            - If `int`, then consider `max_features` features at each split
+            - If `float`, then `max_features` is a fraction and `max(1, int(max_features * n_features_in_))` features are considered at each split
+            - If `"sqrt"`, then `max_features=sqrt(n_features)`
+            - If `"log2"`, then `max_features=log2(n_features)`
+            - If `None`, then `max_features=n_features`
         min_samples_split: The minimum number of samples required to split an internal node.
-            If `int`, then consider `min_samples_split` as the minimum number
-            If `float`, then `min_samples_split` is a fraction and `ceil(min_samples_split * n_samples)` are the minimum number of samples for each split
+            - If `int`, then consider `min_samples_split` as the minimum number
+            - If `float`, then `min_samples_split` is a fraction and `ceil(min_samples_split * n_samples)` are the minimum number of samples for each split
         min_samples_leaf: The minimum number of samples required to be at a leaf node. A split point at any depth will only be considered if it leaves at least `min_samples_leaf` training samples in each of the left and right branches. This may have the effect of smoothing the model, especially in regression.
-            If `int`, then consider `min_samples_leaf` as the minimum number
-            If `float`, then `min_samples_leaf` is a fraction and `ceil(min_samples_leaf * n_samples)` are the minimum number of samples for each node
+            - If `int`, then consider `min_samples_leaf` as the minimum number
+            - If `float`, then `min_samples_leaf` is a fraction and `ceil(min_samples_leaf * n_samples)` are the minimum number of samples for each node
         min_weight_fraction_leaf: The minimum weighted fraction of the sum total of weights (of all the input samples) required to be at a leaf node. Samples have equal weight when `sample_weight` is not provided.
         min_impurity_decrease: A node will be split if this split induces a decrease of the impurity greater than or equal to this value. The weighted impurity decrease equation is the following:
-            
+
             $$
             \frac{N_t}{N} \cdot (\text{impurity} - \frac{N_{t_R}}{N_t} \cdot \text{right\_impurity} - \frac{N_{t_L}}{N_t} \cdot \text{left\_impurity})
             $$
-            
+
             where `N` is the total number of samples, `N_t` is the number of samples at the current node, `N_t_L` is the number of samples in the left child, and `N_t_R` is the number of samples in the right child.
             `N`, `N_t`, `N_t_R` and `N_t_L` all refer to the weighted sum, if `sample_weight` is passed.
         class_weight: Weights associated with classes in the form `{class_label: weight}`. If not given, all classes are supposed to have weight one. The `"balanced"` mode uses the values of `y` to automatically adjust weights inversely proportional to class frequencies in the input data as `n_samples / (n_classes * np.bincount(y))`. Note that these weights will be multiplied with `sample_weight` (passed through the `fit` method) if `sample_weight` is specified.
@@ -64,10 +64,10 @@ class DecisionTreeClassifier(BaseClassifier, BaseDecisionTree, ProbabilityMixin)
         feature_importances_: Feature importances of shape `(n_features,)`.
     """
 
-    _parameter_constraints: ClassVar[dict] = {
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
         **BaseDecisionTree._parameter_constraints,
-        "criterion": ("gini", "entropy", "log_loss"),
-        "class_weight": (Mapping[ClassLabel, float], "balanced", None),
+        "criterion": ["gini", "entropy", "log_loss"],
+        "class_weight": [Mapping[ClassLabel, float], "balanced", None],
     }
 
     def __init__(
