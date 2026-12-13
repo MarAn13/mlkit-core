@@ -2,7 +2,7 @@ import copy
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import ClassVar, Literal, Self
+from typing import Any, ClassVar, Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -20,7 +20,7 @@ from mlkit.utils._typing import (
     VerboseLevel,
     VerboseType,
 )
-from mlkit.utils._validation import Interval, validate_params
+from mlkit.utils._validation import Interval, _validate_array, validate_params
 
 from ._kmeans import KMeans, init_kmeans_pp
 
@@ -46,8 +46,8 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
             - `"k-means++"`: Use the k-means++ method to initialize
             - `"random"`: Responsibilities are initialized randomly
             - `"random_from_data"`: Initial means are randomly selected data points
-        weights_init: The user-provided initial weights of shape `(n_components,)`; if `None`, weights are initialized using the `init_params` method.
-        means_init: The user-provided initial means of shape `(n_components, n_features)`; if `None`, means are initialized using the `init_params` method.
+        weights_init: The user-provided initial weights, array-like of shape `(n_components,)`; if `None`, weights are initialized using the `init_params` method.
+        means_init: The user-provided initial means, array-like of shape `(n_components, n_features)`; if `None`, means are initialized using the `init_params` method.
         precisions_init: The user-provided initial precisions (inverse of the covariance matrices); if `None`, precisions are initialized using the `init_params` method. The shape depends on `covariance_type`.
             - `(n_components,)` if `'spherical'`
             - `(n_features, n_features)` if `'tied'`
@@ -109,20 +109,20 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
                 n_iter=0,
             )
 
-    _parameter_constraints: ClassVar[dict] = {
-        "n_components": (Interval(int, 1, None, "left"),),
-        "covariance_type": ("full", "tied", "diag", "spherical"),
-        "tol": (Interval(float, 0.0, None, "left"),),
-        "reg_covar": (Interval(float, 0.0, None, "neither"),),
-        "max_iter": (Interval(int, 1, None, "left"),),
-        "n_init": (Interval(int, 1, None, "left"),),
-        "init_params": ("kmeans", "k-means++", "random", "random_from_data"),
-        "weights_init": (Float1D, None),
-        "means_init": (Float2D, None),
-        "precisions_init": (FloatND, None),
-        "random_state": (RandomStateType,),
-        "verbose": (VerboseType,),
-        "verbose_interval": (Interval(int, 1, None, "left"),),
+    _parameter_constraints: ClassVar[dict[str, list[Any]]] = {
+        "n_components": [Interval(int, 1, None, "left")],
+        "covariance_type": ["full", "tied", "diag", "spherical"],
+        "tol": [Interval(float, 0.0, None, "left")],
+        "reg_covar": [Interval(float, 0.0, None, "neither")],
+        "max_iter": [Interval(int, 1, None, "left")],
+        "n_init": [Interval(int, 1, None, "left")],
+        "init_params": ["kmeans", "k-means++", "random", "random_from_data"],
+        "weights_init": [ArrayLike, None],
+        "means_init": [ArrayLike, None],
+        "precisions_init": [ArrayLike, None],
+        "random_state": [RandomStateType],
+        "verbose": [VerboseType],
+        "verbose_interval": [Interval(int, 1, None, "left")],
     }
 
     weights_: Float1D
@@ -146,9 +146,9 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
         init_params: Literal[
             "kmeans", "k-means++", "random", "random_from_data"
         ] = "kmeans",
-        weights_init: Float1D | None = None,
-        means_init: Float2D | None = None,
-        precisions_init: np.ndarray | None = None,
+        weights_init: ArrayLike | None = None,
+        means_init: ArrayLike | None = None,
+        precisions_init: ArrayLike | None = None,
         random_state: RandomStateType = None,
         verbose: VerboseType = VerboseLevel.SILENT,
         verbose_interval: int = 10,
@@ -353,10 +353,12 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
         n_samples, n_features = x.shape
 
         if self.means_init is not None:
-            means = self.means_init
+            means = _validate_array(
+                self.means_init, ndim=2, dtype=np.float64, allow_nan=False
+            )
             if means.shape != (self.n_components, n_features):
                 raise ValueError(
-                    f"Expected (n_components, n_features) 'means_init' shape, got {means.shape}"
+                    f"Expected means_init of shape (n_components, n_features), got {means.shape}"
                 )
         else:
             match self.init_params:
@@ -388,10 +390,12 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
         labels = np.argmin(distance, axis=1)
 
         if self.weights_init is not None:
-            weights = self.weights_init
+            weights = _validate_array(
+                self.weights_init, ndim=1, dtype=np.float64, allow_nan=False
+            )
             if weights.shape != (self.n_components,):
                 raise ValueError(
-                    f"Expected (n_components,) 'weights_init' shape, got {weights.shape}"
+                    f"Expected weights_init of shape (n_components,), got {weights.shape}"
                 )
         else:
             priors = np.bincount(labels, minlength=self.n_components)
@@ -435,10 +439,25 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
                     covariances[j] = np.trace(cov) / n_features + self.reg_covar
 
         if self.precisions_init is not None:
-            precisions = self.precisions_init
+            match self.covariance_type:
+                case "full":
+                    precisions_ndim = 3
+                case "tied":
+                    precisions_ndim = 2
+                case "diag":
+                    precisions_ndim = 2
+                case "spherical":
+                    precisions_ndim = 1
+
+            precisions = _validate_array(
+                self.precisions_init,
+                ndim=precisions_ndim,
+                dtype=np.float64,
+                allow_nan=False,
+            )
             if precisions.shape != covariances.shape:
                 raise ValueError(
-                    f"Expected 'precisions_init' shape according to the 'covariance_type', got {precisions.shape}"
+                    f"Expected precisions_init of shape {covariances.shape}, got {precisions.shape}"
                 )
         else:
             match self.covariance_type:
