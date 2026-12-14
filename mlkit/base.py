@@ -33,6 +33,19 @@ from .utils._validation import (
     validate_params,
 )
 
+__all__ = [
+    "BaseEstimator",
+    "ProbabilityMixin",
+    "DecisionFunctionMixin",
+    "TransformerMixin",
+    "InverseTransformerMixin",
+    "BaseClassifier",
+    "BaseRegressor",
+    "BaseClusterer",
+    "BaseProjection",
+    "BaseWeightedClusterer",
+]
+
 
 def _fit_context(func: Callable) -> Callable:
     """Decorator for estimator `fit` methods to validate bound state.
