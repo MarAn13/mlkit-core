@@ -82,7 +82,7 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
     """
 
     @dataclass(slots=True, frozen=True)
-    class FitIter:
+    class _FitIter:
         lower_bound_: float
         lower_bounds_: list[float]
         converged: bool
@@ -187,7 +187,7 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
             )
 
         # tracks the best iteration across runs
-        best_iter = self.FitIter.make_empty()
+        best_iter = self._FitIter.make_empty()
         for i in range(self.n_init):
             time_init_start = time.perf_counter()
 
@@ -198,7 +198,7 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
             logger.debug(f"Initialization {i}")
 
             # tracks the best iteration within the run
-            best_local_iter = self.FitIter.make_empty()
+            best_local_iter = self._FitIter.make_empty()
 
             # run iteration
             converged = False
@@ -294,7 +294,7 @@ class GaussianMixture(BaseClusterer, _RandomStateMixin, _VerboseMixin):
                 time_iter_end = time.perf_counter()
 
                 if log_likelihood > best_local_iter.lower_bound_:
-                    best_local_iter = self.FitIter(
+                    best_local_iter = self._FitIter(
                         log_likelihood,
                         lower_bounds.copy(),
                         converged,
