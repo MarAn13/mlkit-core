@@ -1,6 +1,13 @@
 [project]
 site_name = "mlkit"
 site_description = "Custom implementation of CS229 (and more) ML algorithms"
+site_url = "https://maran13.github.io/ml-algorithms/"
+repo_url = "https://github.com/MarAn13/ml-algorithms"
+repo_name = "MarAn13/ml-algorithms"
+copyright = """
+Copyright &copy; 2026 <a href="https://github.com/MarAn13" target="_blank" rel="noopener">MarAn13</a>
+&bull; <a href="https://github.com/MarAn13/ml-algorithms/blob/main/LICENSE" target="_blank" rel="noopener">LICENSE</a>
+"""
 docs_dir = "docs"
 site_dir = "site"
 exclude_docs = """
@@ -18,26 +25,31 @@ variant = "modern"
 icon.logo = "lucide/brain-circuit"
 icon.repo = "fontawesome/brands/github"
 
+features = [
+  "navigation.tabs", # top-level sections render as horizontal tabs in the header
+  "navigation.tabs.sticky", # keeps navigation tabs pinned at the top while scrolling
+  #"navigation.prune", # renders top-level sidebar items as bold, non-collapsible group headers
+  "navigation.indexes", # allows section folders to have their own clickable index.md overview page
+  "navigation.instant", # loads pages without full browser reloads
+  "navigation.instant.prefetch", # preloads pages in the background when hovering over links
+  "navigation.tracking", # updates the URL hash automatically to match the active heading while scrolling
+  "navigation.top", # adds a floating "Back to top" button when scrolling up
+  "navigation.path", # displays breadcrumb navigation above page titles
+  "navigation.instant.progress", # progress bar feedback when loading heavy pages
+  "navigation.footer", # add previous-next navigation to the page bottom
+  "toc.follow", # auto-scrolls the right-hand table of contents to keep the active heading visible
+  "search.suggest", # shows autocomplete search completions as you type
+  "search.highlight", # highlights matching search terms on the target page after clicking a result
+  "search.share", # adds a copy-link button to share direct URLs to search queries
+  "content.code.copy", # adds a one-click copy button to fenced code blocks
+  "content.code.annotate", # enables interactive numbered callout markers inside code blocks
+  "content.code.select", # adds a toggle to exclude shell prompts ($, >>>) and outputs when copying
+  "content.tabs.link", # syncs tab selection across all pages on the site 
+]
+
 [project.theme.font]
 text = "Inter"
 code = "JetBrains Mono"
-
-features = [
-  "navigation.tabs",
-  "navigation.tabs.sticky",
-  "navigation.sections",
-  "navigation.indexes",
-  "navigation.instant",
-  "navigation.instant.prefetch",
-  "navigation.tracking",
-  "navigation.top",
-  "toc.follow",
-  "search.suggest",
-  "search.highlight",
-  "content.code.copy",
-  "content.code.annotate",
-  "content.tabs.link",
-]
 
 # theme light mode
 [[project.theme.palette]]
@@ -75,6 +87,12 @@ pygments_lang_class = true
 [project.markdown_extensions.pymdownx.tabbed]
 alternate_style = true
 
+[project.markdown_extensions.pymdownx.emoji]
+emoji_index = "zensical.extensions.emoji.twemoji"
+emoji_generator = "zensical.extensions.emoji.to_svg"
+
+[project.markdown_extensions.pymdownx.snippets]
+
 # enable native directory-based navigation (.nav.yml)
 [project.plugins.awesome-nav]
 
@@ -99,3 +117,9 @@ inherited_members = true
 filters = ["!^_"]
 show_symbol_type_heading = true
 show_symbol_type_toc = true
+show_bases = true
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/MarAn13/ml-algorithms"
+name = "mlkit on GitHub"

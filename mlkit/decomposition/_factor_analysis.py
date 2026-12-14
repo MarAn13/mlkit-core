@@ -55,7 +55,7 @@ class FactorAnalysis(
     """
 
     @dataclass(slots=True, frozen=True)
-    class FitIter:
+    class _FitIter:
         log_ll: float
         loglike_: list[float]
         converged: bool
@@ -140,7 +140,7 @@ class FactorAnalysis(
 
                 self.n_components_ = self.n_components
 
-        best_iter = self.FitIter.make_empty()
+        best_iter = self._FitIter.make_empty()
         for i in range(self.n_init):
             logger.debug(f"Initialization {i}")
 
@@ -204,7 +204,7 @@ class FactorAnalysis(
             logger.debug(log)
 
             if log_likelihood > best_iter.log_ll:
-                best_iter = self.FitIter(
+                best_iter = self._FitIter(
                     log_likelihood, log_lls, converged, means, psi, Lambda, j + 1
                 )
 

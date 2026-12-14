@@ -9,32 +9,58 @@
 
 ## Installation
 
-### Using Pixi (recommended)
+=== ":material-creation: pixi"
 
-Clone the repository and set  the workspace environment:
+    Clone the repository and set  the workspace environment:
 
-```bash
-git clone https://github.com/MarAn13/ml-algorithms.git
-cd ml-algorithms
-pixi install
-```
+    ```bash
+    git clone https://github.com/MarAn13/ml-algorithms.git
+    cd ml-algorithms
+    pixi install
+    ```
 
-### Using pip
+=== ":fontawesome-brands-python: pip"
 
-Clone the repository and install the package in editable mode into any Python 3.14+ environment:
+    Clone the repository and install the package in editable mode into any Python 3.14+ environment:
 
-```bash
-git clone https://github.com/MarAn13/ml-algorithms.git
-cd ml-algorithms
-pip install -e .
-```
+    ```bash
+    git clone https://github.com/MarAn13/ml-algorithms.git
+    cd ml-algorithms
+    pip install -e .
+    ```
 
 ---
 
 ## Development & Testing
 
-Run the test suite and linter with Pixi:
+=== "Full Suite"
 
-```bash
-pixi run -e test test-pytest
-```
+    Run all tests and linters in the Pixi test environment:
+
+    ```bash
+    pixi run test
+    ```
+
+=== "Pytest"
+    
+    Execute unit tests only:
+
+    ```bash
+    pixi run test-pytest
+    ```
+
+=== "Format & Lint"
+    
+    Check formatting and lint rules with Ruff:
+
+    ```bash
+    pixi run test-ruff
+    ```
+
+=== "Docs"
+
+    Preview the documentation locally with live reload:
+
+    ```bash
+    pixi run -e docs docs-serve
+    ```

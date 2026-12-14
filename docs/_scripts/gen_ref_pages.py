@@ -85,15 +85,15 @@ def main() -> None:
         shutil.rmtree(API_DIR)
     API_DIR.mkdir(parents=True)
 
-    # top-level docs/.nav.yml sets exact tab titles ("Home" and "API")
+    # top-level docs/.nav.yml sets exact tab titles
     (DOCS_DIR / ".nav.yml").write_text(
-        "nav:\n  - Home: index.md\n  - API: api/\n",
+        "nav:\n  - Overview: index.md\n  - API: api/\n  - Contributing: contributing.md\n",
         encoding="utf-8",
     )
 
     # top-level API tab landing page
     (API_DIR / "index.md").write_text(
-        "# API Reference\n\n::: mlkit\n    options:\n      members: false\n",
+        "# API\n\n::: mlkit\n    options:\n      members: false\n",
         encoding="utf-8",
     )
 
