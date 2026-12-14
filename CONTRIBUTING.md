@@ -170,15 +170,20 @@ def predict_with_precision(
 All environment, testing, and documentation tasks are managed through **Pixi** (`pyproject.toml`):
 
 1. **Linting & Formatting (`ruff`):**
-   - Enforces an 88-character line limit on Python code and formats embedded doctest blocks.
-   - Enforces Google-style docstring structure, while ignoring `E501` on prose so Markdown tables, URLs, and LaTeX blocks remain intact.
-   - Run `ruff` (or rely on Ruff in VS Code) to format according to the style guide.
+   
+    - Enforces an 88-character line limit on Python code and formats embedded doctest blocks.
+    - Enforces Google-style docstring structure, while ignoring `E501` on prose so Markdown tables, URLs, and LaTeX blocks remain intact.
+    - Run `ruff` (or rely on Ruff in VS Code) to format according to the style guide.
+
 2. **Static Type Checking (`pyright`):**
-   - Run `pyright` (or rely on Pylance in VS Code) to verify strict attribute and signature annotations across `mlkit`.
+   
+    - Run `pyright` (or rely on Pylance in VS Code) to verify strict attribute and signature annotations across `mlkit`.
+
 3. **Testing (`pytest`):**
-   - Run `pixi run test-pytest` to execute `pytest` suites.
-   - Run `pixi run test-ruff` to execute Ruff lint and format checks.
-   - Run `pixi run test` to execute all the checks relevant before committing.
+    - Run `pixi run test-pytest` to execute `pytest` suites.
+    - Run `pixi run test-ruff` to execute Ruff lint and format checks.
+    - Run `pixi run test` to execute all the checks relevant before committing.
+
 4. **Documentation (`zensical`):**
-   - Run `pixi run docs-serve` to preview live API documentation locally.
-   - Run `pixi run docs-build` to verify a strict, warning-free build.
+    - Run `pixi run docs-serve` to preview live API documentation locally.
+    - Run `pixi run docs-build` to verify a strict, warning-free build.
