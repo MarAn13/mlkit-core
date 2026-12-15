@@ -2,10 +2,12 @@ import importlib
 import inspect
 import pkgutil
 import shutil
-import subprocess
 from pathlib import Path
 
+import nbformat
 from bs4 import BeautifulSoup
+from nbconvert import MarkdownExporter
+from nbconvert.writers import FilesWriter
 
 import mlkit
 
@@ -107,26 +109,18 @@ def build_examples() -> None:
 
     nav_lines = ["nav:", "  - index.md"]
 
+    exporter = MarkdownExporter()
+    writer = FilesWriter(build_directory=str(NOTEBOOKS_DIR))
+
     for stem, title in NOTEBOOK_TITLES.items():
         nb_path = NOTEBOOKS_SOURCE / f"{stem}.ipynb"
         if not nb_path.exists():
             continue
 
-        subprocess.run(
-            [
-                "jupyter",
-                "nbconvert",
-                "--to",
-                "markdown",
-                str(nb_path),
-                "--output-dir",
-                str(NOTEBOOKS_DIR),
-            ],
-            check=True,
-        )
+        nb_node = nbformat.read(nb_path, as_version=4)
+        body, resources = exporter.from_notebook_node(nb_node)
 
-        md_file = NOTEBOOKS_DIR / f"{stem}.md"
-        soup = BeautifulSoup(md_file.read_text(encoding="utf-8"), "html.parser")
+        soup = BeautifulSoup(body, "html.parser")
 
         # remove nbconvert's hardcoded <style scoped> blocks
         for style_tag in soup.find_all("style", scoped=True):
@@ -136,6 +130,7 @@ def build_examples() -> None:
         for table in soup.find_all("table"):
             # strip legacy HTML attributes
             table.attrs.pop("border", None)
+            table.attrs.pop("class", None)
 
             # skip if already wrapped
             if table.find_parent(class_="md-typeset__scrollwrap"):
@@ -146,7 +141,7 @@ def build_examples() -> None:
             table.wrap(scrollwrap)
             table.wrap(tablewrap)
 
-        md_file.write_text(str(soup), encoding="utf-8")
+        writer.write(str(soup), resources, notebook_name=stem)
         nav_lines.append(f"  - {title}: {stem}.md")
 
     (NOTEBOOKS_DIR / ".nav.yml").write_text(
