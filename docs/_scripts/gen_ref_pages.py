@@ -2,7 +2,10 @@ import importlib
 import inspect
 import pkgutil
 import shutil
+import subprocess
 from pathlib import Path
+
+from bs4 import BeautifulSoup
 
 import mlkit
 
@@ -80,6 +83,77 @@ def build_module_docs(
     return nav_lines
 
 
+NOTEBOOKS_SOURCE = Path("notebooks")
+NOTEBOOKS_DIR = DOCS_DIR / "notebooks"
+
+NOTEBOOK_TITLES = {
+    "datasets": "Datasets & EDA",
+    "estimators": "Estimators",
+    "benchmark": "Benchmark",
+}
+
+
+def build_examples() -> None:
+    NOTEBOOKS_DIR.mkdir(parents=True, exist_ok=True)
+
+    # remove previously generated notebook outputs (preserving static index.md)
+    for stem in NOTEBOOK_TITLES:
+        generated_md = NOTEBOOKS_DIR / f"{stem}.md"
+        if generated_md.exists():
+            generated_md.unlink()
+        generated_files = NOTEBOOKS_DIR / f"{stem}_files"
+        if generated_files.exists():
+            shutil.rmtree(generated_files)
+
+    nav_lines = ["nav:", "  - index.md"]
+
+    for stem, title in NOTEBOOK_TITLES.items():
+        nb_path = NOTEBOOKS_SOURCE / f"{stem}.ipynb"
+        if not nb_path.exists():
+            continue
+
+        subprocess.run(
+            [
+                "jupyter",
+                "nbconvert",
+                "--to",
+                "markdown",
+                str(nb_path),
+                "--output-dir",
+                str(NOTEBOOKS_DIR),
+            ],
+            check=True,
+        )
+
+        md_file = NOTEBOOKS_DIR / f"{stem}.md"
+        soup = BeautifulSoup(md_file.read_text(encoding="utf-8"), "html.parser")
+
+        # remove nbconvert's hardcoded <style scoped> blocks
+        for style_tag in soup.find_all("style", scoped=True):
+            style_tag.decompose()
+
+        # clean up tables and wrap for horizontal scrolling
+        for table in soup.find_all("table"):
+            # strip legacy HTML attributes
+            table.attrs.pop("border", None)
+
+            # skip if already wrapped
+            if table.find_parent(class_="md-typeset__scrollwrap"):
+                continue
+
+            scrollwrap = soup.new_tag("div", attrs={"class": "md-typeset__scrollwrap"})
+            tablewrap = soup.new_tag("div", attrs={"class": "md-typeset__table"})
+            table.wrap(scrollwrap)
+            table.wrap(tablewrap)
+
+        md_file.write_text(str(soup), encoding="utf-8")
+        nav_lines.append(f"  - {title}: {stem}.md")
+
+    (NOTEBOOKS_DIR / ".nav.yml").write_text(
+        "\n".join(nav_lines) + "\n", encoding="utf-8"
+    )
+
+
 def main() -> None:
     if API_DIR.exists():
         shutil.rmtree(API_DIR)
@@ -87,9 +161,15 @@ def main() -> None:
 
     # top-level docs/.nav.yml sets exact tab titles
     (DOCS_DIR / ".nav.yml").write_text(
-        "nav:\n  - Overview: index.md\n  - API: api/\n  - Contributing: contributing.md\n",
+        "nav:\n"
+        "   - Overview: index.md\n"
+        "   - API: api/\n"
+        "   - Examples: notebooks/\n"
+        "   - Contributing: contributing.md\n",
         encoding="utf-8",
     )
+
+    build_examples()
 
     # top-level API tab landing page
     (API_DIR / "index.md").write_text(
