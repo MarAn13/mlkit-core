@@ -9,6 +9,12 @@
 
 ## Installation
 
+### Package distribution
+
+...
+
+### From source
+
 === ":material-creation: pixi"
 
     Clone the repository and set  the workspace environment:

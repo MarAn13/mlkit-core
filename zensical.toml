@@ -17,12 +17,13 @@ _scripts/
 
 extra_javascript = [
   "javascripts/mathjax.js",
-  "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js",
+  "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"
 ]
 
 [project.theme]
 variant = "modern"
-icon.logo = "lucide/brain-circuit"
+logo = "assets/icon.svg"
+favicon = "assets/icon.svg"
 icon.repo = "fontawesome/brands/github"
 
 features = [
