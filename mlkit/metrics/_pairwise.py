@@ -1,3 +1,5 @@
+from typing import Any
+
 import numpy as np
 from numba import njit, prange
 from numpy.typing import ArrayLike
@@ -11,7 +13,7 @@ def pairwise_distances(
     x: ArrayLike,
     y: ArrayLike | None = None,
     metric: MetricType = "euclidean",
-    **kwargs,
+    **kwargs: Any,
 ) -> Float2D:
     """Compute the distance matrix from a feature array `x` and optional `y`.
 
