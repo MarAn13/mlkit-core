@@ -36,12 +36,8 @@ jobs:
           cache: true
           environments: test
           
-      # check the code style
-      #- name: Lint check (Ruff)
-      #  run: pixi run -e test ruff check mlkit/
-
-      - name: Run pytest
-        run: pixi run test-pytest
+      - name: Run tests
+        run: pixi run test
 
   docs-check:
     name: Verify docs build (Ubuntu)
