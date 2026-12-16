@@ -78,7 +78,8 @@ def rand_index(labels_true: ArrayLike, labels_pred: ArrayLike) -> float:
     sums_true = ct.sum(axis=1)
     sums_pred = ct.sum(axis=0)
 
-    _comb2 = lambda x: x * (x - 1) // 2
+    def _comb2(x):
+        return x * (x - 1) // 2
 
     comb_true = _comb2(sums_true).sum()
     comb_pred = _comb2(sums_pred).sum()
@@ -116,7 +117,8 @@ def adjusted_rand_index(labels_true: ArrayLike, labels_pred: ArrayLike) -> float
     a = ct.sum(axis=1)
     b = ct.sum(axis=0)
 
-    _comb2 = lambda x: x * (x - 1) // 2
+    def _comb2(x):
+        return x * (x - 1) // 2
 
     sum_comb_n = _comb2(ct).sum()
     sum_comb_a = _comb2(a).sum()
@@ -203,7 +205,8 @@ def adjusted_mutual_information(
 
     # fast log-factorial computation
     # ln(n!) = math.lgamma(n+1)
-    ln_fact = lambda x: math.lgamma(x + 1)
+    def _ln_fact(x):
+        return math.lgamma(x + 1)
 
     emi = 0.0
     for i in range(R):
@@ -217,16 +220,16 @@ def adjusted_mutual_information(
 
             for n_ij in range(start, end + 1):
                 fact_part = (
-                    ln_fact(a[i])
-                    + ln_fact(b[j])
-                    + ln_fact(n_samples - a[i])
-                    + ln_fact(n_samples - b[j])
+                    _ln_fact(a[i])
+                    + _ln_fact(b[j])
+                    + _ln_fact(n_samples - a[i])
+                    + _ln_fact(n_samples - b[j])
                     - (
-                        ln_fact(n_samples)
-                        + ln_fact(n_ij)
-                        + ln_fact(a[i] - n_ij)
-                        + ln_fact(b[j] - n_ij)
-                        + ln_fact(n_samples - a[i] - b[j] + n_ij)
+                        _ln_fact(n_samples)
+                        + _ln_fact(n_ij)
+                        + _ln_fact(a[i] - n_ij)
+                        + _ln_fact(b[j] - n_ij)
+                        + _ln_fact(n_samples - a[i] - b[j] + n_ij)
                     )
                 )
 

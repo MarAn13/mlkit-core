@@ -893,7 +893,7 @@ class ExponentialLoss(BaseLoss[Float1D]):
         `y_pred = expit(2 * raw_prediction)`
 
     For a given sample $x_i$, the exponential loss is defined as:
-    
+
     $$
     \operatorname{loss}(x_i) = \text{y\_true}_i \cdot \exp(-\text{raw\_prediction}_i) + (1.0 - \text{y\_true}_i) \cdot \exp(\text{raw\_prediction}_i)
     $$

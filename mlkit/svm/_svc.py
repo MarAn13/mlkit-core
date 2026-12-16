@@ -244,6 +244,7 @@ class _SVCBinary(BaseClassifier, DecisionFunctionMixin, BaseSVM):
         Args:
             i: Index of the first selected Lagrange multiplier.
             cached_kernel: Precomputed Gram matrix (kernel) of shape `(n_samples, n_samples)`.
+            y: Target values `{-1, 1}` of shape `(n_samples,)`.
             alphas: Lagrange multipliers of shape `(n_samples,)`.
             intercept: Intercept term.
             C: Regularization bounds of shape `(n_samples,)`.
