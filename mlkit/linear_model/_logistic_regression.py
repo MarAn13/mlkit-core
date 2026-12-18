@@ -35,7 +35,7 @@ from mlkit.utils._typing import (
 )
 from mlkit.utils._validation import Interval
 
-from ._ops import init_batch_size, line_search
+from ._ops import Penalty, init_batch_size, line_search
 
 logger = logging.getLogger(__name__)
 
@@ -228,24 +228,12 @@ class LogisticRegression(
 
         n_features_X = X.shape[1]
 
-        sw_sum = sample_weight.sum()
-        reg_strength = 1.0 / (self.C * sw_sum)
-
-        match self.penalty:
-            case None:
-                penalty_cost = lambda w: 0.0
-                penalty_grad = lambda w: 0.0
-                penalty_hessian = 0.0
-            case "l2":
-                penalty_cost = lambda w: 0.5 * reg_strength * np.sum(w**2)
-                penalty_grad = lambda w: reg_strength * w
-                penalty_hessian = reg_strength
-            case _:
-                raise ValueError("Newton-Raphson solver doesn't support L1 penalty")
+        sw_sum = float(sample_weight.sum())
+        penalty = Penalty.from_C(self.penalty, self.C * sw_sum)
 
         def _objective_fn(b: Float1D, w: Float2D) -> float:
             logits = self._raw_decision_function(x, intercept=b, theta=w)
-            return float(self.loss_(y, logits, sample_weight)) + penalty_cost(w)
+            return float(self.loss_(y, logits, sample_weight)) + penalty.cost(w)
 
         # preallocate solver buffers
         raw_grad = np.empty((n_samples, self.n_components_), dtype=np.float64)
@@ -285,7 +273,7 @@ class LogisticRegression(
             else:
                 y_logits = self._raw_decision_function(X)
 
-            cost = self.loss_(y, y_logits, sample_weight) + penalty_cost(self.theta_)
+            cost = self.loss_(y, y_logits, sample_weight) + penalty.cost(self.theta_)
 
             self.loss_.gradient_hessian(
                 y_true=y,
@@ -298,9 +286,9 @@ class LogisticRegression(
             grad[:] = safe_divide(X.T @ raw_grad, sw_sum)
 
             if self.fit_intercept:
-                grad[1:] += penalty_grad(self.theta_.T)
+                grad[1:] += penalty.grad(self.theta_.T)
             else:
-                grad += penalty_grad(self.theta_.T)
+                grad += penalty.grad(self.theta_.T)
 
             for k in range(self.n_components_):
                 # project into feature space
@@ -313,11 +301,12 @@ class LogisticRegression(
 
                 if self.fit_intercept:
                     H_k[np.arange(1, n_features_X), np.arange(1, n_features_X)] += (
-                        penalty_hessian
+                        penalty.hessian()
                     )
+
                 else:
                     H_k[np.arange(n_features_X), np.arange(n_features_X)] += (
-                        penalty_hessian
+                        penalty.hessian()
                     )
 
                 newton_step[:, k] = (np.linalg.pinv(H_k) @ grad[:, k]).ravel()
@@ -392,24 +381,8 @@ class LogisticRegression(
         else:
             X = x
 
-        sw_sum = sample_weight.sum()
-        reg_strength = 1.0 / (self.C * sw_sum)
-
-        match self.penalty:
-            case None:
-                penalty_cost = lambda w: 0.0
-                penalty_grad = lambda w: 0.0
-                penalty_proximal_step = lambda w, _: w
-            case "l1":
-                penalty_cost = lambda w: reg_strength * np.abs(w).sum()
-                penalty_grad = lambda w: 0.0
-                penalty_proximal_step = lambda w, threshold: (
-                    np.sign(w) * np.maximum(np.abs(w) - threshold, 0.0)
-                )
-            case "l2":
-                penalty_cost = lambda w: 0.5 * reg_strength * np.sum(w**2)
-                penalty_grad = lambda w: reg_strength * w
-                penalty_proximal_step = lambda w, _: w
+        sw_sum = float(sample_weight.sum())
+        penalty = Penalty.from_C(self.penalty, self.C * sw_sum)
 
         # preallocate batch buffers
         full_loss = np.empty(self.batch_size_, dtype=np.float64)
@@ -474,24 +447,24 @@ class LogisticRegression(
                 grad = b_X.T @ full_raw_grad[:b_len]
                 grad[:] = safe_divide(grad, b_w.sum())
 
-                batch_ratio = b_w.sum() / sw_sum
+                batch_ratio = float(b_w.sum() / sw_sum)
 
                 if self.fit_intercept:
                     self.intercept_ -= self.eta_ * grad[0]
                     self.theta_ -= self.eta_ * (
-                        grad[1:].T + penalty_grad(self.theta_) * batch_ratio
+                        grad[1:].T + penalty.grad(self.theta_) * batch_ratio
                     )
                 else:
                     self.theta_ -= self.eta_ * (
-                        grad.T + penalty_grad(self.theta_) * batch_ratio
+                        grad.T + penalty.grad(self.theta_) * batch_ratio
                     )
 
                 # proximal step for L1, identity otherwise
-                self.theta_[:] = penalty_proximal_step(
-                    self.theta_, self.eta_ * reg_strength * batch_ratio
+                self.theta_[:] = penalty.proximal_step(
+                    self.theta_, self.eta_ * penalty.reg_strength * batch_ratio
                 )
 
-            cost = cost / sw_sum + penalty_cost(self.theta_)
+            cost = cost / sw_sum + penalty.cost(self.theta_)
             # stopping criterion
             if cost < best_cost:
                 if cost < best_cost - self.tol:

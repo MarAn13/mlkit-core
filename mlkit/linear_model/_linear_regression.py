@@ -17,7 +17,7 @@ from mlkit.utils._typing import (
 )
 from mlkit.utils._validation import Interval
 
-from ._ops import init_batch_size
+from ._ops import Penalty, init_batch_size
 
 logger = logging.getLogger(__name__)
 
@@ -230,22 +230,7 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
         else:
             X = x
 
-        match self.penalty:
-            case "l1":
-                penalty_cost = lambda w: (1.0 / self.C) * np.abs(w).sum()
-                # penalty_grad = lambda w: (1.0 / self.C) * np.sign(w)
-                penalty_grad = lambda w: 0.0
-                penalty_proximal_step = lambda w, threshold: (
-                    np.sign(w) * np.maximum(np.abs(w) - threshold, 0.0)
-                )
-            case "l2":
-                penalty_cost = lambda w: (0.5 / self.C) * np.dot(w, w)
-                penalty_grad = lambda w: (1.0 / self.C) * w
-                penalty_proximal_step = lambda w, _: w
-            case None:
-                penalty_cost = lambda w: 0.0
-                penalty_grad = lambda w: 0.0
-                penalty_proximal_step = lambda w, _: w
+        penalty = Penalty.from_C(self.penalty, self.C)
 
         indices = np.arange(n_samples)
         # take all data (with possible incomplete latest batch)
@@ -305,17 +290,17 @@ class LinearRegression(BaseRegressor, _RandomStateMixin, _VerboseMixin):
                 if self.fit_intercept:
                     self.intercept_ -= eta * grad[0]
                     self.theta_ -= eta * (
-                        grad[1:] + penalty_grad(self.theta_) / n_batches
+                        grad[1:] + penalty.grad(self.theta_) / n_batches
                     )
                 else:
-                    self.theta_ -= eta * (grad + penalty_grad(self.theta_) / n_batches)
+                    self.theta_ -= eta * (grad + penalty.grad(self.theta_) / n_batches)
 
                 # proximal step for L1, identity otherwise
-                self.theta_[:] = penalty_proximal_step(
+                self.theta_[:] = penalty.proximal_step(
                     self.theta_, eta / (self.C * n_batches)
                 )
 
-            cost = cost / sample_weight.sum() + penalty_cost(self.theta_)
+            cost = cost / sample_weight.sum() + penalty.cost(self.theta_)
             # stopping creterion
             if cost < best_cost:
                 if cost < best_cost - self.tol:

@@ -159,6 +159,14 @@ class BaggingClassifier(
         scores = np.zeros((n_samples, self.n_classes_), dtype=np.float64)
         scores_votes = np.zeros(n_samples, dtype=np.int64)
 
+        # used when estimator supports confidence scores
+        def _decision_as_scores(est: BaseClassifier, x_sub: Float2D) -> Float2D:
+            return getattr(est, "decision_function")(x_sub)
+
+        # used when estimator doesnt support confidence scores but supports probability estimation
+        def _proba_as_scores(est: BaseClassifier, x_sub: Float2D) -> Float2D:
+            return getattr(est, "predict_proba")(x_sub)
+
         # used when estimator has only predict method
         def _predict_as_scores(est: BaseClassifier, x_sub: Float2D) -> Float2D:
             preds = est.predict(x_sub)
@@ -168,9 +176,9 @@ class BaggingClassifier(
             return one_hot
 
         if hasattr(self.estimator_, "decision_function"):
-            score_fn = lambda est, x_sub: getattr(est, "decision_function")(x_sub)
+            score_fn = _decision_as_scores
         elif hasattr(self.estimator_, "predict_proba"):
-            score_fn = lambda est, x_sub: getattr(est, "predict_proba")(x_sub)
+            score_fn = _proba_as_scores
         else:
             score_fn = _predict_as_scores
 

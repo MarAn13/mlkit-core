@@ -284,7 +284,7 @@ def make_moons(
     noise: float | None = None,
     shuffle: bool = True,
     random_state: RandomStateType = None,
-):
+) -> tuple[Float2D, Int1D]:
     """Generate two interleaving half circles in 2D.
 
     Args:

@@ -87,7 +87,7 @@ def make_friedman1(
     *,
     noise: float = 0.0,
     random_state: RandomStateType = None,
-):
+) -> tuple[Float2D, Float1D]:
     """Generate the "Friedman #1" regression problem.
 
     Inputs `x` are independent features uniformly distributed on the interval `[0, 1]`.
@@ -142,7 +142,7 @@ def make_friedman2(
     *,
     noise: float = 0.0,
     random_state: RandomStateType = None,
-):
+) -> tuple[Float2D, Float1D]:
     """Generate the "Friedman #2" regression problem.
 
     Inputs `x` are 4 independent features uniformly distributed on the intervals:
@@ -200,7 +200,7 @@ def make_friedman3(
     *,
     noise: float = 0.0,
     random_state: RandomStateType = None,
-):
+) -> tuple[Float2D, Float1D]:
     """Generate the "Friedman #3" regression problem.
 
     Inputs `x` are 4 independent features uniformly distributed on the intervals:

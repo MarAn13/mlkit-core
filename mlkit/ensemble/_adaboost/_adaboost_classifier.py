@@ -38,7 +38,7 @@ class AdaBoostClassifier(
 
     Args:
         estimator: The base estimator from which the boosted ensemble is built. Support for sample weighting is required, as well as proper `classes_` and `n_classes_` attributes. If `None`, then the base estimator is `DecisionTreeClassifier` initialized with `max_depth=1`.
-        n_estimators The maximum number of estimators at which boosting is terminated. In case of perfect fit, the learning procedure is stopped early.
+        n_estimators: The maximum number of estimators at which boosting is terminated. In case of perfect fit, the learning procedure is stopped early.
         learning_rate: Weight applied to each classifier at each boosting iteration. A higher learning rate increases the contribution of each classifier. There is a trade-off between the `learning_rate` and `n_estimators` parameters.
         random_state: Controls the randomness of the estimator.
         verbose: Verbosity level.

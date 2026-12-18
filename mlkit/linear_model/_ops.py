@@ -1,4 +1,6 @@
 from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal, Self
 
 import numpy as np
 
@@ -53,7 +55,7 @@ def line_search(
         Tuple of `(alpha, new_cost)` where `alpha` is the accepted step size and `new_cost` is the objective value at the updated parameters.
 
     References:
-        - Backtracking line search. (2026). In Wikipedia. 
+        - Backtracking line search. (2026). In Wikipedia.
           [Wikipedia](https://en.wikipedia.org/w/index.php?title=Backtracking_line_search&oldid=1380951903#Algorithm)
     """
     m = (grad * -step).sum()
@@ -77,3 +79,63 @@ def line_search(
         alpha *= tau
 
     return alpha, cand_cost
+
+
+@dataclass(frozen=True, slots=True)
+class Penalty:
+    r"""Regularization penalty strategy for linear and generalized linear models.
+
+    Args:
+        kind: Type of regularization norm to apply.
+        reg_strength: Non-negative regularization strength multiplier ($\lambda$).
+    """
+
+    kind: Literal["l1", "l2", None]
+    reg_strength: float
+
+    def __post_init__(self) -> None:
+        if self.kind not in (None, "l1", "l2"):
+            raise ValueError(f"Unsupported penalty: {self.kind!r}")
+        if self.reg_strength < 0.0:
+            raise ValueError("reg_strength must be non-negative")
+
+    @classmethod
+    def from_C(cls, kind: Literal["l1", "l2", None], C: float) -> Self:
+        if kind is not None and C <= 0.0:
+            raise ValueError("C must be strictly positive when penalty is set")
+
+        return cls(kind=kind, reg_strength=0.0 if kind is None else 1.0 / C)
+
+    def cost(self, w: Float1D | Float2D) -> float:
+        match self.kind:
+            case None:
+                return 0.0
+            case "l1":
+                return float(self.reg_strength * np.abs(w).sum())
+            case "l2":
+                return float(0.5 * self.reg_strength * np.sum(w**2))
+
+    def grad(self, w: Float1D | Float2D) -> Float1D | Float2D | float:
+        match self.kind:
+            case "l2":
+                return self.reg_strength * w
+            case None | "l1":
+                return 0.0
+
+    def proximal_step(
+        self, w: Float1D | Float2D, threshold: float
+    ) -> Float1D | Float2D:
+        match self.kind:
+            case "l1":
+                return np.sign(w) * np.maximum(np.abs(w) - threshold, 0.0)
+            case None | "l2":
+                return w
+
+    def hessian(self) -> float:
+        match self.kind:
+            case None:
+                return 0.0
+            case "l1":
+                raise ValueError("Newton-Raphson solver doesn't support L1 penalty")
+            case "l2":
+                return self.reg_strength

@@ -129,7 +129,7 @@ def _unwrap_alias(alias: Any) -> Any:
 
 
 def _check_numpy_generic(val: Any, shape_arg: Any, dtype_arg: Any) -> bool:
-    "Validate generic `np.ndarray` shape and dtypes."
+    """Validate generic `np.ndarray` shape and dtypes."""
     if not isinstance(val, np.ndarray):
         return False
 

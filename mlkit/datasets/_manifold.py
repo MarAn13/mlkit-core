@@ -1,7 +1,7 @@
 import numpy as np
 
 from mlkit.utils._ops import safe_divide
-from mlkit.utils._typing import RandomStateType
+from mlkit.utils._typing import Float1D, Float2D, RandomStateType
 from mlkit.utils._validation import Interval, validate_params
 
 
@@ -25,7 +25,7 @@ def make_spiral(
     b: float = 1.0,
     noise: float | None = None,
     random_state: RandomStateType = None,
-):
+) -> tuple[Float2D, Float1D]:
     """Generate a general spiral in 3D.
 
     Args:
@@ -82,7 +82,7 @@ def make_swiss_roll(
     noise: float | None = None,
     hole: bool = False,
     random_state: RandomStateType = None,
-):
+) -> tuple[Float2D, Float1D]:
     """Generate a swiss roll dataset in 3D.
 
     Args:
@@ -156,7 +156,7 @@ def make_s_curve(
     *,
     noise: float | None = None,
     random_state: RandomStateType = None,
-):
+) -> tuple[Float2D, Float1D]:
     """Generate an S curve in 3D.
 
     Args:
