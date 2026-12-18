@@ -126,7 +126,7 @@ graphviz = "*"
 python-graphviz = "*"
 
 [tool.pixi.feature.docs.pypi-dependencies]
-zensical = ">=0.1.0"
+zensical = ">=0.1.7"
 mkdocstrings = { version = "*", extras = ["python"] }
 nbconvert = "*"
 jupytext = "*"

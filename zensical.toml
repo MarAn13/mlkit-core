@@ -93,6 +93,7 @@ emoji_index = "zensical.extensions.emoji.twemoji"
 emoji_generator = "zensical.extensions.emoji.to_svg"
 
 [project.markdown_extensions.pymdownx.snippets]
+[project.markdown_extensions.attr_list]
 
 # enable native directory-based navigation (.nav.yml)
 [project.plugins.awesome-nav]
@@ -104,6 +105,10 @@ inventories = [
   "https://numpy.org/doc/stable/objects.inv",
   "https://docs.scipy.org/doc/scipy/objects.inv"
 ]
+
+[project.plugins.mkdocs-jupyter]
+execute = false # disable interactive notebook execution (use pre-run in the script)
+include_source = true # expose notebook source via `page.nb_url`
 
 [project.plugins.mkdocstrings.handlers.python.options]
 docstring_style = "google"
