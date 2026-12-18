@@ -110,6 +110,14 @@ inventories = [
 execute = false # disable interactive notebook execution (use pre-run in the script)
 include_source = true # expose notebook source via `page.nb_url`
 
+# only works for .md images
+# [project.plugins.glightbox]
+# auto = true # automatically enables click-to-zoom on all images without manual attributes
+# auto_caption = true # uses the image's alt text as the caption
+# caption_position = "bottom"
+# zoomable = true # allows pinch/scroll zooming inside the opened view
+# draggable = true # allows pan/drag around a zoomed-in image
+
 [project.plugins.mkdocstrings.handlers.python.options]
 docstring_style = "google"
 show_root_heading = true
