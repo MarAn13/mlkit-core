@@ -26,7 +26,7 @@ def get_github_source_link(obj: object) -> str:
         lines, start_line = inspect.getsourcelines(obj)
         end_line = start_line + len(lines) - 1
         url = f"{GITHUB_BLOB_URL}/{rel_path}#L{start_line}-L{end_line}"
-        return f"[:octicons-mark-github-16: View source on GitHub]({url}){{ target=_blank }}\n\n"
+        return f"[:octicons-mark-github-16: Source]({url}){{ target=_blank }}\n\n"
     except OSError, TypeError, ValueError:
         return ""
 
