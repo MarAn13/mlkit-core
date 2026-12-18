@@ -5,11 +5,9 @@
 !!! warning "Educational & Research Use Only"
     `mlkit` is designed for learning, experimentation, and transparent algorithm study - **not** for large-scale production workloads. Its internals rely on pure Python, NumPy and selective Numba JIT acceleration rather than low-level C++/Rust backends, so training and inference will not scale to massive datasets like production libraries.
 
----
-
 ## Installation
 
-### Package distribution
+### From package distribution
 
 ...
 
@@ -17,7 +15,7 @@
 
 === ":material-creation: pixi"
 
-    Clone the repository and set  the workspace environment:
+    Clone the repository and set the workspace environment:
 
     ```bash
     git clone https://github.com/MarAn13/ml-algorithms.git
@@ -35,38 +33,21 @@
     pip install -e .
     ```
 
----
+## Development
 
-## Development & Testing
+To contribute, install the project from source. In general, all pre-configured tasks can be run using:
 
-=== "Full Suite"
+```bash
+pixi run <task>
+```
 
-    Run all tests and linters in the Pixi test environment:
+Testing workflows:
 
-    ```bash
-    pixi run test
-    ```
+- `test-pytest`: Run the `pytest` unit test suite.
+- `test-ruff`: Run `ruff` linting and format checks. 
+- `test`: Run the full test pipeline (`pytest` + `ruff`).
 
-=== "Pytest"
-    
-    Execute unit tests only:
+Documentation workflows:
 
-    ```bash
-    pixi run test-pytest
-    ```
-
-=== "Format & Lint"
-    
-    Check formatting and lint rules with Ruff:
-
-    ```bash
-    pixi run test-ruff
-    ```
-
-=== "Docs"
-
-    Preview the documentation locally with live reload:
-
-    ```bash
-    pixi run -e docs docs-serve
-    ```
+- `docs-serve`: Preview the documentation locally with live reload.
+- `docs-build`: Run the documentation building pipeline and check whether it runs correctly.

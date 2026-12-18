@@ -36,7 +36,7 @@ conda_pypi_map.json
 # docs
 docs/.nav.yml
 docs/api/
-docs/notebooks/*
-!docs/notebooks/index.md
+docs/examples/*
+!docs/examples/index.md
 site/
 .cache/

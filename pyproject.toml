@@ -129,6 +129,7 @@ python-graphviz = "*"
 zensical = ">=0.1.0"
 mkdocstrings = { version = "*", extras = ["python"] }
 nbconvert = "*"
+jupytext = "*"
 
 [tool.pixi.feature.docs.tasks]
 docs-gen = "python docs/_scripts/gen_ref_pages.py"
@@ -139,4 +140,4 @@ docs-build = { cmd = "zensical build --clean --strict", depends-on = ["docs-gen"
 default = { solve-group = "default" }
 test = { features = ["test"], solve-group = "default" }
 notebook = { features = ["notebook"], solve-group = "default" }
-docs = { features = ["docs"], solve-group = "default" }
+docs = { features = ["docs", "notebook"], solve-group = "default" }
