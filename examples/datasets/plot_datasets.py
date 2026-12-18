@@ -20,7 +20,7 @@ from mlkit.datasets import (
 # %% [markdown]
 # ## Classification
 #
-# Generate a noisy binary classification problem with informative features and controllable class separation using [`make_classification`][mlkit.datasets.make_classification].
+# Generate a noisy binary classification problem with informative features and controllable class separation.
 
 # %%
 x, y = make_classification(
@@ -48,9 +48,7 @@ plt.show()
 # %% [markdown]
 # ## Clustering
 #
-# Compare isotropic Gaussian clusters ([`make_blobs`][mlkit.datasets.make_blobs]),
-# interleaving half-circles ([`make_moons`][mlkit.datasets.make_moons]), and
-# concentric rings ([`make_circles`][mlkit.datasets.make_circles]).
+# Compare isotropic Gaussian clusters, interleaving half-circles, and concentric rings.
 
 # %%
 fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 5))
@@ -94,8 +92,7 @@ plt.show()
 # %% [markdown]
 # ## Regression
 #
-# Generate a 1D linear regression target with additive Gaussian noise using
-# [`make_regression`][mlkit.datasets.make_regression].
+# Generate a 1D linear regression target with additive Gaussian noise.
 
 # %%
 x, y = make_regression(
@@ -118,13 +115,11 @@ plt.show()
 # %% [markdown]
 # ## 3D Manifolds
 #
-# Non-linear 3D surfaces parameterized by a 1D or 2D coordinate,
-# useful for benchmarking manifold learning and dimensionality reduction.
+# Non-linear 3D surfaces parameterized by a 1D or 2D coordinate, useful for benchmarking manifold learning and dimensionality reduction.
 #
 # ### S-Curve
 #
-# Sample points along a 3D S-shaped sheet colored by their univariate position
-# along the curve using [`make_s_curve`][mlkit.datasets.make_s_curve].
+# Sample points along a 3D S-shaped sheet colored by their univariate position along the curve.
 
 # %%
 x, t = make_s_curve(
@@ -144,8 +139,7 @@ plt.show()
 # %% [markdown]
 # ### Spiral
 #
-# Vary `n_rings` in [`make_spiral`][mlkit.datasets.make_spiral] to control the
-# number of turns around the central axis.
+# Vary `n_rings` to control the number of turns around the central axis.
 
 # %%
 n_rings = [1, 5, 10]
@@ -173,9 +167,7 @@ plt.show()
 # %% [markdown]
 # ### Swiss Roll
 #
-# Generate a rolled 2D plane with a rectangular hole (`hole=True`) using
-# [`make_swiss_roll`][mlkit.datasets.make_swiss_roll], shown in 3D space (top)
-# and unrolled intrinsic coordinates (bottom).
+# Generate a rolled 2D plane with a rectangular hole, shown in 3D space (top) and unrolled intrinsic coordinates (bottom).
 
 # %%
 fig = plt.figure(figsize=(12, 8))

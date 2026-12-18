@@ -7,12 +7,29 @@ from pathlib import Path
 
 import jupytext
 import nbformat
-from bs4 import BeautifulSoup
-from nbconvert import MarkdownExporter
-from nbconvert.preprocessors import ExecutePreprocessor
-from nbconvert.writers import FilesWriter
+from nbclient import NotebookClient
 
 import mlkit
+
+REPO_SOURCE = Path(__file__).resolve().parents[2]
+GITHUB_BLOB_URL = "https://github.com/MarAn13/ml-algorithms/blob/main"
+
+
+def get_github_source_link(obj: object) -> str:
+    """Return a Markdown link to the object's exact lines on GitHub, or empty string."""
+    try:
+        src_file = inspect.getsourcefile(obj)
+        if not src_file:
+            return ""
+
+        rel_path = Path(src_file).resolve().relative_to(REPO_SOURCE).as_posix()
+        lines, start_line = inspect.getsourcelines(obj)
+        end_line = start_line + len(lines) - 1
+        url = f"{GITHUB_BLOB_URL}/{rel_path}#L{start_line}-L{end_line}"
+        return f"[:octicons-mark-github-16: Source]({url}){{ target=_blank }}\n\n"
+    except OSError, TypeError, ValueError:
+        return ""
+
 
 DOCS_DIR = Path("docs")
 API_DIR = DOCS_DIR / "api"
@@ -26,7 +43,7 @@ def build_module_docs(
     """Recursively generate docs and `.nav.yml` entries for a module or subpackage."""
     mod = importlib.import_module(mod_name)
     mod_path = getattr(mod, "__path__", None)
-    public_all: list[str] = getattr(mod, "__all__", [])
+    public_all = getattr(mod, "__all__", [])
 
     out_dir = API_DIR / rel_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -61,8 +78,10 @@ def build_module_docs(
     has_children = bool(child_mods or leaf_members)
 
     # module/subpackage landing page (merged into section header via navigation.indexes)
+    mod_source_link = get_github_source_link(mod)
     (out_dir / "index.md").write_text(
         f"---\ntitle: {short_name}\n---\n\n"
+        f"{mod_source_link}"
         f"::: {mod_name}\n    options:\n      members: {not has_children}\n",
         encoding="utf-8",
     )
@@ -74,8 +93,12 @@ def build_module_docs(
     child_pad = " " * (indent + 4)
 
     for member in leaf_members:
+        member_obj = getattr(mod, member, None)
+        source_link = (
+            get_github_source_link(member_obj) if member_obj is not None else ""
+        )
         (out_dir / f"{member}.md").write_text(
-            f"---\ntitle: {member}\n---\n\n::: {mod_name}.{member}\n",
+            f"---\ntitle: {member}\n---\n\n{source_link}::: {mod_name}.{member}\n",
             encoding="utf-8",
         )
         nav_lines.append(f"{child_pad}- {member}: {rel_dir.as_posix()}/{member}.md")
@@ -113,47 +136,14 @@ def extract_py_title(nb_node: nbformat.NotebookNode, fallback_stem: str) -> str:
     return fallback_stem.replace("_", " ").title()
 
 
-def export_notebook_node(
-    nb_node: nbformat.NotebookNode,
-    out_dir: Path,
-    stem: str,
-    exporter: MarkdownExporter,
-    runtime_seconds: float | None = None,
-) -> None:
-    """Clean HTML artifacts, wrap tables, and write Markdown + figure assets."""
-    body, resources = exporter.from_notebook_node(nb_node)
-    soup = BeautifulSoup(body, "html.parser")
-
-    # remove nbconvert's hardcoded <style scoped> blocks
-    for style_tag in soup.find_all("style", scoped=True):
-        style_tag.decompose()
-
-    # clean up tables and wrap for horizontal scrolling
-    for table in soup.find_all("table"):
-        table.attrs.pop("border", None)
-        table.attrs.pop("class", None)
-
-        if table.find_parent(class_="md-typeset__scrollwrap"):
-            continue
-
-        scrollwrap = soup.new_tag("div", attrs={"class": "md-typeset__scrollwrap"})
-        tablewrap = soup.new_tag("div", attrs={"class": "md-typeset__table"})
-        table.wrap(scrollwrap)
-        table.wrap(tablewrap)
-
-    markdown_output = str(soup).rstrip()
-    if runtime_seconds is not None:
-        minutes, seconds = divmod(runtime_seconds, 60)
-        formatted_time = f"{int(minutes)} minutes {seconds:.2f} seconds"
-        markdown_output += (
-            f"\n\n---\n\n**Total running time of the script:** {formatted_time}\n"
-        )
-
-    writer = FilesWriter(build_directory=str(out_dir))
-    writer.write(markdown_output, resources, notebook_name=stem)
+def format_runtime(seconds: float) -> str:
+    """Format elapsed seconds into a human-readable string."""
+    minutes, secs = divmod(seconds, 60)
+    return f"{int(minutes)} minutes {secs:.2f} seconds"
 
 
-def build_notebooks(exporter: MarkdownExporter) -> None:
+def build_notebooks() -> None:
+    """Copy pre-executed .ipynb notebooks directly for Zensical's native renderer."""
     if NOTEBOOKS_DIR.exists():
         shutil.rmtree(NOTEBOOKS_DIR)
     NOTEBOOKS_DIR.mkdir(parents=True, exist_ok=True)
@@ -165,22 +155,16 @@ def build_notebooks(exporter: MarkdownExporter) -> None:
         if not nb_path.exists():
             continue
 
-        nb_node = nbformat.read(nb_path, as_version=4)
-        export_notebook_node(nb_node, NOTEBOOKS_DIR, stem, exporter)
-        nav_lines.append(f"  - {title}: {stem}.md")
+        shutil.copy2(nb_path, NOTEBOOKS_DIR / f"{stem}.ipynb")
+        nav_lines.append(f"  - {title}: {stem}.ipynb")
 
     (NOTEBOOKS_DIR / ".nav.yml").write_text(
         "\n".join(nav_lines) + "\n", encoding="utf-8"
     )
 
 
-def build_snippet_tree(
-    src_dir: Path,
-    out_dir: Path,
-    exporter: MarkdownExporter,
-    executor: ExecutePreprocessor,
-) -> list[str]:
-    """Recursively convert `# %%` Python scripts into executed Markdown pages and `.nav.yml`."""
+def build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
+    """Recursively execute `# %%` Python scripts and save as `.ipynb` with `.nav.yml`."""
     out_dir.mkdir(parents=True, exist_ok=True)
     nav_entries = []
 
@@ -189,21 +173,30 @@ def build_snippet_tree(
         nb_node = jupytext.read(py_path)
         title = extract_py_title(nb_node, py_path.stem)
 
-        t0 = time.perf_counter()
-        executor.preprocess(nb_node, {"metadata": {"path": str(py_path.parent)}})
-        elapsed = time.perf_counter() - t0
-
-        export_notebook_node(
-            nb_node, out_dir, py_path.stem, exporter, runtime_seconds=elapsed
+        start_time = time.perf_counter()
+        client = NotebookClient(
+            nb_node,
+            timeout=120,
+            kernel_name="python3",
+            resources={"metadata": {"path": str(py_path.parent)}},
         )
-        nav_entries.append(f"  - {title}: {py_path.stem}.md")
+        client.execute()
+        elapsed = time.perf_counter() - start_time
+
+        footer_md = (
+            f"---\n\n**Total running time of the script:** {format_runtime(elapsed)}"
+        )
+        nb_node.cells.append(nbformat.v4.new_markdown_cell(footer_md))
+
+        jupytext.write(nb_node, out_dir / f"{py_path.stem}.ipynb")
+        nav_entries.append(f"  - {title}: {py_path.stem}.ipynb")
 
     sub_dirs = sorted(
         d for d in src_dir.iterdir() if d.is_dir() and not d.name.startswith("_")
     )
     for sub in sub_dirs:
         sub_out = out_dir / sub.name
-        sub_nav = build_snippet_tree(sub, sub_out, exporter, executor)
+        sub_nav = build_snippet_tree(sub, sub_out)
         if sub_nav:
             (sub_out / ".nav.yml").write_text(
                 "nav:\n" + "\n".join(sub_nav) + "\n", encoding="utf-8"
@@ -214,7 +207,8 @@ def build_snippet_tree(
     return nav_entries
 
 
-def build_snippets(exporter: MarkdownExporter) -> None:
+def build_snippets() -> None:
+    """Execute `# %%` Python examples and write `.ipynb` pages and `.nav.yml`."""
     if SNIPPETS_DIR.exists():
         shutil.rmtree(SNIPPETS_DIR)
     SNIPPETS_DIR.mkdir(parents=True, exist_ok=True)
@@ -222,8 +216,7 @@ def build_snippets(exporter: MarkdownExporter) -> None:
     if not SNIPPETS_SOURCE.exists():
         return
 
-    executor = ExecutePreprocessor(timeout=120, kernel_name="python3")
-    nav_entries = build_snippet_tree(SNIPPETS_SOURCE, SNIPPETS_DIR, exporter, executor)
+    nav_entries = build_snippet_tree(SNIPPETS_SOURCE, SNIPPETS_DIR)
 
     (SNIPPETS_DIR / ".nav.yml").write_text(
         "nav:\n" + "\n".join(nav_entries) + "\n", encoding="utf-8"
@@ -231,6 +224,7 @@ def build_snippets(exporter: MarkdownExporter) -> None:
 
 
 def build_examples() -> None:
+    """Generate navigation and pages for notebooks and executable code snippets."""
     EXAMPLES_DIR.mkdir(parents=True, exist_ok=True)
 
     (EXAMPLES_DIR / ".nav.yml").write_text(
@@ -238,12 +232,12 @@ def build_examples() -> None:
         encoding="utf-8",
     )
 
-    exporter = MarkdownExporter()
-    build_notebooks(exporter)
-    build_snippets(exporter)
+    build_notebooks()
+    build_snippets()
 
 
 def main() -> None:
+    """Generate API reference, example pages, and `.nav.yml` files for Zensical."""
     if API_DIR.exists():
         shutil.rmtree(API_DIR)
     API_DIR.mkdir(parents=True)
