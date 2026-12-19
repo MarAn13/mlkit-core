@@ -70,7 +70,6 @@ accent = "indigo"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
 
-# markdown extensions (MathJax 4, collapsible References, code tabs, syntax highlighting)
 [project.markdown_extensions.admonition]
 [project.markdown_extensions.pymdownx.details]
 
