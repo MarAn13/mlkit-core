@@ -88,6 +88,42 @@ def _fit_context(func: Callable) -> Callable:
     return wrapper
 
 
+@functools.cache
+def _get_param_names(cls: type) -> tuple[str, ...]:
+    """Extract hyperparameter names from an estimator's `__init__` signature.
+
+    Args:
+        cls: The estimator class whose `__init__` parameters will be extracted.
+
+    Returns:
+        Tuple of hyperparameter names.
+    """
+    sig = inspect.signature(cls.__init__)
+    return tuple(
+        name
+        for name, param in sig.parameters.items()
+        if param.kind
+        not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)  # exclude *args and **kwargs
+    )
+
+
+def _clone_value(val: Any) -> Any:
+    """Recursively clone an estimator parameter value.
+
+    Args:
+        val: The hyperparameter value or nested estimator to clone.
+
+    Returns:
+        An independent, unfitted copy of the provided parameter value.
+    """
+    if isinstance(val, BaseEstimator):
+        return val.clone()
+    if isinstance(val, (list, tuple)):
+        return type(val)(_clone_value(item) for item in val)
+
+    return copy.deepcopy(val)
+
+
 # --- Protocols ---
 
 
@@ -228,12 +264,7 @@ class BaseEstimator(ABC):
 
     def get_params(self) -> dict[str, Any]:
         """Get hyperparameters for this estimator from `__init__` signature."""
-        sig = inspect.signature(self.__init__)
-        return {
-            name: getattr(self, name)
-            for name, param in sig.parameters.items()
-            if param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)
-        }
+        return {name: getattr(self, name) for name in _get_param_names(type(self))}
 
     def set_params(self, **params: Any) -> Self:
         """Set hyperparameters on this estimator and return `self`."""
@@ -246,18 +277,9 @@ class BaseEstimator(ABC):
             setattr(self, key, value)
         return self
 
-    @staticmethod
-    def _clone_value(val: Any) -> Any:
-        if isinstance(val, BaseEstimator):
-            return val.clone()
-        if isinstance(val, (list, tuple)):
-            return type(val)(BaseEstimator._clone_value(item) for item in val)
-
-        return copy.deepcopy(val)
-
     def clone(self) -> Self:
         """Return an unfitted copy of the estimator with identical hyperparameters."""
-        params = {k: self._clone_value(v) for k, v in self.get_params().items()}
+        params = {k: _clone_value(v) for k, v in self.get_params().items()}
         return type(self)(**params)
 
     @validate_params({"filepath": [str]})
