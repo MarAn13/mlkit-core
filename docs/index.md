@@ -13,41 +13,35 @@
 
 ### From source
 
-=== ":material-creation: pixi"
+Clone the repository and set up the development environment with [Pixi](https://pixi.sh):
 
-    Clone the repository and set the workspace environment:
-
-    ```bash
-    git clone https://github.com/MarAn13/ml-algorithms.git
-    cd ml-algorithms
-    pixi install
-    ```
-
-=== ":fontawesome-brands-python: pip"
-
-    Clone the repository and install the package in editable mode into any Python 3.14+ environment:
-
-    ```bash
-    git clone https://github.com/MarAn13/ml-algorithms.git
-    cd ml-algorithms
-    pip install -e .
-    ```
+```bash
+git clone https://github.com/MarAn13/ml-algorithms.git
+cd ml-algorithms
+pixi install
+```
 
 ## Development
 
-To contribute, install the project from source. In general, all pre-configured tasks can be run using:
+The workspace is split into four environments, which Pixi resolves automatically when running pre-configured tasks:
+- `default`: Core framework environment.
+- `test`: Environment for running the `pytest` suite.
+- `notebook`: Environment for running interactive Jupyter notebooks.
+- `docs`: Environment for building and serving documentation.
+
+All pre-configured project workflows can be executed via:
 
 ```bash
 pixi run <task>
 ```
 
-Testing workflows:
+### Testing
 
 - `test-pytest`: Run the `pytest` unit test suite.
-- `test-ruff`: Run `ruff` linting and format checks. 
-- `test`: Run the full test pipeline (`pytest` + `ruff`).
+- `test-ruff`: Run `ruff` linting and formatting checks. 
+- `test`: Run the full verification pipeline (`pytest` + `ruff`).
 
-Documentation workflows:
+### Documentation
 
 - `docs-serve`: Preview the documentation locally with live reload.
-- `docs-build`: Run the documentation building pipeline and check whether it runs correctly.
+- `docs-build`: Run a strict build check of the static documentation site.

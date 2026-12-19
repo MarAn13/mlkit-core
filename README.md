@@ -47,12 +47,6 @@ cd ml-algorithms
 pixi install
 ```
 
-The workspace is split into four environments:
-- `default`: Core framework environment.
-- `test`: Environment for running the `pytest` suite.
-- `notebook`: Environment for running interactive Jupyter notebooks.
-- `docs`: Environment for building and serving documentation.
-
 ## Documentation
 
 For a detailed API reference, framework exploration, and code snippets, check out the [documentation](https://maran13.github.io/ml-algorithms/).
