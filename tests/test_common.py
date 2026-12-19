@@ -15,7 +15,6 @@ class DummyEstimator(BaseEstimator):
         self.weights = weights if weights is not None else [0.5, 0.5]
 
     def fit(self, x: np.ndarray, y: np.ndarray | None = None) -> Self:
-        self.n_features_in_ = x.shape[1]
         self.coef_ = np.ones(x.shape[1]) * self.alpha
         self._is_fitted = True
         return self

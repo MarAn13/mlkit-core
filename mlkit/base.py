@@ -102,7 +102,8 @@ def _get_param_names(cls: type) -> tuple[str, ...]:
     return tuple(
         name
         for name, param in sig.parameters.items()
-        if param.kind
+        if name != "self"
+        and param.kind
         not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)  # exclude *args and **kwargs
     )
 
