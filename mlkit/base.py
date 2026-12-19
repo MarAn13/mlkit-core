@@ -258,6 +258,8 @@ class BaseEstimator(ABC):
         n_features_in_: The number of features the estimator is originally fitted with. Used in the input data validation.
     """
 
+    _is_fitted: bool
+
     n_features_in_: int
 
     def __init__(self) -> None:
