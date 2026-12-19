@@ -118,6 +118,15 @@ include_source = true # expose notebook source via `page.nb_url`
 # zoomable = true # allows pinch/scroll zooming inside the opened view
 # draggable = true # allows pan/drag around a zoomed-in image
 
+[project.plugins.llmstxt]
+enabled = true
+markdown_description = "mlkit: A lightweight, modular machine learning framework built from scratch in Python 3.14+ and NumPy 2.5+."
+# full_output = "llms-full.txt"
+
+[project.plugins.llmstxt.sections]
+"Overview" = ["index.md"]
+"API" = ["api/**/*.md"]
+
 [project.plugins.mkdocstrings.handlers.python.options]
 docstring_style = "google"
 show_root_heading = true
