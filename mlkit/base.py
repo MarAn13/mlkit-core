@@ -1,4 +1,6 @@
+import copy
 import functools
+import inspect
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Callable, ClassVar, Literal, Never, Protocol, Self, overload
@@ -221,8 +223,42 @@ class BaseEstimator(ABC):
     def _check_is_fitted(self) -> None:
         """Check whether the model is fitted."""
         if not self._is_fitted:
-            msg = "Operation was not successfull. The model is not fitted yet"
+            msg = "Operation was not successful. The model is not fitted yet"
             raise RuntimeError(msg)
+
+    def get_params(self) -> dict[str, Any]:
+        """Get hyperparameters for this estimator from `__init__` signature."""
+        sig = inspect.signature(self.__init__)
+        return {
+            name: getattr(self, name)
+            for name, param in sig.parameters.items()
+            if param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)
+        }
+
+    def set_params(self, **params: Any) -> Self:
+        """Set hyperparameters on this estimator and return `self`."""
+        valid_params = self.get_params()
+        for key, value in params.items():
+            if key not in valid_params:
+                raise ValueError(
+                    f"Invalid parameter {key!r} for estimator {type(self).__name__}"
+                )
+            setattr(self, key, value)
+        return self
+
+    @staticmethod
+    def _clone_value(val: Any) -> Any:
+        if isinstance(val, BaseEstimator):
+            return val.clone()
+        if isinstance(val, (list, tuple)):
+            return type(val)(BaseEstimator._clone_value(item) for item in val)
+
+        return copy.deepcopy(val)
+
+    def clone(self) -> Self:
+        """Return an unfitted copy of the estimator with identical hyperparameters."""
+        params = {k: self._clone_value(v) for k, v in self.get_params().items()}
+        return type(self)(**params)
 
     @validate_params({"filepath": [str]})
     def save(self, filepath: str) -> None:
