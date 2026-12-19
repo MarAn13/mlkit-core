@@ -1,4 +1,3 @@
-import copy
 import logging
 from typing import Any, ClassVar
 
@@ -108,7 +107,7 @@ class AdaBoostClassifier(
         converged = False
 
         for i in range(self.n_estimators):
-            weak_est = copy.deepcopy(self.estimator_)
+            weak_est = self.estimator_.clone()
             sample_weight /= sample_weight.sum()
             # use built-in sample_weight instead of sampling indices
             weak_est.fit(x, y, sample_weight)

@@ -1,4 +1,3 @@
-import copy
 import logging
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar
@@ -245,7 +244,7 @@ def _parallel_fit_estimator(
 
     This function is executed concurrently via `joblib.Parallel`.
     """
-    base_est = copy.deepcopy(estimator)
+    base_est = estimator.clone()
 
     est_indices_samples = rng.choice(
         indices_samples,

@@ -1,4 +1,6 @@
+import copy
 import functools
+import inspect
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Callable, ClassVar, Literal, Never, Protocol, Self, overload
@@ -86,6 +88,43 @@ def _fit_context(func: Callable) -> Callable:
     return wrapper
 
 
+@functools.cache
+def _get_param_names(cls: type) -> tuple[str, ...]:
+    """Extract hyperparameter names from an estimator's `__init__` signature.
+
+    Args:
+        cls: The estimator class whose `__init__` parameters will be extracted.
+
+    Returns:
+        Tuple of hyperparameter names.
+    """
+    sig = inspect.signature(cls.__init__)
+    return tuple(
+        name
+        for name, param in sig.parameters.items()
+        if name != "self"
+        and param.kind
+        not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)  # exclude *args and **kwargs
+    )
+
+
+def _clone_value(val: Any) -> Any:
+    """Recursively clone an estimator parameter value.
+
+    Args:
+        val: The hyperparameter value or nested estimator to clone.
+
+    Returns:
+        An independent, unfitted copy of the provided parameter value.
+    """
+    if isinstance(val, BaseEstimator):
+        return val.clone()
+    if isinstance(val, (list, tuple)):
+        return type(val)(_clone_value(item) for item in val)
+
+    return copy.deepcopy(val)
+
+
 # --- Protocols ---
 
 
@@ -100,6 +139,12 @@ class _EstimatorProtocol(Protocol):
     n_features_in_: int
 
     def _check_is_fitted(self) -> None: ...
+
+    def get_params(self) -> dict[str, Any]: ...
+
+    def set_params(self, **params: Any) -> Self: ...
+
+    def clone(self) -> Self: ...
 
     def save(self, filepath: str) -> None: ...
 
@@ -213,6 +258,8 @@ class BaseEstimator(ABC):
         n_features_in_: The number of features the estimator is originally fitted with. Used in the input data validation.
     """
 
+    _is_fitted: bool
+
     n_features_in_: int
 
     def __init__(self) -> None:
@@ -221,8 +268,28 @@ class BaseEstimator(ABC):
     def _check_is_fitted(self) -> None:
         """Check whether the model is fitted."""
         if not self._is_fitted:
-            msg = "Operation was not successfull. The model is not fitted yet"
+            msg = "Operation was not successful. The model is not fitted yet"
             raise RuntimeError(msg)
+
+    def get_params(self) -> dict[str, Any]:
+        """Get hyperparameters for this estimator from `__init__` signature."""
+        return {name: getattr(self, name) for name in _get_param_names(type(self))}
+
+    def set_params(self, **params: Any) -> Self:
+        """Set hyperparameters on this estimator and return `self`."""
+        valid_params = self.get_params()
+        for key, value in params.items():
+            if key not in valid_params:
+                raise ValueError(
+                    f"Invalid parameter {key!r} for estimator {type(self).__name__}"
+                )
+            setattr(self, key, value)
+        return self
+
+    def clone(self) -> Self:
+        """Return an unfitted copy of the estimator with identical hyperparameters."""
+        params = {k: _clone_value(v) for k, v in self.get_params().items()}
+        return type(self)(**params)
 
     @validate_params({"filepath": [str]})
     def save(self, filepath: str) -> None:

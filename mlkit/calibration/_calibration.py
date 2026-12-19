@@ -1,4 +1,3 @@
-import copy
 from collections.abc import Callable
 from typing import Any, ClassVar, Literal
 
@@ -132,7 +131,7 @@ class CalibratedClassifier(
                 self.estimators_.append(estimator)
 
         if not self.ensemble:
-            estimator = copy.deepcopy(self.estimator)
+            estimator = self.estimator.clone()
             estimator.fit(x, y, sample_weight)
             self.estimators_ = [estimator]
 
@@ -284,7 +283,7 @@ def _fit_and_predict_fold(
 
     This function is executed concurrently via `joblib.Parallel`.
     """
-    estimator = copy.deepcopy(base_estimator)
+    estimator = base_estimator.clone()
     estimator.fit(x[train_indices], y[train_indices], sample_weight[train_indices])
 
     fold_proba = _predict_proba_uncalibrated(

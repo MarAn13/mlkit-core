@@ -1,6 +1,78 @@
+from __future__ import annotations
+
 import inspect
+from typing import Self
 
 import numpy as np
+
+from mlkit.base import BaseEstimator
+
+
+class DummyEstimator(BaseEstimator):
+    def __init__(self, alpha: float = 1.0, weights: list[float] | None = None) -> None:
+        super().__init__()
+        self.alpha = alpha
+        self.weights = weights if weights is not None else [0.5, 0.5]
+
+    def fit(self, x: np.ndarray, y: np.ndarray | None = None) -> Self:
+        self.coef_ = np.ones(x.shape[1]) * self.alpha
+        self._is_fitted = True
+        return self
+
+
+class DummyMetaEstimator(BaseEstimator):
+    def __init__(
+        self,
+        estimator: BaseEstimator | None = None,
+        estimators: list[BaseEstimator] | tuple[BaseEstimator, ...] = (),
+    ) -> None:
+        super().__init__()
+        self.estimator = estimator if estimator is not None else DummyEstimator()
+        self.estimators = estimators
+
+
+def test_get_params():
+    est = DummyEstimator(alpha=0.25)
+    est.fit(np.ones((5, 2)))
+
+    assert est.get_params() == {"alpha": 0.25, "weights": [0.5, 0.5]}
+
+
+def test_set_params():
+    est = DummyEstimator(alpha=1.0)
+    est_new = est.set_params(alpha=0.05)
+
+    assert est_new is est
+    assert est.alpha == 0.05
+
+
+def test_clone():
+    est = DummyEstimator(alpha=3.5, weights=[0.2, 0.8]).fit(np.ones((5, 2)))
+    est_clone = est.clone()
+
+    assert est_clone is not est
+    assert est_clone.get_params() == est.get_params()
+    assert est_clone._is_fitted is False
+    assert not hasattr(est_clone, "coef_")
+
+    est_clone.weights.append(0.1)
+    assert est.weights == [0.2, 0.8]
+
+    x = np.ones((5, 2))
+    est_single = DummyEstimator(alpha=0.1).fit(x)
+    est_list = [DummyEstimator(alpha=0.2).fit(x), DummyEstimator(alpha=0.3).fit(x)]
+
+    meta_est = DummyMetaEstimator(estimator=est_single, estimators=est_list)
+    meta_est_clone = meta_est.clone()
+
+    assert meta_est_clone.estimator is not est_single
+    assert meta_est_clone.estimator.alpha == 0.1
+    assert meta_est_clone.estimator._is_fitted is False
+
+    for orig, est_clone in zip(est_list, meta_est_clone.estimators, strict=True):
+        assert est_clone is not orig
+        assert est_clone.alpha == orig.alpha
+        assert est_clone._is_fitted is False
 
 
 def test_readonly_and_immutability(estimator_cls):
