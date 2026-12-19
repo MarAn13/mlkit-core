@@ -13,10 +13,18 @@
 
 `mlkit` is a lightweight, modular machine learning framework built from scratch in Python 3.14+ and NumPy 2.5+. Following an estimator API inspired by `scikit-learn`, it implements classic algorithms from Andrew Ng's CS229 course and beyond.
 
-> [!WARNING] Educational & Research Use Only
+> [!WARNING] 
 > `mlkit` is designed for learning, experimentation, and transparent algorithm study - **not** for large-scale production workloads. Its internals rely on pure Python, NumPy and selective Numba JIT acceleration rather than low-level C++/Rust backends, so training and inference will not scale to massive datasets like production libraries.
 
-## Project structure
+## Motivation
+
+`mlkit` bridges the gap between mathematical theory and readable code. Production libraries like `scikit-learn` hide core math behind layers of Cython, C++ bindings, and defensive abstractions - making them fast, but difficult to read.
+
+The framework is heavily based on the `scikit-learn` API and Andrew Ng's CS229 course theory.
+
+Given the nature of the framework, production use is not recommended, and only research or algorithm study is encouraged.
+
+## Project Structure
 
 The repository is organized into five main components:
 - `mlkit`: Core machine learning framework.
@@ -41,7 +49,7 @@ pixi install
 
 ## Documentation
 
-For detailed API reference and a quick start guide consider following [documentation](https://maran13.github.io/ml-algorithms/).
+For a detailed API reference and quickstart guide, checkout the [documentation](https://maran13.github.io/ml-algorithms/).
 
 ## Contributing & License
 
