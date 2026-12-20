@@ -112,18 +112,22 @@ def _scatter_clusters(
     non_noise = [c for c in unique_clusters if c != -1]
     denom = max(1, len(non_noise) - 1)
 
-    for i, cluster_id in enumerate(unique_clusters):
+    color_idx = 0
+    for cluster_id in unique_clusters:
         mask = labels == cluster_id
         is_noise = cluster_id == -1
         ax.scatter(
             x[mask, 0],
             x[mask, 1],
-            color="dimgray" if is_noise else cmap(i / denom),
+            color="dimgray" if is_noise else cmap(color_idx / denom),
             label="Noise" if is_noise else f"Cluster {cluster_id}",
             edgecolors="white",
             linewidths=0.5,
             zorder=3,
         )
+        if not is_noise:
+            color_idx += 1
+
     ax.legend()
 
 
