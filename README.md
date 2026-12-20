@@ -20,9 +20,7 @@
 
 `mlkit` bridges the gap between mathematical theory and readable code. Production libraries like `scikit-learn` hide core math behind layers of Cython, C++ bindings, and defensive abstractions - making them fast, but difficult to read.
 
-The framework is heavily based on the `scikit-learn` API and Andrew Ng's CS229 course theory.
-
-Given the nature of the framework, production use is not recommended, and only research or algorithm study is encouraged.
+This project strives to strip away those abstractions while preserving best practices in algorithm design and architecture.
 
 ## Project Structure
 
@@ -41,6 +39,8 @@ The repository is organized into five main components:
 
 ### From source
 
+Clone the repository and set up the development environment with [Pixi](https://pixi.sh):
+
 ```bash
 git clone https://github.com/MarAn13/ml-algorithms.git
 cd ml-algorithms
@@ -49,10 +49,11 @@ pixi install
 
 ## Documentation
 
-For a detailed API reference and quickstart guide, checkout the [documentation](https://maran13.github.io/ml-algorithms/).
+For a detailed API reference, framework exploration, and code snippets, check out the [documentation](https://maran13.github.io/ml-algorithms/).
 
-## Contributing & License
+## License & Feedback
 
-Contributions, bug reports, and algorithm additions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a pull request.
+This is primarily a personal learning project, though constructive feedback, bug reports, and ideas are always welcome via [Issues](https://github.com/MarAn13/ml-algorithms/issues) or [CONTRIBUTING.md](CONTRIBUTING.md).
 
-This project is licensed under the terms of the [LICENSE](LICENSE) file.
+
+Distributed under the MIT License. See [LICENSE](LICENSE) for more information.
