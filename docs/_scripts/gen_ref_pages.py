@@ -143,7 +143,7 @@ def format_runtime(seconds: float) -> str:
 
 
 def build_notebooks() -> None:
-    """Copy pre-executed .ipynb notebooks directly for Zensical's native renderer."""
+    """Copy pre-executed `.ipynb` notebooks directly for Zensical's native renderer."""
     if NOTEBOOKS_DIR.exists():
         shutil.rmtree(NOTEBOOKS_DIR)
     NOTEBOOKS_DIR.mkdir(parents=True, exist_ok=True)
