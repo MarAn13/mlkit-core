@@ -24,6 +24,7 @@ pixi install
 ## Development
 
 The workspace is split into four environments, which Pixi resolves automatically when running pre-configured tasks:
+
 - `default`: Core framework environment.
 - `test`: Environment for running the `pytest` suite.
 - `notebook`: Environment for running interactive Jupyter notebooks.
