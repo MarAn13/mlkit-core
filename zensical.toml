@@ -129,7 +129,7 @@ markdown_description = "mlkit: A lightweight, modular machine learning framework
 [project.plugins.mkdocstrings.handlers.python.options]
 docstring_style = "google"
 show_root_heading = true
-show_root_full_path = false
+show_root_full_path = true
 show_source = true
 merge_init_into_class = true
 separate_signature = true
