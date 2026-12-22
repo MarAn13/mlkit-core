@@ -39,7 +39,7 @@ pixi run <task>
 ### Testing
 
 - `test-pytest`: Run the `pytest` unit test suite.
-- `test-ruff`: Run `ruff` linting and formatting checks. 
+- `test-ruff`: Run `ruff` linting and formatting checks.
 - `test`: Run the full verification pipeline (`pytest` + `ruff`).
 
 ### Documentation
