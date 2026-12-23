@@ -1,3 +1,5 @@
+"""Synthetic dataset generators."""
+
 from ._classification import make_classification
 from ._clustering import make_blobs, make_circles, make_moons
 from ._manifold import make_s_curve, make_spiral, make_swiss_roll

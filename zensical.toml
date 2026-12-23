@@ -13,6 +13,7 @@ site_dir = "site"
 exclude_docs = """
 *.py
 _scripts/
+_overviews/
 """
 
 extra_javascript = [
@@ -97,6 +98,9 @@ emoji_generator = "zensical.extensions.emoji.to_svg"
 # enable native directory-based navigation (.nav.yml)
 [project.plugins.awesome-nav]
 
+# convenient links
+[project.plugins.autorefs]
+
 # parse docstrings & Python type annotations
 [project.plugins.mkdocstrings.handlers.python]
 inventories = [
@@ -108,6 +112,7 @@ inventories = [
 [project.plugins.mkdocs-jupyter]
 execute = false # disable interactive notebook execution (use pre-run in the script)
 include_source = true # expose notebook source via `page.nb_url`
+markdown_cell_processor = "mkdocs" # enable Zensical-related plugin functionality inside .ipynb
 
 # only works for .md images
 # [project.plugins.glightbox]

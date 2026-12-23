@@ -1,6 +1,7 @@
 import importlib
 import inspect
 import pkgutil
+import re
 import shutil
 import time
 from pathlib import Path
@@ -33,6 +34,59 @@ def get_github_source_link(obj: object) -> str:
 
 DOCS_DIR = Path("docs")
 API_DIR = DOCS_DIR / "api"
+OVERVIEWS_DIR = DOCS_DIR / "_overviews"
+
+
+def _build_module_overview(
+    mod: object,
+    mod_name: str,
+    rel_dir: Path,
+    out_dir: Path,
+    has_children: bool,
+    public_members: list[str],
+) -> None:
+    """Render `index.md` for a module using a custom overview or its `__init__.py` docstring otherwise."""
+    short_name = mod_name.rsplit(".", 1)[-1]
+    mod_source_link = get_github_source_link(mod)
+    custom_overview_path = OVERVIEWS_DIR / f"{rel_dir.as_posix()}.md"
+
+    if custom_overview_path.exists():
+        overview_body = custom_overview_path.read_text(encoding="utf-8")
+
+        # raise error if not `__all__` members are present in the custom overview
+        missing = [
+            m
+            for m in public_members
+            if not re.search(rf"\b{re.escape(m)}\b", overview_body)
+        ]
+        if missing:
+            raise RuntimeError(
+                f"[{mod_name}] Custom overview {custom_overview_path.as_posix()!r} is missing members: {missing!r}"
+            )
+
+        index_content = (
+            f"---\ntitle: {short_name}\n---\n\n{mod_source_link}{overview_body}\n"
+        )
+    elif has_children:
+        index_content = (
+            f"---\ntitle: {short_name}\n---\n\n"
+            f"{mod_source_link}"
+            f"::: {mod_name}\n"
+            f"    options:\n"
+            f"      members: true\n"
+            f"      summary: true\n"
+            f"      show_submodules: false\n"
+        )
+    else:
+        index_content = (
+            f"---\ntitle: {short_name}\n---\n\n"
+            f"{mod_source_link}"
+            f"::: {mod_name}\n"
+            f"    options:\n"
+            f"      members: false\n"
+        )
+
+    (out_dir / "index.md").write_text(index_content, encoding="utf-8")
 
 
 def build_module_docs(
@@ -77,13 +131,13 @@ def build_module_docs(
 
     has_children = bool(child_mods or leaf_members)
 
-    # module/subpackage landing page (merged into section header via navigation.indexes)
-    mod_source_link = get_github_source_link(mod)
-    (out_dir / "index.md").write_text(
-        f"---\ntitle: {short_name}\n---\n\n"
-        f"{mod_source_link}"
-        f"::: {mod_name}\n    options:\n      members: {not has_children}\n",
-        encoding="utf-8",
+    _build_module_overview(
+        mod=mod,
+        mod_name=mod_name,
+        rel_dir=rel_dir,
+        out_dir=out_dir,
+        has_children=has_children,
+        public_members=leaf_members + child_mods,
     )
 
     if not has_children:
@@ -91,6 +145,8 @@ def build_module_docs(
 
     nav_lines = [f"{pad}- {short_name}:"]
     child_pad = " " * (indent + 4)
+
+    nav_lines.append(f"{child_pad}- {rel_dir.as_posix()}/index.md")
 
     for member in leaf_members:
         member_obj = getattr(mod, member, None)
@@ -125,7 +181,7 @@ SNIPPETS_SOURCE = Path("examples")
 SNIPPETS_DIR = EXAMPLES_DIR / "snippets"
 
 
-def extract_py_title(nb_node: nbformat.NotebookNode, fallback_stem: str) -> str:
+def _extract_py_title(nb_node: nbformat.NotebookNode, fallback_stem: str) -> str:
     """Get page title from the first Markdown heading in the notebook, or fall back to filename."""
     for cell in nb_node.cells:
         if cell.cell_type == "markdown":
@@ -136,7 +192,7 @@ def extract_py_title(nb_node: nbformat.NotebookNode, fallback_stem: str) -> str:
     return fallback_stem.replace("_", " ").title()
 
 
-def format_runtime(seconds: float) -> str:
+def _format_runtime(seconds: float) -> str:
     """Format elapsed seconds into a human-readable string."""
     minutes, secs = divmod(seconds, 60)
     return f"{int(minutes)} minutes {secs:.2f} seconds"
@@ -163,7 +219,7 @@ def build_notebooks() -> None:
     )
 
 
-def build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
+def _build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
     """Recursively execute `# %%` Python scripts and save as `.ipynb` with `.nav.yml`."""
     out_dir.mkdir(parents=True, exist_ok=True)
     nav_entries = []
@@ -171,7 +227,7 @@ def build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
     py_files = sorted(p for p in src_dir.glob("*.py") if not p.name.startswith("_"))
     for py_path in py_files:
         nb_node = jupytext.read(py_path)
-        title = extract_py_title(nb_node, py_path.stem)
+        title = _extract_py_title(nb_node, py_path.stem)
 
         start_time = time.perf_counter()
         client = NotebookClient(
@@ -184,7 +240,7 @@ def build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
         elapsed = time.perf_counter() - start_time
 
         footer_md = (
-            f"---\n\n**Total running time of the script:** {format_runtime(elapsed)}"
+            f"---\n\n**Total running time of the script:** {_format_runtime(elapsed)}"
         )
         nb_node.cells.append(nbformat.v4.new_markdown_cell(footer_md))
 
@@ -196,7 +252,7 @@ def build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
     )
     for sub in sub_dirs:
         sub_out = out_dir / sub.name
-        sub_nav = build_snippet_tree(sub, sub_out)
+        sub_nav = _build_snippet_tree(sub, sub_out)
         if sub_nav:
             (sub_out / ".nav.yml").write_text(
                 "nav:\n" + "\n".join(sub_nav) + "\n", encoding="utf-8"
@@ -216,7 +272,7 @@ def build_snippets() -> None:
     if not SNIPPETS_SOURCE.exists():
         return
 
-    nav_entries = build_snippet_tree(SNIPPETS_SOURCE, SNIPPETS_DIR)
+    nav_entries = _build_snippet_tree(SNIPPETS_SOURCE, SNIPPETS_DIR)
 
     (SNIPPETS_DIR / ".nav.yml").write_text(
         "nav:\n" + "\n".join(nav_entries) + "\n", encoding="utf-8"
