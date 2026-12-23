@@ -13,12 +13,39 @@ from nbclient import NotebookClient
 
 import mlkit
 
+# GitHub metadata
 REPO_SOURCE = Path(__file__).resolve().parents[2]
 GITHUB_BLOB_URL = "https://github.com/MarAn13/ml-algorithms/blob/main"
 
+# documentation output paths
+DOCS_DIR = Path("docs")
+API_DIR = DOCS_DIR / "api"
+OVERVIEWS_DIR = DOCS_DIR / "_overviews"
+EXAMPLES_DIR = DOCS_DIR / "examples"
+
+# notebooks configuration
+NOTEBOOKS_SOURCE = Path("notebooks")
+NOTEBOOKS_DIR = EXAMPLES_DIR / "notebooks"
+NOTEBOOK_TITLES = {
+    "datasets": "Datasets & EDA",
+    "estimators": "Estimators",
+    "benchmark": "Benchmark",
+}
+
+# code snippets configuration
+SNIPPETS_SOURCE = Path("examples")
+SNIPPETS_DIR = EXAMPLES_DIR / "snippets"
+
 
 def get_github_source_link(obj: object) -> str:
-    """Return a Markdown link to the object's exact lines on GitHub, or empty string."""
+    """Build a Markdown link pointing to an object's exact source lines on GitHub.
+
+    Args:
+        obj: Any Python module, class, or function inspectable via `inspect`.
+
+    Returns:
+        A formatted Markdown link with line numbers, or an empty string if source files cannot be resolved.
+    """
     try:
         src_file = inspect.getsourcefile(obj)
         if not src_file:
@@ -33,11 +60,6 @@ def get_github_source_link(obj: object) -> str:
         return ""
 
 
-DOCS_DIR = Path("docs")
-API_DIR = DOCS_DIR / "api"
-OVERVIEWS_DIR = DOCS_DIR / "_overviews"
-
-
 def _build_module_overview(
     mod: object,
     mod_name: str,
@@ -46,13 +68,25 @@ def _build_module_overview(
     leaf_members: list[str],
     child_mods: list[str],
 ) -> None:
-    """Render `index.md` using a custom overview or its `__init__.py` docstring otherwise."""
+    """Generate `index.md` for a module or subpackage with summary tables.
+
+    Uses a hand-written markdown template from `OVERVIEWS_DIR` if present (expanding any `{{ table }}` or `{{ table: a, b }}` placeholders), or falls back to the module's `__init__.py` docstring plus an auto-generated summary table.
+
+    Args:
+        mod: Imported Python module object.
+        mod_name: Fully qualified module path (e.g. `"mlkit.datasets"`).
+        rel_dir: Directory path relative to `API_DIR`.
+        out_dir: Target output directory where `index.md` will be written.
+        leaf_members: Public classes, functions, and constants exposed in `__all__`.
+        child_mods: Public child submodules or subpackages.
+    """
     custom_overview_path = OVERVIEWS_DIR / f"{rel_dir.as_posix()}.md"
     public_members = leaf_members + child_mods
     child_set = set(child_mods)
     member_set = set(public_members)
 
     def render_table(names: list[str]) -> str:
+        """Render a two-column markdown table (`Name | Description`) for given members."""
         unknown = [n for n in names if n not in member_set]
         if unknown:
             raise RuntimeError(
@@ -69,6 +103,8 @@ def _build_module_overview(
             else:
                 obj = getattr(mod, name, None)
                 link = f"{name}.md"
+
+            # extract the first docstring line and escape `|` so it doesn't break table columns
             desc = (
                 (inspect.getdoc(obj) or "—").splitlines()[0].strip().replace("|", r"\|")
             )
@@ -78,7 +114,7 @@ def _build_module_overview(
     if custom_overview_path.exists():
         body = custom_overview_path.read_text(encoding="utf-8")
         body = re.sub(
-            r"\{\{\s*table(?::\s*([^}]+))?\s*\}\}",
+            r"\{\{\s*table(?::\s*([^}]+))?\s*\}\}",  # match `{{ table }}` or `{{ table: item1, item2, ... }}`
             lambda m: render_table(
                 [x.strip() for x in m.group(1).split(",") if x.strip()]
                 if m.group(1)
@@ -95,18 +131,19 @@ def _build_module_overview(
                 f"[{mod_name}] Custom overview {custom_overview_path.as_posix()!r} is missing members: {missing!r}"
             )
     else:
-        body = (
-            f"::: {mod_name}\n"
-            f"    options:\n"
-            f"      members: false\n"
-            f"      show_root_heading: false\n"
-            f"      show_root_toc_entry: false\n"
-        )
-        if public_members:
-            body += "\n" + render_table(public_members)
+        body = render_table(public_members) if public_members else ""
+
+    directive = (
+        f"[](){{ #{mod_name} }}\n\n"  # register an explicit `autorefs` target
+        f"::: {mod_name}\n"
+        f"    options:\n"
+        f"      members: false\n"
+        f"      show_root_heading: false\n"
+        f"      show_root_toc_entry: false\n"
+    )
 
     (out_dir / "index.md").write_text(
-        f"---\ntitle: {mod_name}\n---\n\n{body.rstrip()}\n",
+        f"---\ntitle: {mod_name}\n---\n\n{directive}\n{body.rstrip()}\n",
         encoding="utf-8",
     )
 
@@ -116,7 +153,16 @@ def build_module_docs(
     rel_dir: Path,
     indent: int = 2,
 ) -> list[str]:
-    """Recursively generate docs and `.nav.yml` entries for a module or subpackage."""
+    """Recursively generate API Markdown pages and `.nav.yml` entries for a module tree.
+
+    Args:
+        mod_name: Fully qualified module name to document (e.g. `"mlkit.cluster"`).
+        rel_dir: Output path relative to `API_DIR`.
+        indent: Current YAML indentation level (in spaces) for `.nav.yml` entries.
+
+    Returns:
+        A list of formatted YAML navigation lines representing this module and its descendants.
+    """
     mod = importlib.import_module(mod_name)
     mod_path = getattr(mod, "__path__", None)
     public_all = getattr(mod, "__all__", [])
@@ -126,14 +172,14 @@ def build_module_docs(
     short_name = mod_name.rsplit(".", 1)[-1]
     pad = " " * indent
 
-    # discover public subpackages/submodules on disk
+    # discover public subpackages/submodules on disk ignoring private files
     submodules = set()
     if mod_path:
         for info in pkgutil.iter_modules([str(p) for p in mod_path]):
             if not info.name.startswith("_"):
                 submodules.add(info.name)
 
-    # separate __all__ into child modules vs. classes/functions/constants
+    # separate `__all__` into child modules vs. leaf objects (classes, functions, constants)
     child_mods = []
     leaf_members = []
 
@@ -146,7 +192,7 @@ def build_module_docs(
         else:
             leaf_members.append(name)
 
-    # include any public subpackages not explicitly listed in __all__
+    # include any public subpackages not explicitly listed in `__all__`
     for sub in sorted(submodules):
         if sub not in child_mods:
             child_mods.append(sub)
@@ -162,14 +208,17 @@ def build_module_docs(
         child_mods=child_mods,
     )
 
+    # render leaf module with no children as a single clickable navigation link
     if not has_children:
         return [f"{pad}- {short_name}: {rel_dir.as_posix()}/index.md"]
 
     nav_lines = [f"{pad}- {short_name}:"]
     child_pad = " " * (indent + 4)
 
+    # bind overview page to collapsible section header
     nav_lines.append(f"{child_pad}- {rel_dir.as_posix()}/index.md")
 
+    # generate standalone documentation pages for each public class/function/constant
     for member in leaf_members:
         member_obj = getattr(mod, member, None)
         source_link = (
@@ -181,6 +230,7 @@ def build_module_docs(
         )
         nav_lines.append(f"{child_pad}- {member}: {rel_dir.as_posix()}/{member}.md")
 
+    # recursive build for child submodules
     for sub in child_mods:
         nav_lines.extend(
             build_module_docs(f"{mod_name}.{sub}", rel_dir / sub, indent + 4)
@@ -189,25 +239,20 @@ def build_module_docs(
     return nav_lines
 
 
-EXAMPLES_DIR = DOCS_DIR / "examples"
-
-NOTEBOOKS_SOURCE = Path("notebooks")
-NOTEBOOKS_DIR = EXAMPLES_DIR / "notebooks"
-NOTEBOOK_TITLES = {
-    "datasets": "Datasets & EDA",
-    "estimators": "Estimators",
-    "benchmark": "Benchmark",
-}
-
-SNIPPETS_SOURCE = Path("examples")
-SNIPPETS_DIR = EXAMPLES_DIR / "snippets"
-
-
 def _extract_py_title(nb_node: nbformat.NotebookNode, fallback_stem: str) -> str:
-    """Get page title from the first Markdown heading in the notebook, or fall back to filename."""
+    """Extract a human-readable page title from a notebook's first Markdown heading.
+
+    Args:
+        nb_node: Parsed Jupyter notebook node.
+        fallback_stem: Filename stem used if no Markdown heading is found.
+
+    Returns:
+        The cleaned heading text, or a title-cased version of `fallback_stem`.
+    """
     for cell in nb_node.cells:
         if cell.cell_type == "markdown":
             for line in cell.source.splitlines():
+                # strip leading `#` heading markers and any trailing `attr_list` ID block
                 cleaned = re.sub(r"\s*\{\s*#[^}]+\}\s*$", "", line.lstrip("# ").strip())
                 if cleaned:
                     return cleaned
@@ -221,7 +266,7 @@ def _format_runtime(seconds: float) -> str:
 
 
 def build_notebooks() -> None:
-    """Copy pre-executed `.ipynb` notebooks directly for Zensical's native renderer."""
+    """Copy pre-executed `.ipynb` notebooks into `docs/` and write their `.nav.yml`."""
     if NOTEBOOKS_DIR.exists():
         shutil.rmtree(NOTEBOOKS_DIR)
     NOTEBOOKS_DIR.mkdir(parents=True, exist_ok=True)
@@ -247,7 +292,15 @@ def _file_sha256(path: Path) -> str:
 
 
 def _build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
-    """Recursively execute `# %%` Python scripts and save as `.ipynb` with `.nav.yml`."""
+    """Recursively convert and execute `# %%` Python scripts into `.ipynb` notebooks.
+
+    Args:
+        src_dir: Source directory containing `# %%` Python example scripts.
+        out_dir: Destination directory for executed `.ipynb` files and `.nav.yml`.
+
+    Returns:
+        A list of YAML navigation entries for the current directory level.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     nav_entries = []
 
@@ -265,7 +318,6 @@ def _build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
 
         # don't rerun the notebooks if .py file has not been changed
         if out_nb_path.exists():
-            # if the notebook is corrupted, rerun it
             try:
                 cached_nb = nbformat.read(out_nb_path, as_version=4)
                 if cached_nb.metadata.get("source_sha256") == current_hash:
@@ -273,6 +325,7 @@ def _build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
                     nav_entries.append(f"  - {title}: {out_nb_path.name}")
                     continue
             except Exception:
+                # if the notebook is corrupted, rerun it
                 ...
 
         nb_node = jupytext.read(py_path)
