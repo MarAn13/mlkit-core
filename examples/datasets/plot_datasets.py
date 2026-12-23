@@ -1,5 +1,5 @@
 # %% [markdown]
-# # Synthetic Datasets
+# # Synthetic Datasets { #snippet-datasets-overview }
 #
 # Generate and visualize synthetic datasets for classification, clustering, regression, and 3D manifold learning using [datasets][mlkit.datasets].
 

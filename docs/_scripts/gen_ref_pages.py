@@ -42,51 +42,72 @@ def _build_module_overview(
     mod_name: str,
     rel_dir: Path,
     out_dir: Path,
-    has_children: bool,
-    public_members: list[str],
+    leaf_members: list[str],
+    child_mods: list[str],
 ) -> None:
-    """Render `index.md` for a module using a custom overview or its `__init__.py` docstring otherwise."""
-    short_name = mod_name.rsplit(".", 1)[-1]
-    mod_source_link = get_github_source_link(mod)
+    """Render `index.md` using a custom overview or its `__init__.py` docstring otherwise."""
     custom_overview_path = OVERVIEWS_DIR / f"{rel_dir.as_posix()}.md"
+    public_members = leaf_members + child_mods
+    child_set = set(child_mods)
+    member_set = set(public_members)
+
+    def render_table(names: list[str]) -> str:
+        unknown = [n for n in names if n not in member_set]
+        if unknown:
+            raise RuntimeError(
+                f"[{mod_name}] Custom overview references unknown members: {unknown!r}"
+            )
+        if not names:
+            return ""
+
+        rows = ["| Name | Description |", "| :--- | :--- |"]
+        for name in names:
+            if name in child_set:
+                obj = importlib.import_module(f"{mod_name}.{name}")
+                link = f"{name}/index.md"
+            else:
+                obj = getattr(mod, name, None)
+                link = f"{name}.md"
+            desc = (
+                (inspect.getdoc(obj) or "—").splitlines()[0].strip().replace("|", r"\|")
+            )
+            rows.append(f"| [`{name}`]({link}) | {desc} |")
+        return "\n".join(rows)
 
     if custom_overview_path.exists():
-        overview_body = custom_overview_path.read_text(encoding="utf-8")
-
-        # raise error if not `__all__` members are present in the custom overview
+        body = custom_overview_path.read_text(encoding="utf-8")
+        body = re.sub(
+            r"\{\{\s*table(?::\s*([^}]+))?\s*\}\}",
+            lambda m: render_table(
+                [x.strip() for x in m.group(1).split(",") if x.strip()]
+                if m.group(1)
+                else public_members
+            ),
+            body,
+        )
         missing = [
-            m
-            for m in public_members
-            if not re.search(rf"\b{re.escape(m)}\b", overview_body)
+            m for m in public_members if not re.search(rf"\b{re.escape(m)}\b", body)
         ]
+        # raise error if not `__all__` members are present in the custom overview
         if missing:
             raise RuntimeError(
                 f"[{mod_name}] Custom overview {custom_overview_path.as_posix()!r} is missing members: {missing!r}"
             )
-
-        index_content = (
-            f"---\ntitle: {short_name}\n---\n\n{mod_source_link}{overview_body}\n"
-        )
-    elif has_children:
-        index_content = (
-            f"---\ntitle: {short_name}\n---\n\n"
-            f"{mod_source_link}"
-            f"::: {mod_name}\n"
-            f"    options:\n"
-            f"      members: true\n"
-            f"      summary: true\n"
-            f"      show_submodules: false\n"
-        )
     else:
-        index_content = (
-            f"---\ntitle: {short_name}\n---\n\n"
-            f"{mod_source_link}"
+        body = (
             f"::: {mod_name}\n"
             f"    options:\n"
             f"      members: false\n"
+            f"      show_root_heading: false\n"
+            f"      show_root_toc_entry: false\n"
         )
+        if public_members:
+            body += "\n" + render_table(public_members)
 
-    (out_dir / "index.md").write_text(index_content, encoding="utf-8")
+    (out_dir / "index.md").write_text(
+        f"---\ntitle: {mod_name}\n---\n\n{body.rstrip()}\n",
+        encoding="utf-8",
+    )
 
 
 def build_module_docs(
@@ -136,8 +157,8 @@ def build_module_docs(
         mod_name=mod_name,
         rel_dir=rel_dir,
         out_dir=out_dir,
-        has_children=has_children,
-        public_members=leaf_members + child_mods,
+        leaf_members=leaf_members,
+        child_mods=child_mods,
     )
 
     if not has_children:
@@ -186,7 +207,7 @@ def _extract_py_title(nb_node: nbformat.NotebookNode, fallback_stem: str) -> str
     for cell in nb_node.cells:
         if cell.cell_type == "markdown":
             for line in cell.source.splitlines():
-                cleaned = line.lstrip("# ").strip()
+                cleaned = re.sub(r"\s*\{\s*#[^}]+\}\s*$", "", line.lstrip("# ").strip())
                 if cleaned:
                     return cleaned
     return fallback_stem.replace("_", " ").title()
