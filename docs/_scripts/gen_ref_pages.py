@@ -1,3 +1,4 @@
+import hashlib
 import importlib
 import inspect
 import pkgutil
@@ -240,13 +241,40 @@ def build_notebooks() -> None:
     )
 
 
+def _file_sha256(path: Path) -> str:
+    """Compute the SHA-256 hex digest of a file."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def _build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
     """Recursively execute `# %%` Python scripts and save as `.ipynb` with `.nav.yml`."""
     out_dir.mkdir(parents=True, exist_ok=True)
     nav_entries = []
 
     py_files = sorted(p for p in src_dir.glob("*.py") if not p.name.startswith("_"))
+    expected_notebooks = {f"{p.stem}.ipynb" for p in py_files}
+
+    # remove stale notebooks whose .py source was deleted
+    for stale_nb in out_dir.glob("*.ipynb"):
+        if stale_nb.name not in expected_notebooks:
+            stale_nb.unlink()
+
     for py_path in py_files:
+        out_nb_path = out_dir / f"{py_path.stem}.ipynb"
+        current_hash = _file_sha256(py_path)
+
+        # don't rerun the notebooks if .py file has not been changed
+        if out_nb_path.exists():
+            # if the notebook is corrupted, rerun it
+            try:
+                cached_nb = nbformat.read(out_nb_path, as_version=4)
+                if cached_nb.metadata.get("source_sha256") == current_hash:
+                    title = _extract_py_title(cached_nb, py_path.stem)
+                    nav_entries.append(f"  - {title}: {out_nb_path.name}")
+                    continue
+            except Exception:
+                ...
+
         nb_node = jupytext.read(py_path)
         title = _extract_py_title(nb_node, py_path.stem)
 
@@ -264,13 +292,21 @@ def _build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
             f"---\n\n**Total running time of the script:** {_format_runtime(elapsed)}"
         )
         nb_node.cells.append(nbformat.v4.new_markdown_cell(footer_md))
+        nb_node.metadata["source_sha256"] = current_hash
 
-        jupytext.write(nb_node, out_dir / f"{py_path.stem}.ipynb")
-        nav_entries.append(f"  - {title}: {py_path.stem}.ipynb")
+        jupytext.write(nb_node, out_nb_path)
+        nav_entries.append(f"  - {title}: {out_nb_path.name}")
 
     sub_dirs = sorted(
         d for d in src_dir.iterdir() if d.is_dir() and not d.name.startswith("_")
     )
+    expected_subdirs = {d.name for d in sub_dirs}
+
+    # remove stale subdirectories that no longer exist in src_dir
+    for stale_dir in out_dir.iterdir():
+        if stale_dir.is_dir() and stale_dir.name not in expected_subdirs:
+            shutil.rmtree(stale_dir)
+
     for sub in sub_dirs:
         sub_out = out_dir / sub.name
         sub_nav = _build_snippet_tree(sub, sub_out)
@@ -280,14 +316,15 @@ def _build_snippet_tree(src_dir: Path, out_dir: Path) -> list[str]:
             )
             sub_title = sub.name.replace("_", " ").title()
             nav_entries.append(f"  - {sub_title}: {sub.name}/")
+        elif sub_out.exists():
+            # remove empty subfolders from navigation
+            shutil.rmtree(sub_out)
 
     return nav_entries
 
 
 def build_snippets() -> None:
     """Execute `# %%` Python examples and write `.ipynb` pages and `.nav.yml`."""
-    if SNIPPETS_DIR.exists():
-        shutil.rmtree(SNIPPETS_DIR)
     SNIPPETS_DIR.mkdir(parents=True, exist_ok=True)
 
     if not SNIPPETS_SOURCE.exists():
