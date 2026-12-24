@@ -70,7 +70,7 @@ def _build_module_overview(
 ) -> None:
     """Generate `index.md` for a module or subpackage with summary tables.
 
-    Uses a hand-written markdown template from `OVERVIEWS_DIR` if present (expanding any `{{ table }}` or `{{ table: a, b }}` placeholders), or falls back to the module's `__init__.py` docstring plus an auto-generated summary table.
+    Uses a hand-written Markdown template from `OVERVIEWS_DIR` if present (expanding any `{{ table }}` or `{{ table: a, b }}` placeholders), or falls back to the module's `__init__.py` docstring plus an auto-generated summary table.
 
     Args:
         mod: Imported Python module object.
@@ -86,7 +86,7 @@ def _build_module_overview(
     member_set = set(public_members)
 
     def render_table(names: list[str]) -> str:
-        """Render a two-column markdown table (`Name | Description`) for given members."""
+        """Render a two-column Markdown table (`Name | Description`) for given members."""
         unknown = [n for n in names if n not in member_set]
         if unknown:
             raise RuntimeError(
