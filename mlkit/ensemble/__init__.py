@@ -1,3 +1,8 @@
+"""Ensemble methods.
+
+Classification and regression models that combine multiple weak learners through bagging and boosting to improve predictive accuracy and stability.
+"""
+
 from ._adaboost import AdaBoostClassifier, AdaBoostRegressor
 from ._bagging import BaggingClassifier, BaggingRegressor
 from ._gradient_boosting import GradientBoostingClassifier, GradientBoostingRegressor

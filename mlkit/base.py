@@ -1,3 +1,8 @@
+"""Base classes, mixins, and other abstractions.
+
+Core abstract interfaces defining the lifecycle across all estimators in the framework.
+"""
+
 import copy
 import functools
 import inspect

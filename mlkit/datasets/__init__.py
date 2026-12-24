@@ -1,4 +1,7 @@
-"""Synthetic dataset generators."""
+"""Synthetic dataset generators.
+
+Functions for generating controlled artificial datasets.
+"""
 
 from ._classification import make_classification
 from ._clustering import make_blobs, make_circles, make_moons

@@ -12,6 +12,6 @@ End-to-end tutorials and performance comparisons:
 
 ## Snippets
 
-Focused, runnable Python scripts demonstrating specific features:
+Runnable scripts demonstrating specific features:
 
-- **[Synthetic Datasets](snippets/datasets/plot_datasets.ipynb):** Generate and visualize synthetic datasets for classification, clustering, regression, and 3D manifold learning.
+- **[Synthetic Datasets](snippets/datasets/plot_datasets.ipynb):** Generate and visualize synthetic datasets for regression, classification, clustering, and 3D manifold learning.
