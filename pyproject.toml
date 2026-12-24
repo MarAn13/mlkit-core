@@ -132,7 +132,7 @@ nbconvert = "*"
 jupytext = "*"
 
 [tool.pixi.feature.docs.tasks]
-docs-gen = "python docs/_scripts/gen_ref_pages.py"
+docs-gen = "python docs/_scripts/generate_docs.py"
 docs-serve = { cmd = "zensical serve", depends-on = ["docs-gen"] }
 docs-build = { cmd = "zensical build --clean --strict", depends-on = ["docs-gen"] }
 

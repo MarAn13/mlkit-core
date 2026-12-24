@@ -24,6 +24,7 @@ pixi install
 ## Development
 
 The workspace is split into four environments, which Pixi resolves automatically when running pre-configured tasks:
+
 - `default`: Core framework environment.
 - `test`: Environment for running the `pytest` suite.
 - `notebook`: Environment for running interactive Jupyter notebooks.
@@ -38,7 +39,7 @@ pixi run <task>
 ### Testing
 
 - `test-pytest`: Run the `pytest` unit test suite.
-- `test-ruff`: Run `ruff` linting and formatting checks. 
+- `test-ruff`: Run `ruff` linting and formatting checks.
 - `test`: Run the full verification pipeline (`pytest` + `ruff`).
 
 ### Documentation

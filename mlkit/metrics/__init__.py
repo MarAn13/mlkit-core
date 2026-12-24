@@ -1,3 +1,8 @@
+"""Evaluation metrics and pairwise distance functions.
+
+Provides scoring functions, diagnostic reports, and distance computations.
+"""
+
 from ._classification import (
     accuracy,
     balanced_accuracy,
