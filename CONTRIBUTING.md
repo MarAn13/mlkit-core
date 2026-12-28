@@ -92,3 +92,29 @@ All public classes, methods, and functions must be documented for parsing by [Ze
 
 - **Auto-overviews:** Every package `__init__.py` and standalone module (e.g. `mlkit/base.py`) must begin with a module-level docstring and explicitly define `__all__`.
 - **Custom overviews:** Place hand-crafted module guides in `docs/_overviews/` to automatically override auto-generated pages.
+
+## Development
+
+The workspace is split into four environments, which Pixi resolves automatically when running pre-configured tasks:
+
+- `default`: Core framework environment.
+- `test`: Environment for running the `pytest` suite.
+- `notebook`: Environment for running interactive Jupyter notebooks.
+- `docs`: Environment for building and serving documentation.
+
+All pre-configured project workflows can be executed via:
+
+```bash
+pixi run <task>
+```
+
+### Testing
+
+- `test-pytest`: Run the `pytest` unit test suite.
+- `test-ruff`: Run `ruff` linting and formatting checks.
+- `test`: Run the full verification pipeline (`pytest` + `ruff`).
+
+### Documentation
+
+- `docs-serve`: Preview the documentation locally with live reload.
+- `docs-build`: Run a strict build check of the static documentation site.
