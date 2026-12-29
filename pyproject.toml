@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "ml-algorithms"
+name = "mlkit-core"
 version = "0.1.0"
 description = "Custom implementation of CS229 (and more) ML algorithms"
 readme = "README.md"
@@ -104,7 +104,7 @@ nltk = ">=3.10.4,<4"
 tqdm = ">=4.70.2,<5"
 
 [tool.pixi.pypi-dependencies]
-ml-algorithms = { path = ".", editable = true }
+mlkit-core = { path = ".", editable = true }
 
 [tool.pixi.feature.test.dependencies]
 pytest = ">=9.2.0,<10"
