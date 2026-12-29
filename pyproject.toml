@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Custom implementation of CS229 (and more) ML algorithms"
 readme = "README.md"
 authors = [{ name = "maran13", email = "maremianin@gmail.com" }]
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.14,<3.15"
 # core runtime dependencies
 dependencies = [
@@ -20,6 +22,10 @@ dependencies = [
     "nltk",
     "tqdm",
 ]
+
+[project.urls]
+Documentation = "https://maran13.github.io/ml-algorithms/"
+Repository = "https://github.com/MarAn13/ml-algorithms"
 
 [tool.hatch.build.targets.wheel]
 packages = ["mlkit"]
