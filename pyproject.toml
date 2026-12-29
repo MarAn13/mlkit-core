@@ -10,14 +10,14 @@ readme = "README.md"
 authors = [{ name = "maran13", email = "maremianin@gmail.com" }]
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.14,<3.15"
+requires-python = ">=3.14"
 # core runtime dependencies
 dependencies = [
-    "numpy",
-    "numba",
+    "numpy>=2.5",
+    "numba>=0.68",
     "scipy",
     "joblib",
-    "pandas",
+    "pandas>=3.1",
     "scikit-learn",
     "nltk",
     "tqdm",
