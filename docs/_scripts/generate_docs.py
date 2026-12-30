@@ -15,7 +15,7 @@ import mlkit
 
 # GitHub metadata
 REPO_SOURCE = Path(__file__).resolve().parents[2]
-GITHUB_BLOB_URL = "https://github.com/MarAn13/ml-algorithms/blob/main"
+GITHUB_BLOB_URL = "https://github.com/MarAn13/mlkit-core/blob/main"
 
 # documentation output paths
 DOCS_DIR = Path("docs")

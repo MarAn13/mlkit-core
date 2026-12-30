@@ -9526,17 +9526,17 @@ packages:
   size: 368181
   timestamp: 1795494307922
 - pypi: ./
-  name: ml-algorithms
+  name: mlkit-core
   requires_dist:
-  - numpy
-  - numba
+  - numpy>=2.5
+  - numba>=0.68
   - scipy
   - joblib
-  - pandas
+  - pandas>=3.1
   - scikit-learn
   - nltk
   - tqdm
-  requires_python: '>=3.14,<3.15'
+  requires_python: '>=3.14'
 - pypi: https://files.pythonhosted.org/packages/03/e2/58445f58fc05528bc6334e5df9c142d07ce07006c3527e3388ee1d94ab6e/turbohtml-1.17.4-cp314-cp314-manylinux_2_28_x86_64.whl
   name: turbohtml
   version: 1.17.4

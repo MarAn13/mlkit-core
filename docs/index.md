@@ -16,8 +16,8 @@
 Clone the repository and set up the development environment with [Pixi](https://pixi.sh):
 
 ```bash
-git clone https://github.com/MarAn13/ml-algorithms.git
-cd ml-algorithms
+git clone https://github.com/MarAn13/mlkit-core.git
+cd mlkit-core
 pixi install
 ```
 
