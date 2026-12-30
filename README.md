@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+    <a href="https://pypi.org/project/mlkit-core/"><img src="https://img.shields.io/pypi/v/mlkit-core?logo=pypi&logoColor=white" alt="PyPI version"></a>
     <a href="https://python.org"><img src="https://img.shields.io/badge/python-3.14+-3776AB?logo=python&logoColor=white" alt="Python 3.14+"></a>
     <a href="https://numpy.org"><img src="https://img.shields.io/badge/numpy-2.5+-013243?logo=numpy&logoColor=white" alt="NumPy 2.5+"></a>
     <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/code%20style-ruff-D7FF64?logo=ruff&logoColor=black" alt="Code style: Ruff"></a>
