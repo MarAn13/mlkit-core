@@ -48,7 +48,17 @@ The repository is organized into five main components:
 
 ### From package distribution
 
-...
+Using `pip`:
+
+```bash
+pip install mlkit-core
+```
+
+Using [Pixi](https://pixi.sh):
+
+```bash
+pixi add --pypi mlkit-core
+```
 
 ### From source
 

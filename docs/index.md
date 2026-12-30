@@ -9,7 +9,17 @@
 
 ### From package distribution
 
-...
+=== ":simple-python: pip"
+
+    ```bash
+    pip install mlkit-core
+    ```
+
+=== ":material-shimmer: Pixi"
+
+    ```bash
+    pixi add --pypi mlkit-core
+    ```
 
 ### From source
 
