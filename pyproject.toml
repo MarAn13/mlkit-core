@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mlkit-core"
 version = "0.1.0"
-description = "Custom implementation of CS229 (and more) ML algorithms"
+description = "Lightweight, modular machine learning framework implementing CS229 (and beyond) algorithms from scratch"
 readme = "README.md"
 authors = [{ name = "maran13", email = "maremianin@gmail.com" }]
 license = "MIT"
