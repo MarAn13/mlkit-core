@@ -3,13 +3,6 @@ name: mlkit tests
 on:
   pull_request:
     branches: [ main ]
-    # trigger
-    paths:
-      - 'mlkit/**'
-      - 'tests/**'
-      - 'pixi.lock'
-      - 'pyproject.toml'
-      - ".github/workflows/tests.yml"
   workflow_dispatch:
     
 permissions:
