@@ -13,7 +13,7 @@
     <a href="https://numpy.org"><img src="https://img.shields.io/badge/numpy-2.5+-013243?logo=numpy&logoColor=white" alt="NumPy 2.5+"></a>
     <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/code%20style-ruff-D7FF64?logo=ruff&logoColor=black" alt="Code style: Ruff"></a>
     <a href="https://maran13.github.io/mlkit-core/"><img src="https://img.shields.io/badge/docs-zensical-4051B5?logo=materialformkdocs&logoColor=white" alt="Docs: Zensical"></a>
-    <a href="https://github.com/MarAn13/mlkit-core/blob/main/LICENSE"><img src="https://shields.io/github/license/MarAn13/mlkit-core" alt="LICENSE"></a>
+    <a href="https://github.com/MarAn13/mlkit-core/blob/main/LICENSE"><img src="https://img.shields.io/github/license/MarAn13/mlkit-core" alt="LICENSE"></a>
 </p>
 
 <p align="center">
