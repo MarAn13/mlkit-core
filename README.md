@@ -1,5 +1,5 @@
 <p align="center">
-    <a href="https://github.com/MarAn13/ml-algorithms"><img src="docs/assets/logo.svg" alt="mlkit logo" width="350"></a>
+    <a href="https://github.com/MarAn13/mlkit-core"><img src="docs/assets/logo.svg" alt="mlkit logo" width="350"></a>
 </p>
 
 <p align="center">
@@ -12,12 +12,12 @@
     <a href="https://python.org"><img src="https://img.shields.io/badge/python-3.14+-3776AB?logo=python&logoColor=white" alt="Python 3.14+"></a>
     <a href="https://numpy.org"><img src="https://img.shields.io/badge/numpy-2.5+-013243?logo=numpy&logoColor=white" alt="NumPy 2.5+"></a>
     <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/code%20style-ruff-D7FF64?logo=ruff&logoColor=black" alt="Code style: Ruff"></a>
-    <a href="https://maran13.github.io/ml-algorithms/"><img src="https://img.shields.io/badge/docs-zensical-4051B5?logo=materialformkdocs&logoColor=white" alt="Docs: Zensical"></a>
-    <a href="LICENSE"><img src="https://shields.io/github/license/MarAn13/ml-algorithms" alt="LICENSE"></a>
+    <a href="https://maran13.github.io/mlkit-core/"><img src="https://img.shields.io/badge/docs-zensical-4051B5?logo=materialformkdocs&logoColor=white" alt="Docs: Zensical"></a>
+    <a href="LICENSE"><img src="https://shields.io/github/license/MarAn13/mlkit-core" alt="LICENSE"></a>
 </p>
 
 <p align="center">
-  <a href="https://maran13.github.io/ml-algorithms/"><strong>Documentation</strong></a>
+  <a href="https://maran13.github.io/mlkit-core/"><strong>Documentation</strong></a>
   &middot;
   <a href="CONTRIBUTING.md"><strong>Contributing</strong></a>
 </p>
@@ -55,17 +55,17 @@ The repository is organized into five main components:
 Clone the repository and set up the development environment with [Pixi](https://pixi.sh):
 
 ```bash
-git clone https://github.com/MarAn13/ml-algorithms.git
-cd ml-algorithms
+git clone https://github.com/MarAn13/mlkit-core.git
+cd mlkit-core
 pixi install
 ```
 
 ## Documentation
 
-For a detailed API reference, framework exploration, and code snippets, check out the [documentation](https://maran13.github.io/ml-algorithms/).
+For a detailed API reference, framework exploration, and code snippets, check out the [documentation](https://maran13.github.io/mlkit-core/).
 
 ## License & Feedback
 
-This is primarily a personal learning project, though constructive feedback, bug reports, and ideas are always welcome via [issues](https://github.com/MarAn13/ml-algorithms/issues) or [contributing](CONTRIBUTING.md).
+This is primarily a personal learning project, though constructive feedback, bug reports, and ideas are always welcome via [issues](https://github.com/MarAn13/mlkit-core/issues) or [contributing](CONTRIBUTING.md).
 
 Distributed under the MIT License. See [LICENSE](LICENSE) for more information.

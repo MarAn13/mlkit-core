@@ -1,12 +1,12 @@
 [project]
 site_name = "mlkit"
 site_description = "Custom implementation of CS229 (and more) ML algorithms"
-site_url = "https://maran13.github.io/ml-algorithms/"
-repo_url = "https://github.com/MarAn13/ml-algorithms"
-repo_name = "MarAn13/ml-algorithms"
+site_url = "https://maran13.github.io/mlkit-core/"
+repo_url = "https://github.com/MarAn13/mlkit-core"
+repo_name = "MarAn13/mlkit-core"
 copyright = """
 Copyright &copy; 2026 <a href="https://github.com/MarAn13" target="_blank" rel="noopener">MarAn13</a>
-&bull; <a href="https://github.com/MarAn13/ml-algorithms/blob/main/LICENSE" target="_blank" rel="noopener">LICENSE</a>
+&bull; <a href="https://github.com/MarAn13/mlkit-core/blob/main/LICENSE" target="_blank" rel="noopener">LICENSE</a>
 """
 docs_dir = "docs"
 site_dir = "site"
@@ -148,5 +148,5 @@ show_bases = true
 
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
-link = "https://github.com/MarAn13/ml-algorithms"
+link = "https://github.com/MarAn13/mlkit-core"
 name = "mlkit on GitHub"

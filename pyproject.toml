@@ -24,8 +24,8 @@ dependencies = [
 ]
 
 [project.urls]
-Documentation = "https://maran13.github.io/ml-algorithms/"
-Repository = "https://github.com/MarAn13/ml-algorithms"
+Documentation = "https://maran13.github.io/mlkit-core/"
+Repository = "https://github.com/MarAn13/mlkit-core"
 
 [tool.hatch.build.targets.wheel]
 packages = ["mlkit"]
