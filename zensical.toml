@@ -5,7 +5,7 @@ site_url = "https://maran13.github.io/mlkit-core/"
 repo_url = "https://github.com/MarAn13/mlkit-core"
 repo_name = "MarAn13/mlkit-core"
 copyright = """
-Copyright &copy; 2026 <a href="https://github.com/MarAn13" target="_blank" rel="noopener">MarAn13</a>
+Copyright &copy; 2026<span id="copyright-year"></span> <a href="https://github.com/MarAn13" target="_blank" rel="noopener">MarAn13</a>
 &bull; <a href="https://github.com/MarAn13/mlkit-core/blob/main/LICENSE" target="_blank" rel="noopener">LICENSE</a>
 """
 docs_dir = "docs"
@@ -18,7 +18,8 @@ _overviews/
 
 extra_javascript = [
   "javascripts/mathjax.js",
-  "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"
+  "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js",
+  "javascripts/copyright.js"
 ]
 
 [project.theme]
